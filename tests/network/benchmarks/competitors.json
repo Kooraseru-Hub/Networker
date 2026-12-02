@@ -7,7 +7,11 @@
       "revision": "fb28e9a3b6b714a06d2e9637d2cb813459e8bd55",
       "license": "MIT",
       "kind": "runtime",
-      "status": "adapter-pending"
+      "status": "import-enabled",
+      "import": {
+        "root": "src",
+        "licensePath": "LICENSE"
+      }
     },
     {
       "name": "Jolt",
@@ -15,7 +19,11 @@
       "revision": "7b0b46ffbb314eb478d3c3711714c89395a6fb26",
       "license": "MIT",
       "kind": "runtime",
-      "status": "adapter-pending"
+      "status": "import-enabled",
+      "import": {
+        "root": "src",
+        "licensePath": "LICENSE"
+      }
     },
     {
       "name": "ByteNet",
@@ -23,7 +31,11 @@
       "revision": "fbdb156b6dafdd9ba58741ded20610215de3a39e",
       "license": "MIT",
       "kind": "runtime",
-      "status": "adapter-pending"
+      "status": "import-enabled",
+      "import": {
+        "root": "src",
+        "licensePath": "LICENSE"
+      }
     },
     {
       "name": "Satset",
@@ -31,7 +43,11 @@
       "revision": "41f6894fa2f0ac2f5c5ff609808736a951179dcb",
       "license": "MIT",
       "kind": "runtime",
-      "status": "adapter-pending"
+      "status": "import-enabled",
+      "import": {
+        "root": "src",
+        "licensePath": "LICENSE"
+      }
     },
     {
       "name": "BridgeNet2",
@@ -39,7 +55,7 @@
       "revision": "d7fd18a9613004c9cab959ec96b62ba3c3f9ac2e",
       "license": "MIT",
       "kind": "runtime",
-      "status": "adapter-pending"
+      "status": "transitive-dependencies-pending"
     },
     {
       "name": "Red",
@@ -47,7 +63,7 @@
       "revision": "9ceac4c3f08cf3efba74ddd4f2c527a71f3003a0",
       "license": "MIT",
       "kind": "runtime",
-      "status": "adapter-pending"
+      "status": "transitive-dependencies-pending"
     },
     {
       "name": "Zap",
@@ -55,7 +71,7 @@
       "revision": "8cd17ab78192217600eec6f688ed8f8aab18d707",
       "license": "MIT",
       "kind": "generated",
-      "status": "adapter-pending"
+      "status": "compiler-and-schema-pending"
     },
     {
       "name": "Blink",
@@ -63,7 +79,7 @@
       "revision": "86b04ef50101fea622f7b701eaf936924040e5cd",
       "license": "MIT",
       "kind": "generated",
-      "status": "adapter-pending"
+      "status": "compiler-and-schema-pending"
     },
     {
       "name": "BlinkBlox",
@@ -71,7 +87,7 @@
       "revision": "14027b94ccc2d642eb2e31ca4f7dc9d968edbc7c",
       "license": "MIT",
       "kind": "generated",
-      "status": "adapter-pending"
+      "status": "compiler-and-schema-pending"
     },
     {
       "name": "BitNet",
@@ -79,7 +95,11 @@
       "revision": "f16394bf58633685f508208de455ae4ff7bf05bf",
       "license": "MIT",
       "kind": "runtime",
-      "status": "adapter-pending"
+      "status": "import-enabled",
+      "import": {
+        "root": "BitNet",
+        "licensePath": "LICENSE"
+      }
     },
     {
       "name": "QuickNet",
@@ -87,7 +107,11 @@
       "revision": "edba9a24847d3c6a6f9545994a7255dcdc5c2ae2",
       "license": "MIT",
       "kind": "runtime",
-      "status": "adapter-pending"
+      "status": "import-enabled",
+      "import": {
+        "root": "src",
+        "licensePath": "LICENSE"
+      }
     },
     {
       "name": "Packet",

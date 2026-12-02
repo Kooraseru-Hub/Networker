@@ -10,6 +10,26 @@
       "runtime": "node",
       "entry": "benchmarks/results.test.cjs",
       "timeoutSeconds": 60
+    },
+    "benchmark-imports": {
+      "runtime": "node",
+      "entry": "benchmarks/imports.test.cjs",
+      "timeoutSeconds": 60
+    },
+    "benchmark-import-matrix": {
+      "runtime": "node",
+      "entry": "benchmarks/import-matrix.test.cjs",
+      "timeoutSeconds": 60
+    },
+    "benchmark-import-preflight": {
+      "runtime": "node",
+      "entry": "benchmarks/imports.cjs",
+      "timeoutSeconds": 600
+    },
+    "benchmark-codec-results": {
+      "runtime": "node",
+      "entry": "benchmarks/codec-results.test.cjs",
+      "timeoutSeconds": 60
     }
   },
   "benchmarks": {
