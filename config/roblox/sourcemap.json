@@ -3,5 +3,7 @@
   "@game/ReplicatedStorage/NetworkerTests/Serialization": "tests/network/Runtime/Serialization.luau",
   "@game/ReplicatedStorage/NetworkerTests/Matrix": "tests/network/benchmarks/Matrix.luau",
   "@game/ReplicatedStorage/NetworkerTests/Membership": "tests/network/Probes/Discovery/Membership.luau",
-  "@game/ReplicatedStorage/NetworkerTests/SerializationMatrix": "tests/network/benchmarks/SerializationMatrix.luau"
+  "@game/ReplicatedStorage/NetworkerTests/SerializationMatrix": "tests/network/benchmarks/SerializationMatrix.luau",
+  "@game/ReplicatedStorage/NetworkerTests/Workloads": "tests/network/benchmarks/Workloads.luau",
+  "@game/ReplicatedStorage/NetworkerTests/CodecComparison": "tests/network/benchmarks/CodecComparison.luau"
 }

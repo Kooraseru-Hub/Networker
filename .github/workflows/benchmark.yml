@@ -78,7 +78,7 @@ jobs:
         run: |
           set -euo pipefail
           cd build/measurements/network
-          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$RUNNER_TEMP/benchmark-results.tar.gz" measurement.json matrix.log results.json imports.json
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$RUNNER_TEMP/benchmark-results.tar.gz" measurement.json matrix.log results.json imports.json codec-comparisons.json
       - name: install storage transport
         run: |
           if ! command -v rclone >/dev/null; then

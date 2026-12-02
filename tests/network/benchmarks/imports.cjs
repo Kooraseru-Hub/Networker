@@ -99,6 +99,12 @@ function prepare() {
     const records = [];
     const notices = [];
     const instances = [instance("Networker", moduleTree(ownSources(path.join(root,"source/Networker"))))];
+    const benchmarkModules = new Map(["Workloads", "CodecComparison"].map(name =>
+        [name + ".luau", fs.readFileSync(path.join(__dirname, name + ".luau"), "utf8")]));
+    // The helper folder has no init; the two owned modules are siblings.
+    const owned = '<Item class="Folder"><Properties><string name="Name">NetworkerTests</string></Properties>' +
+        [...benchmarkModules].map(([name, source]) => instance(name.replace(/\.luau$/, ""), {head:source, children:new Map()})).join("") + "</Item>";
+    instances.push(owned);
     for (const spec of manifest.competitors) {
         if (!spec.import) {
             records.push({ name: spec.name, revision: spec.revision || null, status: spec.status });

@@ -7,6 +7,7 @@ const { build } = require("../../studio/build.cjs");
 const { parse } = require("./results.cjs");
 const imports = require("./imports.cjs");
 const importMatrix = require("./import-matrix.cjs");
+const { competitors, parseCodec } = require("./codec-results.cjs");
 
 async function main() {
     const { ROBLOX_TEST_API_KEY: key, ROBLOX_TEST_UNIVERSE_ID: universe, ROBLOX_TEST_PLACE_ID: place, GITHUB_SHA: commit } = process.env;
@@ -68,6 +69,12 @@ async function main() {
     fs.writeFileSync(path.join(output, "results.json"), JSON.stringify(results, null, 2) + "\n");
     const inventory = JSON.parse(fs.readFileSync(path.join(imports.output, "inventory.json"), "utf8"));
     const importVersion = await upload(path.join(imports.output, "Imports.rbxlx"));
+    const codecComparisons = [];
+    for (const name of competitors) {
+        const logs = await runTask(importVersion, 'assert(require(game:GetService("ReplicatedStorage").NetworkerTests.CodecComparison).Run("' + name + '"))');
+        codecComparisons.push(parseCodec(logs, name));
+    }
+    fs.writeFileSync(path.join(output, "codec-comparisons.json"), JSON.stringify(codecComparisons, null, 2) + "\n");
     const importResults = await importMatrix.measure(script => runTask(importVersion, script), inventory);
     fs.writeFileSync(path.join(output, "imports.json"), JSON.stringify(importResults, null, 2) + "\n");
     fs.writeFileSync(path.join(output, "measurement.json"), JSON.stringify({ commit, version, importVersion, runtime: "Roblox Open Cloud", started, benchmarkUniverseId: universe, benchmarkPlaceId: place }) + "\n");

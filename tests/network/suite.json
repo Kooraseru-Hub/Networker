@@ -25,6 +25,11 @@
       "runtime": "node",
       "entry": "benchmarks/imports.cjs",
       "timeoutSeconds": 600
+    },
+    "benchmark-codec-results": {
+      "runtime": "node",
+      "entry": "benchmarks/codec-results.test.cjs",
+      "timeoutSeconds": 60
     }
   },
   "benchmarks": {
