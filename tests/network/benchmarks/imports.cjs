@@ -97,6 +97,7 @@ function prepare() {
     fs.rmSync(output, { recursive: true, force: true });
     fs.mkdirSync(output, { recursive: true });
     const records = [];
+    const notices = [];
     const instances = [instance("Networker", moduleTree(ownSources(path.join(root,"source/Networker"))))];
     for (const spec of manifest.competitors) {
         if (!spec.import) {
@@ -108,10 +109,11 @@ function prepare() {
         instances.push(instance(spec.name, moduleTree(imported.sources)));
         // License remains with the ephemeral fixture, never in repository source.
         fs.writeFileSync(path.join(output, spec.name + ".LICENSE"), imported.license);
+        notices.push('<Item class="StringValue"><Properties><string name="Name">' + escape(spec.name) + '</string><string name="Value">' + escape(imported.license) + "</string></Properties></Item>");
         records.push({ name: spec.name, revision: spec.revision, status: "prepared", modules: imported.sources.size, licenseSha256: imported.licenseSha256 });
         fs.rmSync(directory, { recursive: true, force: true });
     }
-    const xml = '<roblox version="4"><External>null</External><External>nil</External><Item class="Workspace"><Properties><string name="Name">Workspace</string><token name="UseNewLuauTypeSolver">2</token></Properties></Item><Item class="ReplicatedStorage"><Properties><string name="Name">ReplicatedStorage</string></Properties>' + instances.join("") + "</Item></roblox>";
+    const xml = '<roblox version="4"><External>null</External><External>nil</External><Item class="Workspace"><Properties><string name="Name">Workspace</string><token name="UseNewLuauTypeSolver">2</token></Properties></Item><Item class="ReplicatedStorage"><Properties><string name="Name">ReplicatedStorage</string></Properties>' + instances.join("") + '<Item class="Folder"><Properties><string name="Name">BenchmarkLicenses</string></Properties>' + notices.join("") + "</Item></Item></roblox>";
     fs.writeFileSync(path.join(output, "Imports.rbxlx"), xml);
     fs.writeFileSync(path.join(output, "inventory.json"), JSON.stringify(records, null, 2) + "\n");
     return records;

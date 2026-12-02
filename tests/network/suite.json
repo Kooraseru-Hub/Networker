@@ -20,6 +20,11 @@
       "runtime": "node",
       "entry": "benchmarks/import-matrix.test.cjs",
       "timeoutSeconds": 60
+    },
+    "benchmark-import-preflight": {
+      "runtime": "node",
+      "entry": "benchmarks/imports.cjs",
+      "timeoutSeconds": 600
     }
   },
   "benchmarks": {
