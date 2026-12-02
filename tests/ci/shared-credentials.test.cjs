@@ -1,0 +1,107 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const root=path.resolve(__dirname,"../..");
+const workflow=name=>fs.readFileSync(path.join(root,".github/workflows",name+".yml"),"utf8");
+test("all Cloudflare preview transports use the shared secret without changing the internal environment contract",()=>{
+ for(const name of ["review","preview","close"]){
+  const source=workflow(name);
+  assert.match(source,/CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLOUDFLARE_PAGES_API_TOKEN \}\}/);
+  assert.match(source,/CLOUDFLARE_ACCOUNT_ID: \$\{\{ vars\.CLOUDFLARE_ACCOUNT_ID \}\}/);
+  assert.doesNotMatch(source,/secrets\.CLOUDFLARE_API_TOKEN\b/);
+ }
+});
+test("the PR build does not receive publication credentials and only trusted default-branch CI verifies the App",()=>{
+ const review=workflow("review");
+ const job=workflow("source").split("\n  shared-app:\n")[1].split("\n  report:\n")[0];
+ for(const condition of ["needs: required"])assert.ok(job.includes(condition));
+ assert.match(job,/uses: actions\/create-github-app-token@[a-f0-9]{40}/);
+ assert.match(job,/private-key: \$\{\{ secrets\.APP_PRIVATE_KEY \}\}/);
+ assert.match(job,/permission-metadata: read/);
+ assert.match(job,/gh api \/installation\/repositories/);
+ assert.match(job,/verifyProjectHost/);
+ assert.match(job,/CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLOUDFLARE_PAGES_API_TOKEN \}\}/);
+ assert.match(job,/client-id: \$\{\{ vars\.APP_CLIENT_ID \|\| vars\.APP_ID \}\}/);
+ assert.doesNotMatch(workflow("ci"),/secrets\.(APP_PRIVATE_KEY|CLOUDFLARE_PAGES_API_TOKEN)/);
+ assert.match(review,/GH_TOKEN: \$\{\{ github\.token \}\}/);
+});
+test("manual and automatic preview builds use the same shared documentation renderer",()=>{
+ for(const name of ["build","preview"])assert.match(workflow(name),/node \.github\/components\/documentation\/pages\/build\/run\.cjs/);
+});
+
+test("trusted inline reviews use scoped App authentication and the authenticated bot slug",()=>{
+ const source=workflow("review").split("\n  review:\n")[1].split("\n  preview:\n")[0];
+ assert.match(source,/uses: actions\/create-github-app-token@[a-f0-9]{40}/);
+ assert.match(source,/actions: read/);
+ assert.doesNotMatch(source,/permission-actions: read|permission-contents: read/);
+ assert.match(source,/permission-pull-requests: write/);
+ assert.match(source,/GH_TOKEN: \$\{\{ steps\.app\.outputs\.token \|\| github\.token \}\}/);
+ assert.match(source,/GH_READ_TOKEN: \$\{\{ github\.token \}\}/);
+ assert.match(source,/REVIEW_APP_SLUG: \$\{\{ steps\.installation\.outputs\.slug \}\}/);
+ assert.doesNotMatch(source,/skip-token-revoke: true/);
+ assert.doesNotMatch(source,/^\s+(owner|repositories):/m);
+ assert.doesNotMatch(workflow("ci"),/create-github-app-token/);
+});
+
+test("automatic graph has only the isolated PR feedback handoff",()=>{
+ const files=fs.readdirSync(path.join(root,".github/workflows")).filter(x=>x.endsWith(".yml"));
+ assert.deepEqual(files.filter(x=>/^  workflow_run:/m.test(workflow(x.slice(0,-4)))),["review.yml"]);
+ for(const name of ["validate","build","github"]){
+  assert.match(workflow(name),/^  workflow_call:/m);
+  assert.doesNotMatch(workflow(name),/^  (push|pull_request|pull_request_target|workflow_run|release|workflow_dispatch):/m);
+ }
+ for(const name of ["validate","build"])assert.doesNotMatch(workflow(name),/secrets\.(APP_PRIVATE_KEY|CLOUDFLARE_PAGES_API_TOKEN)/);
+ assert.match(workflow("close"),/pull_request_target:\n    types: \[closed\]/);
+ assert.match(workflow("close"),/ref: \$\{\{ github\.sha \}\}/);
+ assert.doesNotMatch(workflow("close"),/ref: \$\{\{ github\.event\.pull_request\.head/);
+ assert.match(workflow("source"),/^  push:\n    branches: \[source\]/m);
+ assert.doesNotMatch(workflow("publish"),/^  (push|pull_request):/m);
+});
+
+test("previews consume the shared organization project without a repository-specific hostname",()=>{
+ const config=fs.readFileSync(path.join(root,"config/targets.toml"),"utf8");
+ assert.match(config,/^shared = true$/m);
+ assert.match(config,/^enabled = (true|false)$/m);
+ assert.doesNotMatch(config,/^cloudflare_(project|domain)\s*=/m);
+ for(const name of ["build","review","preview","close","source"]){
+  assert.match(workflow(name),/CLOUDFLARE_PAGES_PROJECT: \$\{\{ vars\.CLOUDFLARE_PAGES_PROJECT \}\}/);
+ }
+ assert.doesNotMatch(workflow("build"),/secrets\.CLOUDFLARE_PAGES_API_TOKEN/);
+});
+
+test("source and publish call reusable stages directly without nesting CI",()=>{
+ for(const file of ["source","publish"]){
+  assert.match(workflow(file),/uses: \.\/\.github\/workflows\/validate\.yml/);
+  assert.match(workflow(file),/uses: \.\/\.github\/workflows\/build\.yml/);
+  assert.doesNotMatch(workflow(file),/uses: \.\/\.github\/workflows\/ci\.yml/);
+ }
+});
+
+require("../../.github/components/quality/code-review/app-installation.test.cjs");
+
+test("persistent storage is an explicit accepted-branch operation, not a prerequisite for ordinary CI",()=>{
+ const publish=workflow("publish"),storage=publish.split("\n  storage:\n")[1].split("\n  report:\n")[0];
+ assert.match(storage,/inputs\.target == 'storage'/);
+ assert.match(storage,/github\.ref_name == github\.event\.repository\.default_branch/);
+ assert.match(storage,/needs: required/);
+ assert.match(storage,/RCLONE_OAUTH: \$\{\{ secrets\.RCLONE_OAUTH \}\}/);
+ assert.match(storage,/name: persistent-storage-receipt/);
+ assert.doesNotMatch(storage,/rclone (?:sync|purge|delete)|GITHUB_STEP_SUMMARY/);
+ for(const name of ["ci","build","validate","review","source","preview","close"])assert.doesNotMatch(workflow(name),/RCLONE_OAUTH|RCLONE_CLIENT_SECRET/);
+});
+
+
+test("external publication has explicit confirmation and protected credential jobs",()=>{
+ const publish=workflow("publish");
+ const rehearsal=publish.split("\n  external-rehearsal:\n")[1].split("\n  roblox:\n")[0];
+ const roblox=publish.split("\n  roblox:\n")[1].split("\n  devforum:\n")[0];
+ const devforum=publish.split("\n  devforum:\n")[1].split("\n  report:\n")[0];
+ assert.doesNotMatch(rehearsal,/secrets\./);
+ for(const job of [roblox,devforum]){
+  assert.match(job,/inputs\.confirm_external/);
+  assert.match(job,/github\.ref_name == github\.event\.repository\.default_branch/);
+  assert.match(job,/needs: \[required, external-rehearsal\]/);
+ }
+ assert.match(roblox,/environment: roblox-publish/);
+ assert.match(devforum,/environment: ci-devforum/);
+ for(const name of ["ci","build","validate","review","source","preview","close"])assert.doesNotMatch(workflow(name),/secrets\.(ROBLOX_API_KEY|DEVFORUM_USER_API_KEY)/);
+});

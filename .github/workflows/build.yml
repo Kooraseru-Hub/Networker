@@ -1,0 +1,228 @@
+name: Build
+on:
+  workflow_call:
+permissions:
+  contents: read
+env:
+  CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+jobs:
+  matrix:
+    name: matrix
+    runs-on: ubuntu-latest
+    outputs:
+      hosts: ${{ steps.hosts.outputs.matrix }}
+      has-hosts: ${{ steps.hosts.outputs.has-hosts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - id: hosts
+        run: |
+          set -euo pipefail
+          hosts="$(node .github/components/quality/workflows/hosts.cjs)"
+          printf 'matrix=%s\nhas-hosts=%s\n' "$hosts" "$(jq 'length > 0' <<< "$hosts")" >> "$GITHUB_OUTPUT"
+  build:
+    name: compile (${{ matrix.host.id }})
+    needs: matrix
+    if: needs.matrix.outputs.has-hosts == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON(needs.matrix.outputs.hosts) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: node dependencies/packages/core/dependencyLoader/index.ts --only luau.lute --exec luau.lute --version
+      - name: build host
+        env:
+          CI_HOST_TARGET: ${{ matrix.host.id }}
+        run: dependencies/managed/bin/lute/lute run .github/components/source/build/run.luau
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: application-${{ matrix.host.id }}
+          path: build/artifacts/application/${{ matrix.host.file }}
+          if-no-files-found: error
+  test:
+    name: test (${{ matrix.host.id }})
+    needs: [matrix, build]
+    if: needs.matrix.outputs.has-hosts == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON(needs.matrix.outputs.hosts) }}
+    runs-on: ${{ matrix.host.runner }}
+    timeout-minutes: 10
+    steps:
+      # Artifact uploads can take a few seconds to become visible to another runner.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        id: download
+        continue-on-error: true
+        with:
+          name: application-${{ matrix.host.id }}
+      - name: wait for artifact availability
+        if: steps.download.outcome == 'failure'
+        shell: pwsh
+        run: Start-Sleep -Seconds 10
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        id: retry
+        if: steps.download.outcome == 'failure'
+        continue-on-error: true
+        with:
+          name: application-${{ matrix.host.id }}
+      - name: wait for artifact availability (final attempt)
+        if: steps.retry.outcome == 'failure'
+        shell: pwsh
+        run: Start-Sleep -Seconds 20
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: steps.retry.outcome == 'failure'
+        with:
+          name: application-${{ matrix.host.id }}
+      - name: run native executable
+        shell: pwsh
+        env:
+          HOST_FILE: ${{ matrix.host.file }}
+          EXPECTED: ${{ toJSON(matrix.host.expected) }}
+        run: |
+          $actual = @(& (Join-Path $PWD $env:HOST_FILE))
+          if ($LASTEXITCODE -ne 0) { throw "Executable failed" }
+          $expected = @($env:EXPECTED | ConvertFrom-Json)
+          if (($actual -join "`n") -cne ($expected -join "`n")) { throw "Unexpected output: $actual" }
+  documentation:
+    name: documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - name: prepare product rule dependencies
+        run: node dependencies/packages/core/dependencyLoader/index.ts
+      - run: node .github/components/documentation/pages/build/run.cjs
+      - run: node --test .github/components/documentation/pages/build/routes.test.cjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: documentation
+          path: build/github/pages
+          if-no-files-found: error
+      - uses: Kooraseru-Hub/CI-Packages/packages/documentation/preview@741c63e247e59e24333a9345fe0dafec65b9d94b
+        id: preview
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          mode: build-settings
+          config: config/targets.toml
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+      - name: build pr preview
+        if: steps.preview.outputs.enabled == 'true'
+        env:
+          DOCS_BASE: ${{ steps.preview.outputs.base }}
+          DOCS_SITE: ${{ steps.preview.outputs.site }}
+        run: |
+          node .github/components/documentation/pages/build/run.cjs
+          mv build/github/pages build/github/preview
+      - uses: Kooraseru-Hub/CI-Packages/packages/documentation/preview@741c63e247e59e24333a9345fe0dafec65b9d94b
+        if: steps.preview.outputs.enabled == 'true'
+        with:
+          config: config/targets.toml
+          directory: build/github/preview
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.preview.outputs.enabled == 'true'
+        with:
+          name: documentation-preview
+          path: build/github/preview
+          if-no-files-found: error
+  releases:
+    name: releases
+    needs: [matrix, build, test]
+    if: ${{ !cancelled() && needs.matrix.result == 'success' && ((needs.matrix.outputs.has-hosts == 'true' && needs.build.result == 'success' && needs.test.result == 'success') || (needs.matrix.outputs.has-hosts == 'false' && needs.build.result == 'skipped' && needs.test.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: node dependencies/packages/core/dependencyLoader/index.ts --only luau.lute --exec luau.lute --version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.matrix.outputs.has-hosts == 'true'
+        with:
+          pattern: application-*
+          merge-multiple: true
+          path: build/artifacts/application
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Kooraseru-Hub/CI-Packages
+          ref: 2b5b4485f526fa39904a99176bcceb07e9971da9
+          path: build/ci-packages
+          persist-credentials: false
+      - name: build Roblox model and source archive
+        run: bash .github/components/source/build/archive.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: roblox-model
+          path: build/artifacts/source/*
+          if-no-files-found: error
+      - name: stage package records
+        run: dependencies/managed/bin/lute/lute run .github/components/distribution/packages/build/run.luau
+      - name: stage release records
+        run: dependencies/managed/bin/lute/lute run .github/components/distribution/releases/build/run.luau
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: packages
+          path: build/github/packages
+          if-no-files-found: error
+      - uses: Kooraseru-Hub/CI-Packages/packages/releases/verify@1339cccda7451615ea5309a55995611068b9364f
+        with:
+          index: build/github/releases/index.json
+      - uses: Kooraseru-Hub/CI-Packages/packages/releases/publish@1339cccda7451615ea5309a55995611068b9364f
+        with:
+          index: build/github/releases/index.json
+          repository: ${{ github.repository }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: releases
+          path: build/github/releases
+          if-no-files-found: error
+  branches:
+    name: generated branches
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: node dependencies/packages/core/dependencyLoader/index.ts --only luau.lute --exec luau.lute --version
+      - run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.reporting
+      - run: dependencies/managed/bin/lute/lute run .github/components/governance/branches/build/run.luau
+      - uses: Kooraseru-Hub/CI-Packages/packages/repository/branches@1339cccda7451615ea5309a55995611068b9364f
+        with:
+          directory: build/github/branches
+          repository: ${{ github.repository }}
+          default-branch: ${{ github.event.repository.default_branch }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: generated-branches
+          path: build/github/branches
+          if-no-files-found: error

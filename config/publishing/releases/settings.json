@@ -1,0 +1,13 @@
+{
+  "release": {
+    "on_existing": "skip",
+    "source": "HEAD",
+    "assets": [
+      "build/artifacts/source/*.zip",
+      "build/artifacts/source/*.rbxm"
+    ],
+    "format": "semver",
+    "prerelease_identifier": "pre",
+    "allow_build_metadata": false
+  }
+}
