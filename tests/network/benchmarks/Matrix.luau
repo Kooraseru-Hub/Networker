@@ -39,11 +39,14 @@ local function run(): boolean
 		local nativeTime: number = 0
 		local scalarTime: number = 0
 		if trial % 2 == 0 then
-			nativeTime, scalarTime = measure(true), measure(false)
+			nativeTime = measure(true)
+			scalarTime = measure(false)
 		else
-			scalarTime, nativeTime = measure(false), measure(true)
+			scalarTime = measure(false)
+			nativeTime = measure(true)
 		end
 		assert(buffer.tostring(native) == buffer.tostring(scalar))
+		assert(type(nativeTime) == "number" and type(scalarTime) == "number")
 		print(string.format("NETWORKER_VECTOR %d %d %.9f %.9f", trial, count, nativeTime, scalarTime))
 	end
 
