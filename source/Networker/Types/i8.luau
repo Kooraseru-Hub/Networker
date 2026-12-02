@@ -1,0 +1,23 @@
+-- source/Networker/Types/i8.luau
+--!strict
+
+return table.freeze({
+	Measure = function(value: unknown): number
+		if type(value) ~= "number" or value % 1 ~= 0 or value < -128 or value > 127 then
+			error("Invalid i8 value", 2)
+		end
+		return 1
+	end,
+
+	Write = function(data: buffer, offset: number, value: unknown): number
+		if type(value) ~= "number" or value % 1 ~= 0 or value < -128 or value > 127 then
+			error("Invalid i8 value", 2)
+		end
+		buffer.writei8(data, offset, value)
+		return offset + 1
+	end,
+
+	Read = function(data: buffer, offset: number): (unknown, number)
+		return buffer.readi8(data, offset), offset + 1
+	end,
+})
