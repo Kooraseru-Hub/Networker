@@ -6,6 +6,12 @@ const CreateSerializer = require("@game/ReplicatedStorage/Networker/Internal/Ser
 
 --- Runs paired vector primitive trials with identical input and output sizes.
 local function run(): boolean
+	if not NativeBuffer.HasNative3 then
+		print("NETWORKER_VECTOR UNAVAILABLE")
+		print("NETWORKER_MATRIX COMPLETE")
+		return true
+	end
+
 	const count = 10000
 	const input: { Vector3 } = table.create(count, Vector3.zero)
 	const random = Random.new(42)
