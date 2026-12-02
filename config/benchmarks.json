@@ -5,5 +5,23 @@
   "destination": {
     "universeId": "9950501719",
     "placeId": "118194681382628"
-  }
+  },
+  "methodology": 1,
+  "prepare": "benchmark-import-preflight",
+  "paths": [
+    "source",
+    "tests/network",
+    "tests/studio/build.cjs",
+    "config/roblox/sourcemap.json",
+    ".vscode/config/luau/generate-sourcemap.cjs",
+    "dependencies/packages/checks/testSuites",
+    ".github/workflows/benchmark.yml"
+  ],
+  "outputs": [
+    "measurement.json",
+    "matrix.log",
+    "results.json",
+    "imports.json",
+    "codec-comparisons.json"
+  ]
 }
