@@ -1,9 +1,17 @@
 --!strict
 
+const ValidateCodec = require("@game/ReplicatedStorage/Networker/Internal/Codec")
 const Codecs = require("@game/ReplicatedStorage/Networker/Internal/Codecs")
 const CreateSerializer = require("@game/ReplicatedStorage/Networker/Internal/Serialization")
 
 return function(): boolean
+	-- Both pre-frozen built-in codecs and mutable custom codecs must load.
+	const frozen = table.freeze({ Measure = Codecs.u8.Measure, Write = Codecs.u8.Write, Read = Codecs.u8.Read })
+	assert(rawequal(ValidateCodec(frozen, "Frozen"), frozen))
+	const mutable = table.clone(frozen)
+	assert(rawequal(ValidateCodec(mutable, "Mutable"), mutable))
+	assert(table.isfrozen(mutable))
+
 	const dynamic = CreateSerializer(Codecs)
 	const input = { Target = 25, Position = Vector3.new(1, 2, 3), Alive = true, Name = "test" }
 	const decoded = dynamic.Decode(dynamic.Encode(input))
