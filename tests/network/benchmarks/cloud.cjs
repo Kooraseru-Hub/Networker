@@ -20,7 +20,7 @@ async function main() {
         const headers = { "x-api-key": key };
         if (contentType) headers["content-type"] = contentType;
         const response = await fetch("https://apis.roblox.com" + endpoint, { method, body, headers, redirect: "error", signal: AbortSignal.timeout(30000) });
-        if (!response.ok) throw new Error("Open Cloud HTTP " + response.status);
+        if (!response.ok) throw new Error("Open Cloud " + method + " " + endpoint + ": HTTP " + response.status);
         return response.json();
     };
     const base = "universes/" + universe;
@@ -36,14 +36,19 @@ async function main() {
         if (!/^[1-9]\d*$/.test(version)) throw new Error("Invalid uploaded version");
         return version;
     }
-    async function runTask(version, script) {
+    async function runTask(version, script, stage) {
+        console.log("Roblox Open Cloud: " + stage + " (saved version " + version + ")");
         const parent = root + "/versions/" + version;
         let task = await request("/cloud/v2/" + parent + "/luau-execution-session-tasks", "POST", JSON.stringify({ script }), "application/json");
         if (typeof task.path !== "string" || !task.path.startsWith(parent + "/") || !/^[\w/-]+$/.test(task.path)) throw new Error("Invalid task path");
         const endpoint = "/cloud/v2/" + task.path;
         const deadline = Date.now() + 330000;
         while (task.state !== "COMPLETE") {
-            if (!["PENDING", "PROCESSING", "QUEUED"].includes(task.state) || Date.now() >= deadline) throw new Error("Benchmark execution failed or timed out");
+            if (!["PENDING", "PROCESSING", "QUEUED"].includes(task.state)) {
+                const detail = String(task.error?.message || "no error details").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 2000);
+                throw new Error(stage + ": Roblox task ended in state " + JSON.stringify(task.state) + ": " + detail);
+            }
+            if (Date.now() >= deadline) throw new Error(stage + ": Roblox task exceeded polling deadline");
             await delay(3000);
             task = await request(endpoint);
         }
@@ -60,7 +65,11 @@ async function main() {
         return lines;
     }
     const version = await upload(path.join(fixture, "Project.rbxlx"));
-    const lines = await runTask(version, 'local tests = game:GetService("ReplicatedStorage").NetworkerTests\nassert(require(tests.Serialization)())\nassert(require(tests.Matrix).Run())\nassert(require(tests.SerializationMatrix).Run())');
+    const fixtureScript = 'local tests = game:GetService("ReplicatedStorage").NetworkerTests\n';
+    await runTask(version, fixtureScript + 'assert(require(tests.Serialization)())', "serialization correctness");
+    const vectorLines = await runTask(version, fixtureScript + 'assert(require(tests.Matrix).Run())', "native vector matrix");
+    const serializationLines = await runTask(version, fixtureScript + 'assert(require(tests.SerializationMatrix).Run())', "serialization matrix");
+    const lines = [...vectorLines, ...serializationLines];
     const records = lines.filter(line => line.startsWith("NETWORKER_"));
     const results = parse(records);
     const output = "build/artifacts/benchmarks/cloud/network";
@@ -71,11 +80,11 @@ async function main() {
     const importVersion = await upload(path.join(imports.output, "Imports.rbxlx"));
     const codecComparisons = [];
     for (const name of competitors) {
-        const logs = await runTask(importVersion, 'assert(require(game:GetService("ReplicatedStorage").NetworkerTests.CodecComparison).Run("' + name + '"))');
+        const logs = await runTask(importVersion, 'assert(require(game:GetService("ReplicatedStorage").NetworkerTests.CodecComparison).Run("' + name + '"))', "codec comparison " + name);
         codecComparisons.push(parseCodec(logs, name));
     }
     fs.writeFileSync(path.join(output, "codec-comparisons.json"), JSON.stringify(codecComparisons, null, 2) + "\n");
-    const importResults = await importMatrix.measure(script => runTask(importVersion, script), inventory);
+    const importResults = await importMatrix.measure(script => runTask(importVersion, script, "package import trial"), inventory);
     fs.writeFileSync(path.join(output, "imports.json"), JSON.stringify(importResults, null, 2) + "\n");
     fs.writeFileSync(path.join(output, "measurement.json"), JSON.stringify({ commit, version, importVersion, runtime: "Roblox Open Cloud", started, benchmarkUniverseId: universe, benchmarkPlaceId: place }) + "\n");
 }

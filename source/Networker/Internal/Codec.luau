@@ -28,5 +28,8 @@ return function(value: unknown, name: string): Codec
 	end
 
 	-- Function signatures cannot be inspected at runtime; the installed code is trusted.
-	return table.freeze(candidate) :: Codec
+	if not table.isfrozen(candidate) then
+		table.freeze(candidate)
+	end
+	return candidate :: Codec
 end
