@@ -1,5 +1,6 @@
 --!strict
 
+const NativeBuffer = require("@game/ReplicatedStorage/Networker/Internal/NativeBuffer")
 const ValidateCodec = require("@game/ReplicatedStorage/Networker/Internal/Codec")
 const Codecs = require("@game/ReplicatedStorage/Networker/Internal/Codecs")
 const CreateSerializer = require("@game/ReplicatedStorage/Networker/Internal/Serialization")
@@ -11,6 +12,20 @@ return function(): boolean
 	const mutable = table.clone(frozen)
 	assert(rawequal(ValidateCodec(mutable, "Mutable"), mutable))
 	assert(table.isfrozen(mutable))
+
+	-- Validate both vector layouts against scalar wire bytes, including offsets.
+	const value = Vector3.new(-123.25, 0.03125, 1024.5)
+	const actual = buffer.create(16)
+	const expected = buffer.create(16)
+	buffer.writef32(expected, 4, value.X)
+	buffer.writef32(expected, 8, value.Y)
+	NativeBuffer.writevectorf32x2(actual, 4, value)
+	assert(buffer.tostring(actual) == buffer.tostring(expected))
+	assert(NativeBuffer.readvectorf32x2(actual, 4) == Vector3.new(value.X, value.Y, 0))
+	buffer.writef32(expected, 12, value.Z)
+	NativeBuffer.writevectorf32x3(actual, 4, value)
+	assert(buffer.tostring(actual) == buffer.tostring(expected))
+	assert(NativeBuffer.readvectorf32x3(actual, 4) == value)
 
 	const dynamic = CreateSerializer(Codecs)
 	const input = { Target = 25, Position = Vector3.new(1, 2, 3), Alive = true, Name = "test" }

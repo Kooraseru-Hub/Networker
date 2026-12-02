@@ -20,3 +20,13 @@ test("all paired trials must be present exactly once and decoded bytes must matc
     assert.throws(() => parse(lines.map(line => line.includes(" explicit ") ? line.replace(/\d+$/, "1") : line)), /Unexpected/);
     assert.throws(() => parse([...lines, "NETWORKER_SERIALIZATION garbage"]), /Malformed/);
 });
+
+test("unavailable native vectors are N/A, never timings of the fallback", () => {
+    const lines = fixture();
+    const unavailable = ["NETWORKER_VECTOR UNAVAILABLE", ...lines.slice(20)];
+    assert.equal(parse(unavailable).vectorStatus, "unavailable");
+    assert.deepEqual(parse(unavailable).vectors, []);
+    assert.equal(parse(lines).vectorStatus, "measured");
+    assert.throws(() => parse([...lines, "NETWORKER_VECTOR UNAVAILABLE"]), /Incomplete/);
+    assert.throws(() => parse(lines.slice(20)), /Incomplete/);
+});

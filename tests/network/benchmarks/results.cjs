@@ -3,6 +3,7 @@
 // Validate the full declared matrix rather than accepting a count of log lines.
 function parse(lines) {
     const vectors = [], serialization = [];
+    let vectorUnavailable = false;
     const seen = new Set();
     const markers = new Set();
     const requireUnique = key => {
@@ -18,6 +19,11 @@ function parse(lines) {
         if (line === "NETWORKER_MATRIX COMPLETE" || line === "NETWORKER_SERIALIZATION COMPLETE") {
             requireUnique(line);
             markers.add(line);
+            continue;
+        }
+        if (line === "NETWORKER_VECTOR UNAVAILABLE") {
+            requireUnique(line);
+            vectorUnavailable = true;
             continue;
         }
         let match = /^NETWORKER_VECTOR (\d+) (\d+) (\d+\.\d+) (\d+\.\d+)$/.exec(line);
@@ -40,7 +46,7 @@ function parse(lines) {
             serialization.push({ workload, count, trial, mode, encodeSeconds: seconds(encode), decodeSeconds: seconds(decode), bytes });
         } else if (line.startsWith("NETWORKER_")) throw new Error("Malformed benchmark record");
     }
-    if (vectors.length !== 20 || serialization.length !== 96 || markers.size !== 2) throw new Error("Incomplete benchmark matrix");
-    return { vectors, serialization };
+    if (vectors.length !== (vectorUnavailable ? 0 : 20) || serialization.length !== 96 || markers.size !== 2) throw new Error("Incomplete benchmark matrix");
+    return { vectorStatus: vectorUnavailable ? "unavailable" : "measured", vectors, serialization };
 }
 module.exports = { parse };
