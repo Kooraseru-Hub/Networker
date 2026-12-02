@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "suite": "network",
+  "case": "matrix",
+  "destination": {
+    "universeId": "",
+    "placeId": ""
+  }
+}

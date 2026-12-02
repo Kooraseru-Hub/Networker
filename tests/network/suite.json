@@ -5,6 +5,11 @@
       "runtime": "node",
       "entry": "contract.test.cjs",
       "timeoutSeconds": 60
+    },
+    "benchmark-results": {
+      "runtime": "node",
+      "entry": "benchmarks/results.test.cjs",
+      "timeoutSeconds": 60
     }
   },
   "benchmarks": {
