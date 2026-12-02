@@ -4,7 +4,7 @@
 type ReadVector = (buffer, number) -> Vector3
 type WriteVector = (buffer, number, Vector3) -> ()
 
-export type VectorBuffer = {
+export type VectorBuffer = typeof(buffer) & {
 	read readvectorf32x2: ReadVector?,
 	read readvectorf32x3: ReadVector?,
 	read writevectorf32x2: WriteVector?,
@@ -12,8 +12,8 @@ export type VectorBuffer = {
 }
 
 -- The pinned analyzer does not describe these optional runtime members.
--- Keep the compatibility assertion at this boundary; resolve each operation once.
-const native = (buffer :: unknown) :: VectorBuffer
+-- Extend the known library type with optional members; resolve each operation once.
+const native = buffer :: VectorBuffer
 const read2, write2 = native.readvectorf32x2, native.writevectorf32x2
 const read3, write3 = native.readvectorf32x3, native.writevectorf32x3
 

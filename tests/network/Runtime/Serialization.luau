@@ -14,7 +14,7 @@ return function(): boolean
 	assert(table.isfrozen(mutable))
 
 	-- Native and fallback selection must match the actual runtime capabilities.
-	const native = (buffer :: unknown) :: NativeBuffer.VectorBuffer
+	const native = buffer :: NativeBuffer.VectorBuffer
 	const nativeRead2, nativeWrite2 = native.readvectorf32x2, native.writevectorf32x2
 	const nativeRead3, nativeWrite3 = native.readvectorf32x3, native.writevectorf32x3
 	assert(NativeBuffer.HasNative2 == (type(nativeRead2) == "function" and type(nativeWrite2) == "function"))
