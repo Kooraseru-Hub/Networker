@@ -1,6 +1,6 @@
 {
-  "name": "Example",
+  "name": "Networker",
   "sources": [
-    "source/Example.luau"
+    "source/Networker"
   ]
 }

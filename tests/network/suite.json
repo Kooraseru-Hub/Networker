@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "checks": {
+    "contract": {
+      "runtime": "node",
+      "entry": "contract.test.cjs",
+      "timeoutSeconds": 60
+    }
+  },
+  "benchmarks": {
+    "matrix": {
+      "runtime": "node",
+      "entry": "benchmarks/cloud.cjs",
+      "timeoutSeconds": 2400,
+      "optIn": true
+    }
+  }
+}

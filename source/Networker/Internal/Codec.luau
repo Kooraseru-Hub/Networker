@@ -1,0 +1,32 @@
+-- source/Networker/Internal/Codec.luau
+--!strict
+
+export type Codec = {
+	read Kind: string?,
+	read Tag: number?,
+	read Measure: (unknown) -> number,
+	read Write: (buffer, number, unknown) -> number,
+	read Read: (buffer, number) -> (unknown, number),
+}
+
+--- Validates the structural boundary of an installed, trusted codec module.
+return function(value: unknown, name: string): Codec
+	if type(value) ~= "table" then
+		error(`Codec "{name}" must return a table`, 2)
+	end
+
+	const candidate = value :: { [string]: unknown }
+	if type(candidate.Measure) ~= "function" or type(candidate.Write) ~= "function" or type(candidate.Read) ~= "function" then
+		error(`Codec "{name}" must implement Measure, Write and Read`, 2)
+	end
+
+	const kind, tag = candidate.Kind, candidate.Tag
+	if kind ~= nil or tag ~= nil then
+		if type(kind) ~= "string" or type(tag) ~= "number" or tag % 1 ~= 0 or tag < 2 or tag > 255 then
+			error(`Codec "{name}" must declare a runtime kind and an integer tag from 2 to 255`, 2)
+		end
+	end
+
+	-- Function signatures cannot be inspected at runtime; the installed code is trusted.
+	return table.freeze(candidate) :: Codec
+end

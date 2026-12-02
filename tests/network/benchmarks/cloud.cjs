@@ -1,0 +1,56 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
+const { build } = require("../../studio/build.cjs");
+
+async function main() {
+    const { ROBLOX_TEST_API_KEY: key, ROBLOX_TEST_UNIVERSE_ID: universe, ROBLOX_TEST_PLACE_ID: place, GITHUB_SHA: commit } = process.env;
+    if (!key || ![universe, place].every(id => /^[1-9]\d*$/.test(id || "")) || !/^[a-f0-9]{40}$/.test(commit || "")) {
+        throw new Error("Missing private benchmark credentials, destination or commit");
+    }
+    if (process.env.NETWORKER_BENCHMARK_CONFIRM !== "private-dedicated") throw new Error("Explicit dedicated benchmark confirmation required");
+    const request = async (endpoint, method = "GET", body, contentType) => {
+        const headers = { "x-api-key": key };
+        if (contentType) headers["content-type"] = contentType;
+        const response = await fetch("https://apis.roblox.com" + endpoint, { method, body, headers, redirect: "error", signal: AbortSignal.timeout(30000) });
+        if (!response.ok) throw new Error("Open Cloud HTTP " + response.status);
+        return response.json();
+    };
+    const base = "universes/" + universe;
+    const root = base + "/places/" + place;
+    const info = await request("/cloud/v2/" + base);
+    const target = await request("/cloud/v2/" + root);
+    if (info.path !== base || info.visibility !== "PRIVATE" || info.rootPlace !== root || target.path !== root || target.root !== true) throw new Error("Benchmark requires a private root place");
+    const fixture = "build/artifacts/tests/network";
+    build(fixture);
+    const uploaded = await request("/universes/v1/" + universe + "/places/" + place + "/versions?versionType=Saved", "POST", fs.readFileSync(path.join(fixture, "Project.rbxlx")), "application/xml");
+    const version = String(uploaded.versionNumber);
+    if (!/^[1-9]\d*$/.test(version)) throw new Error("Invalid uploaded version");
+    const parent = root + "/versions/" + version;
+    const script = 'local tests = game:GetService("ReplicatedStorage").NetworkerTests\nassert(require(tests.Serialization)())\nassert(require(tests.Matrix).Run())';
+    let task = await request("/cloud/v2/" + parent + "/luau-execution-session-tasks", "POST", JSON.stringify({ script }), "application/json");
+    if (typeof task.path !== "string" || !task.path.startsWith(parent + "/") || !/^[\w/-]+$/.test(task.path)) throw new Error("Invalid task path");
+    const endpoint = "/cloud/v2/" + task.path;
+    const deadline = Date.now() + 330000;
+    while (task.state !== "COMPLETE") {
+        if (!["PENDING", "PROCESSING", "QUEUED"].includes(task.state) || Date.now() >= deadline) throw new Error("Benchmark execution failed or timed out");
+        await delay(3000);
+        task = await request(endpoint);
+    }
+    let token = "";
+    const lines = [];
+    do {
+        const page = await request(endpoint + "/logs" + (token ? "?pageToken=" + encodeURIComponent(token) : ""));
+        for (const chunk of page.luauExecutionSessionTaskLogs || []) lines.push(...chunk.messages);
+        token = page.nextPageToken || "";
+    } while (token);
+    const records = lines.filter(line => /^NETWORKER_VECTOR \d+ \d+ [\d.]+ [\d.]+$/.test(line));
+    if (records.length !== 20 || !lines.includes("NETWORKER_MATRIX COMPLETE")) throw new Error("Incomplete benchmark records");
+    const output = "build/artifacts/benchmarks/cloud/network";
+    fs.mkdirSync(output, { recursive: true });
+    fs.writeFileSync(path.join(output, "matrix.log"), records.join("\n") + "\n");
+    fs.writeFileSync(path.join(output, "measurement.json"), JSON.stringify({ commit, version, runtime: "Roblox Open Cloud", started: new Date().toISOString() }) + "\n");
+}
+main().catch(error => { console.error(error.message); process.exitCode = 1; });
