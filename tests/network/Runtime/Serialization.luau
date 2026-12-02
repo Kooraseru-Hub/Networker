@@ -13,6 +13,17 @@ return function(): boolean
 	assert(rawequal(ValidateCodec(mutable, "Mutable"), mutable))
 	assert(table.isfrozen(mutable))
 
+	-- Native and fallback selection must match the actual runtime capabilities.
+	const native = buffer :: NativeBuffer.VectorBuffer
+	const nativeRead2, nativeWrite2 = native.readvectorf32x2, native.writevectorf32x2
+	const nativeRead3, nativeWrite3 = native.readvectorf32x3, native.writevectorf32x3
+	assert(NativeBuffer.HasNative2 == (type(nativeRead2) == "function" and type(nativeWrite2) == "function"))
+	assert(NativeBuffer.HasNative3 == (type(nativeRead3) == "function" and type(nativeWrite3) == "function"))
+	if nativeRead2 then assert(rawequal(NativeBuffer.readvectorf32x2, nativeRead2)) end
+	if nativeWrite2 then assert(rawequal(NativeBuffer.writevectorf32x2, nativeWrite2)) end
+	if nativeRead3 then assert(rawequal(NativeBuffer.readvectorf32x3, nativeRead3)) end
+	if nativeWrite3 then assert(rawequal(NativeBuffer.writevectorf32x3, nativeWrite3)) end
+
 	-- Validate both vector layouts against scalar wire bytes, including offsets.
 	const value = Vector3.new(-123.25, 0.03125, 1024.5)
 	const actual = buffer.create(16)
