@@ -4,12 +4,18 @@
 type ReadVector = (buffer, number) -> Vector3
 type WriteVector = (buffer, number, Vector3) -> ()
 
--- The pinned analyzer predates these optional builtins. Look them up once
--- without asserting that the entire buffer library has a different shape.
-const read2: ReadVector? = rawget(buffer, "readvectorf32x2")
-const write2: WriteVector? = rawget(buffer, "writevectorf32x2")
-const read3: ReadVector? = rawget(buffer, "readvectorf32x3")
-const write3: WriteVector? = rawget(buffer, "writevectorf32x3")
+export type VectorBuffer = {
+	read readvectorf32x2: ReadVector?,
+	read readvectorf32x3: ReadVector?,
+	read writevectorf32x2: WriteVector?,
+	read writevectorf32x3: WriteVector?,
+}
+
+-- The pinned analyzer does not describe these optional runtime members.
+-- Keep the compatibility assertion at this boundary; resolve each operation once.
+const native = (buffer :: unknown) :: VectorBuffer
+const read2, write2 = native.readvectorf32x2, native.writevectorf32x2
+const read3, write3 = native.readvectorf32x3, native.writevectorf32x3
 
 --- Reads two contiguous f32 components, with a zero Z component.
 local function readScalar2(data: buffer, offset: number): Vector3
