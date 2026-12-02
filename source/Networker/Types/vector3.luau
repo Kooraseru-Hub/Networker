@@ -1,6 +1,8 @@
 -- source/Networker/Types/vector3.luau
 --!strict
 
+const NativeBuffer = require("../Internal/NativeBuffer")
+
 return table.freeze({
 	Kind = "Vector3",
 	Tag = 4,
@@ -15,12 +17,12 @@ return table.freeze({
 		if typeof(value) ~= "Vector3" or not math.isfinite(value.X) or not math.isfinite(value.Y) or not math.isfinite(value.Z) then
 			error("Invalid vector3 value", 2)
 		end
-		buffer.writevectorf32x3(data, offset, value)
+		NativeBuffer.writevectorf32x3(data, offset, value)
 		return offset + 12
 	end,
 
 	Read = function(data: buffer, offset: number): (unknown, number)
-		const value = buffer.readvectorf32x3(data, offset)
+		const value = NativeBuffer.readvectorf32x3(data, offset)
 		if typeof(value) ~= "Vector3" or not math.isfinite(value.X) or not math.isfinite(value.Y) or not math.isfinite(value.Z) then
 			error("Invalid vector3 encoding", 2)
 		end

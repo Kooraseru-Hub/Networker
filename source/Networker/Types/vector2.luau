@@ -1,6 +1,8 @@
 -- source/Networker/Types/vector2.luau
 --!strict
 
+const NativeBuffer = require("../Internal/NativeBuffer")
+
 return table.freeze({
 	Kind = "Vector2",
 	Tag = 5,
@@ -15,12 +17,12 @@ return table.freeze({
 		if typeof(value) ~= "Vector2" or not math.isfinite(value.X) or not math.isfinite(value.Y) then
 			error("Invalid vector2 value", 2)
 		end
-		buffer.writevectorf32x2(data, offset, Vector3.new(value.X, value.Y, 0))
+		NativeBuffer.writevectorf32x2(data, offset, Vector3.new(value.X, value.Y, 0))
 		return offset + 8
 	end,
 
 	Read = function(data: buffer, offset: number): (unknown, number)
-		const value = buffer.readvectorf32x2(data, offset)
+		const value = NativeBuffer.readvectorf32x2(data, offset)
 		return Vector2.new(value.X, value.Y), offset + 8
 	end,
 })

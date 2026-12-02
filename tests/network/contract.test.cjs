@@ -24,6 +24,6 @@ test("discovery has no manually enumerated extension or codec names", () => {
 });
 test("native vector operations are used", () => {
     const vector = fs.readFileSync(path.join(source, "Types/vector3.luau"), "utf8");
-    assert.match(vector, /buffer.writevectorf32x3\(/);
-    assert.match(vector, /buffer.readvectorf32x3\(/);
+    assert.match(vector, /NativeBuffer\.writevectorf32x3\(/);
+    assert.match(vector, /NativeBuffer\.readvectorf32x3\(/);
 });
