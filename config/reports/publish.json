@@ -34,6 +34,22 @@
     "devforum": {
       "label": "DevForum first post",
       "jobName": "publish existing DevForum first post"
+    },
+    "shared-app": {
+      "label": "Shared credentials",
+      "jobName": "verify shared credentials"
+    },
+    "benchmark": {
+      "label": "Benchmark",
+      "jobName": "Benchmark"
+    },
+    "source-review": {
+      "label": "Accepted source review",
+      "jobName": "publish accepted source review"
+    },
+    "benchmark-publication": {
+      "label": "Benchmark diagrams",
+      "jobName": "publish benchmark diagrams"
     }
   },
   "repairs": {
@@ -66,6 +82,18 @@
     },
     "publish existing DevForum first post": {
       "failure": "Check the approved post snapshot, native image references and protected credentials; rehearse again after edits."
+    },
+    "verify shared credentials": {
+      "failure": "Inspect the organization App installation and Cloudflare project verification."
+    },
+    "Benchmark": {
+      "failure": "Inspect benchmark setup, private Roblox destination, and persistent storage logs."
+    },
+    "publish accepted source review": {
+      "failure": "Inspect the accepted-source rule audit and repository App commit-comment permission; rerun the job after correcting the problem."
+    },
+    "publish benchmark diagrams": {
+      "failure": "Inspect the verified measurement, SVG renderer and generated main branch publication. Use Publish target branches to retry from the cache without measuring again."
     }
   }
 }
