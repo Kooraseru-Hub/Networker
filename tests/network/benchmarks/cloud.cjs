@@ -6,6 +6,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { build } = require("../../studio/build.cjs");
 const { parse } = require("./results.cjs");
 const { readLogs, diagnosticLines } = require("./task-logs.cjs");
+const { createRequest } = require("./cloud-request.cjs");
 const imports = require("./imports.cjs");
 const importMatrix = require("./import-matrix.cjs");
 const { competitors, parseCodec } = require("./codec-results.cjs");
@@ -17,13 +18,7 @@ async function main() {
     }
     if (process.env.ROBLOX_TEST_CONFIRM !== "private-dedicated") throw new Error("Explicit dedicated benchmark confirmation required");
     const started = new Date().toISOString();
-    const request = async (endpoint, method = "GET", body, contentType) => {
-        const headers = { "x-api-key": key };
-        if (contentType) headers["content-type"] = contentType;
-        const response = await fetch("https://apis.roblox.com" + endpoint, { method, body, headers, redirect: "error", signal: AbortSignal.timeout(30000) });
-        if (!response.ok) throw new Error("Open Cloud " + method + " " + endpoint + ": HTTP " + response.status);
-        return response.json();
-    };
+    const request = createRequest({ key });
     const base = "universes/" + universe;
     const root = base + "/places/" + place;
     const info = await request("/cloud/v2/" + base);
