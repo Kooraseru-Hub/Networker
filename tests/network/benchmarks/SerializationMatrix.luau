@@ -6,8 +6,9 @@ const CreateSerializer = require("@game/ReplicatedStorage/Networker/Internal/Ser
 type Serializer = CreateSerializer.Serializer
 type Payload = { Target: number, Position: Vector3, Alive: boolean }
 
-const counts = { 256, 2048, 8192 }
+const counts: { number } = { 256, 2048, 8192 }
 const trials = 8
+const workloads: { string } = { "repetitive", "mixed" }
 
 --- Creates equivalent payloads before timing either serialization mode.
 local function workload(count: number, mixed: boolean): { Payload }
@@ -67,14 +68,14 @@ local function run(): boolean
 	})
 	const modes: { [string]: Serializer } = { dynamic = dynamic, explicit = explicit }
 
-	for _, workloadName in { "repetitive", "mixed" } do
+	for _, workloadName in workloads do
 		for _, count in counts do
 			const inputs = workload(count, workloadName == "mixed")
 			measure(dynamic, inputs)
 			measure(explicit, inputs)
 
 			for trial = 1, trials do
-				const order = if trial % 2 == 0 then { "explicit", "dynamic" } else { "dynamic", "explicit" }
+				const order: { string } = if trial % 2 == 0 then { "explicit", "dynamic" } else { "dynamic", "explicit" }
 				for _, mode in order do
 					const encodeSeconds, decodeSeconds, bytes = measure(modes[mode], inputs)
 					print(string.format("NETWORKER_SERIALIZATION %s %d %d %s %.9f %.9f %d", workloadName, count, trial, mode, encodeSeconds, decodeSeconds, bytes))
