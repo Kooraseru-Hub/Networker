@@ -41,7 +41,12 @@ test("heatmaps match Registry palette and font, without invented dimensions",()=
  assert.match(out["codec-satset.svg"],/font-family="sans-serif"/);
  assert.match(out["codec-satset.svg"],/shared log scale/);
  assert.match(out["codec-satset.svg"],/8,192 records/);
- assert.equal((out["codec-satset.svg"].match(/<title>/g)||[]).length,36);
+ // Two implementations, two workloads, three counts; codec charts have
+ // two metrics (encode/decode), while serialization also includes payload size.
+ for(const name of ["codec-satset.svg","codec-warp.svg"]){
+  assert.equal((out[name].match(/<title>/g)||[]).length,2*2*3*2);
+ }
+ assert.equal((out["serialization.svg"].match(/<title>/g)||[]).length,2*2*3*3);
  assert.equal((out["imports-warm.svg"].match(/<title>/g)||[]).length,8);
  assert.doesNotMatch(out["codec-satset.svg"],/font-family="system-ui"|rx="12"/);
 });
