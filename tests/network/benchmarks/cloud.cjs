@@ -5,6 +5,7 @@ const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { build } = require("../../studio/build.cjs");
 const { parse } = require("./results.cjs");
+const { readLogs, diagnosticLines } = require("./task-logs.cjs");
 const imports = require("./imports.cjs");
 const importMatrix = require("./import-matrix.cjs");
 const { competitors, parseCodec } = require("./codec-results.cjs");
@@ -46,25 +47,21 @@ async function main() {
         while (task.state !== "COMPLETE") {
             if (!["PENDING", "PROCESSING", "QUEUED"].includes(task.state)) {
                 const detail = String(task.error?.message || "no error details").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 2000);
+                try {
+                    for (const line of diagnosticLines(await readLogs(request, endpoint))) console.error(line);
+                } catch (error) {
+                    console.error("Roblox log retrieval failed: " + error.message);
+                }
                 throw new Error(stage + ": Roblox task ended in state " + JSON.stringify(task.state) + ": " + detail);
             }
             if (Date.now() >= deadline) throw new Error(stage + ": Roblox task exceeded polling deadline");
             await delay(3000);
             task = await request(endpoint);
         }
-        let token = "";
-        const lines = [];
-        const pages = new Set();
-        do {
-            if (pages.has(token) || pages.size >= 100) throw Error("Invalid benchmark log pagination");
-            pages.add(token);
-            const page = await request(endpoint + "/logs" + (token ? "?pageToken=" + encodeURIComponent(token) : ""));
-            for (const chunk of page.luauExecutionSessionTaskLogs || []) lines.push(...chunk.messages);
-            token = page.nextPageToken || "";
-        } while (token);
-        return lines;
+        return readLogs(request, endpoint);
     }
     const version = await upload(path.join(fixture, "Project.rbxlx"));
+    await runTask(version, "local storage = game:GetService(\"ReplicatedStorage\")\nlocal network = storage:FindFirstChild(\"Networker\")\nassert(network, \"Networker missing from fixture\")\nprint(\"Runtime vector primitives\", type(buffer.readvectorf32x2), type(buffer.readvectorf32x3), type(buffer.writevectorf32x2), type(buffer.writevectorf32x3))\nlocal failures = {}\nlocal function check(module)\n    local ok, value = pcall(require, module)\n    if not ok then\n        local message = module:GetFullName() .. \": \" .. tostring(value)\n        warn(message)\n        table.insert(failures, message)\n    else\n        print(\"Loaded \" .. module:GetFullName())\n    end\nend\nfor _, name in {\"NativeBuffer\", \"Codec\", \"Discovery\", \"Codecs\", \"Serialization\"} do\n    check(network.Internal[name])\nend\nfor _, child in network.Types:GetChildren() do\n    if child:IsA(\"ModuleScript\") then check(child) end\nend\nassert(#failures == 0, table.concat(failures, \"; \"))", "module loading and engine capability probe");
     const fixtureScript = 'local tests = game:GetService("ReplicatedStorage").NetworkerTests\n';
     await runTask(version, fixtureScript + 'assert(require(tests.Serialization)())', "serialization correctness");
     const vectorLines = await runTask(version, fixtureScript + 'assert(require(tests.Matrix).Run())', "native vector matrix");
