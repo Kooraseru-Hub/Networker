@@ -28,6 +28,7 @@ return function<T>(parent: Instance, validate: (unknown, string) -> T): { [strin
 	end)
 
 	const components: { [string]: T } = {}
+	-- Load and validate each module before exposing any discovered component.
 	for _, child in children do
 		const success, value = pcall(loadModule, child)
 		if not success then

@@ -70,6 +70,7 @@ local function getLane(reliable: boolean): Lane
 		end
 	end
 
+	-- Verify the replicated instance implements the requested delivery guarantee.
 	if not remote:IsA("RemoteEvent") and not remote:IsA("UnreliableRemoteEvent") then
 		error(`Invalid transport lane "{name}"`, 2)
 	end

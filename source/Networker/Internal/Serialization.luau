@@ -36,6 +36,7 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 	-- Canonicalize schema fields once so both peers use the same field order.
 	const fields: { string } = {}
 
+	-- Sort named fields so independently initialized peers encode them in the same order.
 	if schema then
 		for name in schema do
 			table.insert(fields, name)
@@ -43,6 +44,7 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 		table.sort(fields)
 	end
 
+	-- Snapshot the schema so later caller mutations cannot change the active codec layout.
 	const namedSchema = if schema then table.freeze(table.clone(schema)) else nil
 
 	--- Measures supported values while enforcing a bounded recursion and packet size.
