@@ -23,7 +23,7 @@ return function<T>(parent: Instance, validate: (unknown, string) -> T): { [strin
 	end
 
 	-- Sort by name so module loading does not depend on DataModel child order.
-	table.sort(children, function(left, right)
+	table.sort(children, function(left: ModuleScript, right: ModuleScript)
 		return left.Name < right.Name
 	end)
 

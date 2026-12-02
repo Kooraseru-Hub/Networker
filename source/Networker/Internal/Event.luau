@@ -26,8 +26,9 @@ export type Endpoint = {
 }
 
 type Receiver = (Player?, buffer) -> ()
+type Remote = RemoteEvent | UnreliableRemoteEvent
 type Lane = {
-	Remote: RemoteEvent | UnreliableRemoteEvent,
+	Remote: Remote,
 	Receivers: { [string]: Receiver },
 }
 
@@ -46,32 +47,34 @@ local function getLane(reliable: boolean): Lane
 	-- The server owns transport creation; clients wait for the replicated folder.
 	if not folder then
 		if server then
-			folder = Instance.new("Folder")
-			folder.Name = "NetworkerTransport"
-			folder.Parent = ReplicatedStorage
+			const created = Instance.new("Folder")
+			created.Name = "NetworkerTransport"
+			created.Parent = ReplicatedStorage
+			folder = created
 		else
 			folder = ReplicatedStorage:WaitForChild("NetworkerTransport")
 		end
 	end
 
 	-- Reject a conflicting instance before resolving the delivery lane.
-	if not folder:IsA("Folder") then error("Invalid NetworkerTransport folder", 2) end
+	if not folder or not folder:IsA("Folder") then error("Invalid NetworkerTransport folder", 2) end
 
 	local remote = folder:FindFirstChild(name)
 
 	-- Create only the remote required by this endpoint's delivery guarantee.
 	if not remote then
 		if server then
-			remote = if reliable then Instance.new("RemoteEvent") else Instance.new("UnreliableRemoteEvent")
-			remote.Name = name
-			remote.Parent = folder
+			const created = if reliable then Instance.new("RemoteEvent") else Instance.new("UnreliableRemoteEvent")
+			created.Name = name
+			created.Parent = folder
+			remote = created
 		else
 			remote = folder:WaitForChild(name)
 		end
 	end
 
 	-- Verify the replicated instance implements the requested delivery guarantee.
-	if not remote:IsA("RemoteEvent") and not remote:IsA("UnreliableRemoteEvent") then
+	if not remote or (not remote:IsA("RemoteEvent") and not remote:IsA("UnreliableRemoteEvent")) then
 		error(`Invalid transport lane "{name}"`, 2)
 	end
 	if remote:IsA("RemoteEvent") ~= reliable then error("Transport reliability mismatch", 2) end
@@ -107,6 +110,12 @@ return function(reliable: boolean, name: string, configuration: Configuration?):
 	const serializer = CreateSerializer(Codecs, if configuration then configuration.Schema else nil)
 	const lane = getLane(reliable)
 	const remote = lane.Remote
+
+	-- Both engine remote classes expose the same send signatures. Bind their
+	-- shared method contract once, after the lane's concrete class is validated.
+	const fireClient = (remote.FireClient :: unknown) :: (Remote, Player, string, buffer) -> ()
+	const fireServer = (remote.FireServer :: unknown) :: (Remote, string, buffer) -> ()
+	const fireAllClients = (remote.FireAllClients :: unknown) :: (Remote, string, buffer) -> ()
 	const callbacks: { [Connection]: (...unknown) -> () } = {}
 
 	--- Serializes one payload, enforcing a conservative unreliable payload budget.
@@ -140,16 +149,16 @@ return function(reliable: boolean, name: string, configuration: Configuration?):
 			if typeof(first) ~= "Instance" or not first:IsA("Player") then
 				error("Server Send requires a Player followed by the payload", 2)
 			end
-			remote:FireClient(first, name, encode(second))
+			fireClient(remote, first, name, encode(second))
 		else
-			remote:FireServer(name, encode(first))
+			fireServer(remote, name, encode(first))
 		end
 	end
 
 	--- Broadcasts one encoded payload to every connected player.
 	local function sendAll(_: Endpoint, payload: unknown): ()
 		if not server then error("SendAll is server-only", 2) end
-		remote:FireAllClients(name, encode(payload))
+		fireAllClients(remote, name, encode(payload))
 	end
 
 	--- Sends one encoded payload to all players except the specified player.
@@ -157,7 +166,7 @@ return function(reliable: boolean, name: string, configuration: Configuration?):
 		if not server then error("SendExcept is server-only", 2) end
 		const data = encode(payload)
 		for _, recipient in Players:GetPlayers() do
-			if recipient ~= player then remote:FireClient(recipient, name, data) end
+			if recipient ~= player then fireClient(remote, recipient, name, data) end
 		end
 	end
 
@@ -166,7 +175,7 @@ return function(reliable: boolean, name: string, configuration: Configuration?):
 		if not server then error("SendList is server-only", 2) end
 		const data = encode(payload)
 		for _, player in players do
-			remote:FireClient(player, name, data)
+			fireClient(remote, player, name, data)
 		end
 	end
 
