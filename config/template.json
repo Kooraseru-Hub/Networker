@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "upstream": "Kooraseru-Hub/Template",
+  "upstream": "Kooraseru-Hub/Roblox-Scaffold",
   "installed": "0.0.0",
-  "revision": "6a9f54e52ba228a3ee81b0bb3490c0e5e4e9e5bb",
+  "revision": "fb92348fa778e7aa1b411dc6929845e58e25b5d8",
   "channel": "stable",
   "managed": [
     ".github/**",
