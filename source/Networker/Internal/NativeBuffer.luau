@@ -4,18 +4,12 @@
 type ReadVector = (buffer, number) -> Vector3
 type WriteVector = (buffer, number, Vector3) -> ()
 
-type VectorBuffer = {
-	read readvectorf32x2: ReadVector?,
-	read readvectorf32x3: ReadVector?,
-	read writevectorf32x2: WriteVector?,
-	read writevectorf32x3: WriteVector?,
-}
-
--- Roblox runtimes may expose these documented operations at different times.
--- Bind available native operations once; scalar fallbacks preserve wire layout.
-const native = (buffer :: unknown) :: VectorBuffer
-const read2, write2 = native.readvectorf32x2, native.writevectorf32x2
-const read3, write3 = native.readvectorf32x3, native.writevectorf32x3
+-- The pinned analyzer predates these optional builtins. Look them up once
+-- without asserting that the entire buffer library has a different shape.
+const read2: ReadVector? = rawget(buffer, "readvectorf32x2")
+const write2: WriteVector? = rawget(buffer, "writevectorf32x2")
+const read3: ReadVector? = rawget(buffer, "readvectorf32x3")
+const write3: WriteVector? = rawget(buffer, "writevectorf32x3")
 
 --- Reads two contiguous f32 components, with a zero Z component.
 local function readScalar2(data: buffer, offset: number): Vector3
@@ -43,8 +37,8 @@ end
 return table.freeze({
 	HasNative2 = type(read2) == "function" and type(write2) == "function",
 	HasNative3 = type(read3) == "function" and type(write3) == "function",
-	readvectorf32x2 = if type(read2) == "function" and type(write2) == "function" then read2 else readScalar2,
-	writevectorf32x2 = if type(read2) == "function" and type(write2) == "function" then write2 else writeScalar2,
-	readvectorf32x3 = if type(read3) == "function" and type(write3) == "function" then read3 else readScalar3,
-	writevectorf32x3 = if type(read3) == "function" and type(write3) == "function" then write3 else writeScalar3,
+	readvectorf32x2 = read2 or readScalar2,
+	writevectorf32x2 = write2 or writeScalar2,
+	readvectorf32x3 = read3 or readScalar3,
+	writevectorf32x3 = write3 or writeScalar3,
 })
