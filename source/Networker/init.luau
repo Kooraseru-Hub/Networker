@@ -12,21 +12,22 @@ export type Codec = ValidateCodec.Codec
 export type Extension = (string, EventConfiguration?) -> EventEndpoint
 
 --- Derives read-only API membership from analyzer-visible child ModuleScripts.
-type function Members(Parent, Class, Value)
+type function Members(parent, class, value)
 	const result = types.newtable()
-	if not Parent:is("extern") then
+	if not parent:is("extern") then
 		error("Expected an analyzer-visible Instance")
 	end
 
-	for key, property in Parent:properties() do
+	-- Only analyzer-visible ModuleScript children contribute to the public API.
+	for key, property in parent:properties() do
 		if not key:is("singleton") or key:value() == "Parent" then
 			continue
 		end
 
 		local current = property.read
 		while current and current:is("extern") do
-			if current == Class then
-				result:setreadproperty(key, Value)
+			if current == class then
+				result:setreadproperty(key, value)
 				break
 			end
 			current = current:readparent()

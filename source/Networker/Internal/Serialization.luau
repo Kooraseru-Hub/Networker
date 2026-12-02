@@ -19,6 +19,7 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 	const byKind: { [string]: Codec } = {}
 	const byTag: { [number]: Codec } = {}
 
+	-- Build unambiguous runtime-kind and wire-tag lookups from installed codecs.
 	for name, codec in codecs do
 		const kind, tag = codec.Kind, codec.Tag
 		if kind == nil or tag == nil then
@@ -32,13 +33,16 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 		byKind[kind], byTag[tag] = codec, codec
 	end
 
+	-- Canonicalize schema fields once so both peers use the same field order.
 	const fields: { string } = {}
+
 	if schema then
 		for name in schema do
 			table.insert(fields, name)
 		end
 		table.sort(fields)
 	end
+
 	const namedSchema = if schema then table.freeze(table.clone(schema)) else nil
 
 	--- Measures supported values while enforcing a bounded recursion and packet size.
@@ -46,6 +50,7 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 		if depth > MAX_DEPTH then error("Maximum nesting depth exceeded", 2) end
 		if value == nil then return 1 end
 
+		-- Measure nested tables recursively, bounding their entry count and encoded size.
 		if type(value) == "table" then
 			const entries = value :: { [unknown]: unknown }
 			local size, count = 3, 0
@@ -59,6 +64,7 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 			return size
 		end
 
+		-- Scalar values use the installed codec selected by their runtime kind.
 		const codec = byKind[typeof(value)]
 		if not codec then error(`Unsupported dynamic type: {typeof(value)}`, 2) end
 		return 1 + codec.Measure(value)
@@ -71,21 +77,25 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 			return offset + 1
 		end
 
+		-- Reserve the table header before writing entries and backfill the count afterward.
 		if type(value) == "table" then
 			const entries = value :: { [unknown]: unknown }
 			buffer.writeu8(data, offset, 1)
 			const start = offset + 1
 			offset += 3
 			local count = 0
+
 			for key, item in entries do
 				offset = write(data, offset, key)
 				offset = write(data, offset, item)
 				count += 1
 			end
+
 			buffer.writeu16(data, start, count)
 			return offset
 		end
 
+		-- Scalar payloads carry the codec's stable tag before the encoded value.
 		const codec = byKind[typeof(value)]
 		const tag = codec.Tag
 		if tag == nil then error("Missing dynamic codec tag", 2) end
@@ -100,6 +110,7 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 		offset += 1
 		if tag == 0 then return nil, offset end
 
+		-- Reconstruct table entries only after validating their count and keys.
 		if tag == 1 then
 			const count = buffer.readu16(data, offset)
 			if count > MAX_ENTRIES then error("Too many table entries", 2) end
@@ -116,6 +127,7 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 			return entries, offset
 		end
 
+		-- Resolve scalar tags against installed codecs rather than accepting unknown encodings.
 		const codec = byTag[tag]
 		if not codec then error(`Unknown dynamic codec tag {tag}`, 2) end
 		return codec.Read(data, offset)
@@ -124,6 +136,8 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 	--- Encodes a value into a precisely sized buffer.
 	local function encode(value: unknown): buffer
 		local size = 0
+
+		-- Measure and validate the payload before allocating the output buffer.
 		if namedSchema then
 			if type(value) ~= "table" then error("Expected a named payload table", 2) end
 			const entries = value :: { [string]: unknown }
@@ -137,9 +151,12 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 			size = measure(value, 0)
 		end
 
+		-- Allocate exactly the measured size, then write fields in canonical order or use dynamic encoding.
 		if size < 0 or size > MAX_BYTES or size % 1 ~= 0 then error("Invalid encoded payload size", 2) end
 		const data = buffer.create(size)
 		local offset = 0
+
+		-- Explicit schemas omit dynamic tags and field names.
 		if namedSchema then
 			const entries = value :: { [string]: unknown }
 			for _, key in fields do
@@ -148,6 +165,8 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 		else
 			offset = write(data, 0, value)
 		end
+
+		-- Require codecs to write exactly the number of bytes they measured.
 		if offset ~= size then error("Codec measurement mismatch", 2) end
 		return data
 	end
@@ -157,6 +176,8 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 		if buffer.len(data) > MAX_BYTES then error("Payload exceeds size limit", 2) end
 		local value: unknown
 		local offset = 0
+
+		-- Decode using the same field order and codec selection as the encoder.
 		if namedSchema then
 			const entries: { [string]: unknown } = {}
 			for _, key in fields do
@@ -166,6 +187,8 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 		else
 			value, offset = read(data, 0, 0)
 		end
+
+		-- Reject trailing bytes so each buffer contains exactly one payload.
 		if offset ~= buffer.len(data) then error("Invalid payload length", 2) end
 		return value
 	end

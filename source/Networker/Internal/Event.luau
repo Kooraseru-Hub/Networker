@@ -42,6 +42,8 @@ local function getLane(reliable: boolean): Lane
 	if existing then return existing end
 
 	local folder = ReplicatedStorage:FindFirstChild("NetworkerTransport")
+
+	-- The server owns transport creation; clients wait for the replicated folder.
 	if not folder then
 		if server then
 			folder = Instance.new("Folder")
@@ -51,9 +53,13 @@ local function getLane(reliable: boolean): Lane
 			folder = ReplicatedStorage:WaitForChild("NetworkerTransport")
 		end
 	end
+
+	-- Reject a conflicting instance before resolving the delivery lane.
 	if not folder:IsA("Folder") then error("Invalid NetworkerTransport folder", 2) end
 
 	local remote = folder:FindFirstChild(name)
+
+	-- Create only the remote required by this endpoint's delivery guarantee.
 	if not remote then
 		if server then
 			remote = if reliable then Instance.new("RemoteEvent") else Instance.new("UnreliableRemoteEvent")

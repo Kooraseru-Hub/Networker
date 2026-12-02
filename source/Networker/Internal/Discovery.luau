@@ -8,6 +8,7 @@ return function<T>(parent: Instance, validate: (unknown, string) -> T): { [strin
 	const children: { ModuleScript } = {}
 	const names: { [string]: boolean } = {}
 
+	-- Collect eligible modules and reject duplicate names before running any module code.
 	for _, child in parent:GetChildren() do
 		if not child:IsA("ModuleScript") then
 			continue
@@ -21,6 +22,7 @@ return function<T>(parent: Instance, validate: (unknown, string) -> T): { [strin
 		table.insert(children, child)
 	end
 
+	-- Sort by name so module loading does not depend on DataModel child order.
 	table.sort(children, function(left, right)
 		return left.Name < right.Name
 	end)
