@@ -9,7 +9,16 @@ const { competitors } = require("../../../../../tests/network/benchmarks/codec-r
 const counts = [256, 2048, 8192];
 const workloads = ["repetitive", "mixed"];
 const warmCounts = [1, 16, 256, 4096];
-const palette = ["#56a8ff", "#f3a36c"];
+// Match Registry plot-matrix.cjs: blue, muted purple, pink.
+const palette = [[32, 100, 190], [89, 87, 134], [250, 145, 189]];
+const center = 'text-anchor="middle"';
+function color(value) {
+    const scaled = Math.max(0, Math.min(2, value * 2));
+    const stop = Math.min(1, Math.floor(scaled));
+    const fraction = scaled - stop;
+    return "rgb(" + palette[stop].map((channel, index) =>
+        Math.round(channel + (palette[stop + 1][index] - channel) * fraction)).join(",") + ")";
+}
 const escape = value => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]));
 const finite = n => typeof n === "number" && Number.isFinite(n) && n >= 0;
 const check = (ok, message) => { if (!ok) throw Error(message); };
@@ -30,40 +39,61 @@ function text(x,y,value,attributes="") {
 
 function svg(title, subtitle, body, height, measurement) {
     const date = new Date(measurement.started).toISOString().replace("T"," ").replace(/\.\d+Z$/, " UTC");
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 ${height}" role="img" aria-label="${escape(title)}"><rect width="960" height="${height}" rx="12" fill="#171a21"/><g font-family="system-ui,sans-serif" fill="#e6e9ef">${text(32,44,title,'font-size="25" font-weight="700"')}${text(32,72,subtitle,'font-size="13" fill="#b5bdcb"')}${body}${text(32,height-37,"Median of measured trials; lower is faster unless stated otherwise.",'font-size="12" fill="#aab5c6"')}${text(32,height-17,`Roblox Open Cloud · ${date} · source ${measurement.commit.slice(0,12)} · saved versions ${measurement.version}/${measurement.importVersion}`,'font-size="11" fill="#aab5c6"')}</g></svg>\n`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 ${height}" role="img" aria-label="${escape(title)}"><g font-family="sans-serif" fill="white">${text(45,65,title,'font-size="36" font-weight="bold"')}${text(45,95,subtitle,'font-size="14"')}${body}${text(45,height-36,"Median of measured trials · lower is faster (payload: smaller)",'font-size="12"')}${text(45,height-16,`Roblox Open Cloud · ${date} · source ${measurement.commit.slice(0,12)} · versions ${measurement.version}/${measurement.importVersion}`,'font-size="11"')}</g></svg>\n`;
 }
 
-// Each panel has a separate, explicitly labelled zero-based scale. Missing
-// observations are text-only, never represented as a zero-length measured bar.
-function panel(title, rows, top) {
-    const height = 36 + rows.length * 30;
+// One shared scale per metric, across all libraries and workloads. A zero
+// duration can occur at timer resolution: use a linear scale in that case.
+function panel(title, rows, top, columns) {
+    const x = 205, width = 540, cellWidth = width / columns.length, cellHeight = 34;
+    check(rows.every(row => row.values.length === columns.length), "Invalid heatmap dimensions");
     const valid = rows.flatMap(row => row.values.filter(v => v !== null));
     check(valid.every(finite), "Invalid diagram metric");
-    const maximum = Math.max(0, ...valid);
-    let body = text(32,top+20,title,'font-size="15" font-weight="600"');
+    const min = valid.length ? Math.min(...valid) : 0;
+    const max = valid.length ? Math.max(...valid) : 0;
+    const log = min > 0;
+    const scale = log ? Math.log : v => v;
+    const low = scale(min), high = scale(max);
+    const fraction = v => low === high ? 0.5 : (scale(v)-low)/(high-low);
+    const y0 = top + 62;
+    let body = text(45,top+20,title,'font-size="20" font-weight="bold"');
+    columns.forEach((label,j) => { body += text(x+(j+0.5)*cellWidth,y0-10,label,center+' font-size="13"'); });
     rows.forEach((row,i) => {
-        const y = top + 36 + i * 30;
-        body += text(32,y+15,row.label,'font-size="12"');
+        const y = y0+i*cellHeight;
+        body += text(x-9,y+22,row.label,'text-anchor="end" font-size="12"');
         row.values.forEach((value,j) => {
-            const x = 285+j*325;
-            if (value !== null) {
-                body += `<rect x="${x}" y="${y+1}" width="250" height="17" rx="3" fill="#303744"/>`;
-                body += `<rect x="${x}" y="${y+1}" width="${maximum ? 250*value/maximum : 0}" height="17" rx="3" fill="${palette[j%palette.length]}"/>`;
-            }
-            body += text(x+257,y+15,number(value),'font-size="11"');
+            const left=x+j*cellWidth;
+            const fill=value===null?"#343840":color(fraction(value));
+            body += `<rect x="${left}" y="${y}" width="${cellWidth}" height="${cellHeight}" fill="${fill}" stroke="#151618" stroke-width="1"><title>${escape(row.label+" · "+columns[j]+": "+number(value))}</title></rect>`;
+            const ink=value!==null&&fraction(value)>0.72?"#151618":"white";
+            body += text(left+cellWidth/2,y+22,number(value),center+` font-size="13" font-weight="bold" fill="${ink}"`);
         });
     });
-    return {body,height};
+    const legend=y0+rows.length*cellHeight+23;
+    if (valid.length) {
+        for(let step=0;step<100;step++) body += `<rect x="${x+step*width/100}" y="${legend}" width="${width/100+0.1}" height="14" fill="${color(step/99)}"/>`;
+        for(let tick=0;tick<=4;tick++) {
+            const v=low+(high-low)*tick/4;
+            body += text(x+width*tick/4,legend+32,number(log?Math.exp(v):v),center+' font-size="11"');
+        }
+        body += text(x+width/2,legend+51,"Blue is faster / smaller · shared "+(log?"log":"linear")+" scale",center+' font-size="12"');
+    } else {
+        body += text(x+width/2,legend+20,"No measured cells",center+' font-size="12"');
+    }
+    return {body,height:legend+65-top};
 }
 
 function comparison(title, subtitle, groups, labels, metrics, measurement) {
-    let body = labels.map((label,i) => text(285+i*325,105,label,`font-size="14" font-weight="600" fill="${palette[i]}"`)).join("");
-    let top = 120;
+    let body="", top=120;
     for (const [heading,fn] of metrics) {
-        const rows = groups.map(({label,samples}) => ({ label, values:samples.map(fn) }));
-        const drawn = panel(heading,rows,top);
-        body += drawn.body;
-        top += drawn.height + 14;
+        // Each library/workload is a row; the three actual record counts are columns.
+        const rows = labels.flatMap((label,j)=>workloads.map((workload,i)=>({
+            label:label+" · "+workload,
+            values:counts.map((_,k)=>fn(groups[i*counts.length+k].samples[j]))
+        })));
+        const drawn=panel(heading,rows,top,counts.map(n=>n.toLocaleString("en-US")+" records"));
+        body+=drawn.body;
+        top+=drawn.height+14;
     }
     return svg(title,subtitle,body,top+60,measurement);
 }
@@ -106,18 +136,14 @@ function importDiagrams(imports, measurement) {
         const measured=rows.filter(r=>r.status==="measured");
         return {name,measured,label:name+" ("+measured.length+"/4)"};
     });
-    const cold = panel("First require · median ms", groups.map(g=>({label:g.label,values:[g.measured.length===4?median(g.measured.map(r=>r.coldSeconds*1e3)):null]})),100);
-    let warmBody="", top=100;
-    for (const count of warmCounts) {
-        const p=panel(`Cached require · ${count.toLocaleString("en-US")} calls · median ns/call`,groups.map(g=>({
-            label:g.label, values:[g.measured.length===4?median(g.measured.map(r=>r.warm.find(w=>w.count===count).seconds*1e9/count)):null]
-        })),top);
-        warmBody+=p.body;top+=p.height+14;
-    }
+    const cold = panel("First require · median ms", groups.map(g=>({label:g.label,values:[g.measured.length===4?median(g.measured.map(r=>r.coldSeconds*1e3)):null]})),120,["Cold require"]);
+    const warm = panel("Cached require · median ns/call",groups.map(g=>({
+        label:g.label,values:warmCounts.map(count=>g.measured.length===4?median(g.measured.map(r=>r.warm.find(w=>w.count===count).seconds*1e9/count)):null)
+    })),120,warmCounts.map(n=>n.toLocaleString("en-US")+" calls"));
     const note="Public root module only · successful trials / 4 · incomplete groups shown as N/A";
     return {
-        "imports-cold.svg":svg("Cold module imports",note,cold.body,100+cold.height+70,measurement),
-        "imports-warm.svg":svg("Cached module imports",note,warmBody,top+60,measurement)
+        "imports-cold.svg":svg("Cold module imports",note,cold.body,120+cold.height+70,measurement),
+        "imports-warm.svg":svg("Cached module imports",note,warm.body,120+warm.height+70,measurement)
     };
 }
 
@@ -146,8 +172,8 @@ function render({measurement, results, comparisons, imports}) {
             results.vectors.every(r=>r.count===10000&&Number.isInteger(r.trial)&&r.trial>=1&&r.trial<=20),"Invalid vector trials");
         const drawn=panel("Vector writes · median ns/vector",[{label:"10,000 vectors × 20 trials",values:[
             median(results.vectors.map(r=>r.nativeSeconds*1e9/r.count)),median(results.vectors.map(r=>r.scalarSeconds*1e9/r.count))
-        ]}],120);
-        out["vectors.svg"]=svg("Native vector writes","Byte-equivalent native and scalar writes",text(285,105,"Native",'fill="#56a8ff"')+text(610,105,"Scalar",'fill="#f3a36c"')+drawn.body,250,measurement);
+        ]}],120,["Native","Scalar"]);
+        out["vectors.svg"]=svg("Native vector writes","Byte-equivalent native and scalar writes",drawn.body,120+drawn.height+65,measurement);
     }
     return out;
 }
@@ -170,5 +196,5 @@ function main() {
     console.log("Staged "+Object.keys(output).length+" SVG diagrams for generated main");
 }
 
-module.exports={render,median};
+module.exports={render,median,color};
 if(require.main===module) try { main(); } catch(error) { console.error(error.message);process.exitCode=1; }

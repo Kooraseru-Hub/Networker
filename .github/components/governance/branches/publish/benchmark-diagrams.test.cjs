@@ -1,6 +1,6 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
-const {render,median}=require("./benchmark-diagrams.cjs");
+const {render,median,color}=require("./benchmark-diagrams.cjs");
 function fixture(){
  const measurement={runtime:"Roblox Open Cloud",started:"2026-12-02T09:34:25.592Z",commit:"a".repeat(40),version:"141",importVersion:"142",vectorStatus:"unavailable"};
  const rows=(names,key)=>["repetitive","mixed"].flatMap(workload=>[256,2048,8192].flatMap(count=>names.flatMap(name=>Array.from({length:8},(_,i)=>({workload,count,trial:i+1,[key]:name,encodeSeconds:0.001,decodeSeconds:0.002,bytes:count*21})))));
@@ -31,4 +31,17 @@ test("native vector timing is included only for a complete measured matrix",()=>
  const out=render(data);
  assert.match(out["vectors.svg"],/median ns\/vector/);
  assert.doesNotMatch(out["vectors.svg"],/N\/A/);
+});
+
+test("heatmaps match Registry palette and font, without invented dimensions",()=>{
+ const out=render(fixture());
+ assert.equal(color(0),"rgb(32,100,190)");
+ assert.equal(color(0.5),"rgb(89,87,134)");
+ assert.equal(color(1),"rgb(250,145,189)");
+ assert.match(out["codec-satset.svg"],/font-family="sans-serif"/);
+ assert.match(out["codec-satset.svg"],/shared log scale/);
+ assert.match(out["codec-satset.svg"],/8,192 records/);
+ assert.equal((out["codec-satset.svg"].match(/<title>/g)||[]).length,36);
+ assert.equal((out["imports-warm.svg"].match(/<title>/g)||[]).length,8);
+ assert.doesNotMatch(out["codec-satset.svg"],/font-family="system-ui"|rx="12"/);
 });
