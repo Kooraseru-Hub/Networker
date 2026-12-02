@@ -5,6 +5,8 @@ const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { build } = require("../../studio/build.cjs");
 const { parse } = require("./results.cjs");
+const imports = require("./imports.cjs");
+const importMatrix = require("./import-matrix.cjs");
 
 async function main() {
     const { ROBLOX_TEST_API_KEY: key, ROBLOX_TEST_UNIVERSE_ID: universe, ROBLOX_TEST_PLACE_ID: place, GITHUB_SHA: commit } = process.env;
@@ -27,33 +29,47 @@ async function main() {
     if (info.path !== base || info.visibility !== "PRIVATE" || info.rootPlace !== root || target.path !== root || target.root !== true) throw new Error("Benchmark requires a private root place");
     const fixture = "build/artifacts/tests/network";
     build(fixture);
-    const uploaded = await request("/universes/v1/" + universe + "/places/" + place + "/versions?versionType=Saved", "POST", fs.readFileSync(path.join(fixture, "Project.rbxlx")), "application/xml");
-    const version = String(uploaded.versionNumber);
-    if (!/^[1-9]\d*$/.test(version)) throw new Error("Invalid uploaded version");
-    const parent = root + "/versions/" + version;
-    const script = 'local tests = game:GetService("ReplicatedStorage").NetworkerTests\nassert(require(tests.Serialization)())\nassert(require(tests.Matrix).Run())\nassert(require(tests.SerializationMatrix).Run())';
-    let task = await request("/cloud/v2/" + parent + "/luau-execution-session-tasks", "POST", JSON.stringify({ script }), "application/json");
-    if (typeof task.path !== "string" || !task.path.startsWith(parent + "/") || !/^[\w/-]+$/.test(task.path)) throw new Error("Invalid task path");
-    const endpoint = "/cloud/v2/" + task.path;
-    const deadline = Date.now() + 330000;
-    while (task.state !== "COMPLETE") {
-        if (!["PENDING", "PROCESSING", "QUEUED"].includes(task.state) || Date.now() >= deadline) throw new Error("Benchmark execution failed or timed out");
-        await delay(3000);
-        task = await request(endpoint);
+    async function upload(file) {
+        const uploaded = await request("/universes/v1/" + universe + "/places/" + place + "/versions?versionType=Saved", "POST", fs.readFileSync(file), "application/xml");
+        const version = String(uploaded.versionNumber);
+        if (!/^[1-9]\d*$/.test(version)) throw new Error("Invalid uploaded version");
+        return version;
     }
-    let token = "";
-    const lines = [];
-    do {
-        const page = await request(endpoint + "/logs" + (token ? "?pageToken=" + encodeURIComponent(token) : ""));
-        for (const chunk of page.luauExecutionSessionTaskLogs || []) lines.push(...chunk.messages);
-        token = page.nextPageToken || "";
-    } while (token);
+    async function runTask(version, script) {
+        const parent = root + "/versions/" + version;
+        let task = await request("/cloud/v2/" + parent + "/luau-execution-session-tasks", "POST", JSON.stringify({ script }), "application/json");
+        if (typeof task.path !== "string" || !task.path.startsWith(parent + "/") || !/^[\w/-]+$/.test(task.path)) throw new Error("Invalid task path");
+        const endpoint = "/cloud/v2/" + task.path;
+        const deadline = Date.now() + 330000;
+        while (task.state !== "COMPLETE") {
+            if (!["PENDING", "PROCESSING", "QUEUED"].includes(task.state) || Date.now() >= deadline) throw new Error("Benchmark execution failed or timed out");
+            await delay(3000);
+            task = await request(endpoint);
+        }
+        let token = "";
+        const lines = [];
+        const pages = new Set();
+        do {
+            if (pages.has(token) || pages.size >= 100) throw Error("Invalid benchmark log pagination");
+            pages.add(token);
+            const page = await request(endpoint + "/logs" + (token ? "?pageToken=" + encodeURIComponent(token) : ""));
+            for (const chunk of page.luauExecutionSessionTaskLogs || []) lines.push(...chunk.messages);
+            token = page.nextPageToken || "";
+        } while (token);
+        return lines;
+    }
+    const version = await upload(path.join(fixture, "Project.rbxlx"));
+    const lines = await runTask(version, 'local tests = game:GetService("ReplicatedStorage").NetworkerTests\nassert(require(tests.Serialization)())\nassert(require(tests.Matrix).Run())\nassert(require(tests.SerializationMatrix).Run())');
     const records = lines.filter(line => line.startsWith("NETWORKER_"));
     const results = parse(records);
     const output = "build/artifacts/benchmarks/cloud/network";
     fs.mkdirSync(output, { recursive: true });
     fs.writeFileSync(path.join(output, "matrix.log"), records.join("\n") + "\n");
     fs.writeFileSync(path.join(output, "results.json"), JSON.stringify(results, null, 2) + "\n");
-    fs.writeFileSync(path.join(output, "measurement.json"), JSON.stringify({ commit, version, runtime: "Roblox Open Cloud", started, benchmarkUniverseId: universe, benchmarkPlaceId: place }) + "\n");
+    const inventory = JSON.parse(fs.readFileSync(path.join(imports.output, "inventory.json"), "utf8"));
+    const importVersion = await upload(path.join(imports.output, "Imports.rbxlx"));
+    const importResults = await importMatrix.measure(script => runTask(importVersion, script), inventory);
+    fs.writeFileSync(path.join(output, "imports.json"), JSON.stringify(importResults, null, 2) + "\n");
+    fs.writeFileSync(path.join(output, "measurement.json"), JSON.stringify({ commit, version, importVersion, runtime: "Roblox Open Cloud", started, benchmarkUniverseId: universe, benchmarkPlaceId: place }) + "\n");
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

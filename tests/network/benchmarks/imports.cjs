@@ -1,0 +1,122 @@
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
+
+const root = path.resolve(__dirname, "../../..");
+const output = path.join(root, "build/benchmark-imports");
+const manifest = require("./competitors.json");
+const identity = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const segment = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+const escape = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+
+function validPath(value) {
+    return typeof value === "string" && value.split("/").every(part => segment.test(part) && part !== "." && part !== "..");
+}
+
+// Import Git blobs, not a checkout: no hooks, package installation, build
+// scripts, symlinks, submodules or third-party executable code on the runner.
+function git(repository, args) {
+    const env = { PATH: process.env.PATH, HOME: repository, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0", GIT_NO_REPLACE_OBJECTS: "1" };
+    return execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=never", "-c", "protocol.ext.allow=never", ...args],
+        { cwd: repository, env, timeout: 120000, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+}
+function fetchPinned(spec, directory) {
+    if (!identity.test(spec.name) || !/^[\w.-]+\/[\w.-]+$/.test(spec.repository) ||
+        !/^[a-f0-9]{40}$/.test(spec.revision) || spec.license !== "MIT" ||
+        !validPath(spec.import.root) || !validPath(spec.import.licensePath)) throw Error("Invalid competitor pin");
+    fs.mkdirSync(directory, { recursive: true });
+    git(directory, ["init", "--bare", "--quiet"]);
+    git(directory, ["fetch", "--no-tags", "--depth=1", "https://github.com/" + spec.repository + ".git", spec.revision]);
+    if (git(directory, ["rev-parse", "FETCH_HEAD"]).toString().trim() !== spec.revision) throw Error("Revision mismatch");
+    const listing = git(directory, ["ls-tree", "-rz", spec.revision, "--", spec.import.root, spec.import.licensePath]).toString("utf8");
+    const blobs = new Map();
+    for (const line of listing.split("\0").filter(Boolean)) {
+        const match = /^(100644|100755) blob ([a-f0-9]{40})\t(.+)$/.exec(line);
+        if (!match || !validPath(match[3])) throw Error("Unsupported upstream tree entry");
+        if (blobs.size >= 512) throw Error("Upstream import exceeds module limit");
+        blobs.set(match[3], git(directory, ["cat-file", "blob", match[2]]));
+    }
+    const license = blobs.get(spec.import.licensePath);
+    if (!license || !/permission is hereby granted/i.test(license.toString("utf8"))) throw Error("Pinned MIT license not confirmed");
+    const sources = new Map();
+    let total = 0;
+    for (const [file, bytes] of blobs) {
+        if (file === spec.import.licensePath) continue;
+        if (!file.startsWith(spec.import.root + "/") || !/\.lua[u]?$/.test(file) || /\.(server|client)\.lua[u]?$/.test(file)) throw Error("Unsupported upstream module layout");
+        total += bytes.length;
+        if (total > 8 * 1024 * 1024) throw Error("Upstream import too large");
+        sources.set(file.slice(spec.import.root.length + 1), bytes.toString("utf8"));
+    }
+    return { sources, license: license.toString("utf8"), licenseSha256: digest(license) };
+}
+
+function moduleTree(sources) {
+    const node = () => ({ head: null, children: new Map() });
+    const tree = node();
+    for (const [file, source] of sources) {
+        if (!validPath(file) || !/\.lua[u]?$/.test(file) || /\.(client|server)\.lua[u]?$/.test(file) || typeof source !== "string" || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(source)) throw Error("Invalid module source");
+        const parts = file.replace(/\.lua[u]?$/, "").split("/");
+        const leaf = parts.pop();
+        let cursor = tree;
+        for (const name of parts) {
+            if (!cursor.children.has(name)) cursor.children.set(name, node());
+            cursor = cursor.children.get(name);
+        }
+        if (leaf !== "init") {
+            if (!cursor.children.has(leaf)) cursor.children.set(leaf, node());
+            cursor = cursor.children.get(leaf);
+        }
+        if (cursor.head !== null) throw Error("Duplicate module source");
+        cursor.head = source;
+    }
+    if (tree.head === null) throw Error("Package root must be a ModuleScript");
+    return tree;
+}
+function instance(name, node) {
+    const kind = node.head === null ? "Folder" : "ModuleScript";
+    const source = node.head === null ? "" : '<ProtectedString name="Source">' + escape(node.head) + "</ProtectedString>";
+    return '<Item class="' + kind + '"><Properties><string name="Name">' + escape(name) + "</string>" + source +
+        "</Properties>" + [...node.children].sort(([a],[b]) => a.localeCompare(b)).map(([child, value]) => instance(child, value)).join("") + "</Item>";
+}
+function ownSources(directory) {
+    const sources = new Map();
+    function walk(dir, prefix = "") {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const name = prefix + entry.name;
+            if (entry.isDirectory()) walk(path.join(dir, entry.name), name + "/");
+            else if (entry.isFile() && /\.luau$/.test(name)) sources.set(name, fs.readFileSync(path.join(dir, entry.name), "utf8"));
+        }
+    }
+    walk(directory);
+    return sources;
+}
+function prepare() {
+    fs.rmSync(output, { recursive: true, force: true });
+    fs.mkdirSync(output, { recursive: true });
+    const records = [];
+    const instances = [instance("Networker", moduleTree(ownSources(path.join(root,"source/Networker"))))];
+    for (const spec of manifest.competitors) {
+        if (!spec.import) {
+            records.push({ name: spec.name, revision: spec.revision || null, status: spec.status });
+            continue;
+        }
+        const directory = path.join(output, "git-" + spec.name);
+        const imported = fetchPinned(spec, directory);
+        instances.push(instance(spec.name, moduleTree(imported.sources)));
+        // License remains with the ephemeral fixture, never in repository source.
+        fs.writeFileSync(path.join(output, spec.name + ".LICENSE"), imported.license);
+        records.push({ name: spec.name, revision: spec.revision, status: "prepared", modules: imported.sources.size, licenseSha256: imported.licenseSha256 });
+        fs.rmSync(directory, { recursive: true, force: true });
+    }
+    const xml = '<roblox version="4"><External>null</External><External>nil</External><Item class="Workspace"><Properties><string name="Name">Workspace</string><token name="UseNewLuauTypeSolver">2</token></Properties></Item><Item class="ReplicatedStorage"><Properties><string name="Name">ReplicatedStorage</string></Properties>' + instances.join("") + "</Item></roblox>";
+    fs.writeFileSync(path.join(output, "Imports.rbxlx"), xml);
+    fs.writeFileSync(path.join(output, "inventory.json"), JSON.stringify(records, null, 2) + "\n");
+    return records;
+}
+module.exports = { moduleTree, instance, prepare, output };
+if (require.main === module) {
+    try { console.log(JSON.stringify(prepare(), null, 2)); } catch (error) { console.error(error.message); process.exitCode = 1; }
+}
