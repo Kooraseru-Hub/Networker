@@ -30,6 +30,11 @@
       "runtime": "node",
       "entry": "benchmarks/codec-results.test.cjs",
       "timeoutSeconds": 60
+    },
+    "benchmark-task-logs": {
+      "runtime": "node",
+      "entry": "benchmarks/task-logs.test.cjs",
+      "timeoutSeconds": 60
     }
   },
   "benchmarks": {
