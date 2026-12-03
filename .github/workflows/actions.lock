@@ -122,3 +122,8 @@ dependencies:
         commit: 'sha1-741c63e247e59e24333a9345fe0dafec65b9d94b'
         owner_id: 255195713
         repo_id: 1458028693
+    'kooraseru-hub/ci-packages@ce2256585575cad6d1d807b8d4291036097e2687':
+        ref: 'main'
+        commit: 'sha1-ce2256585575cad6d1d807b8d4291036097e2687'
+        owner_id: 255195713
+        repo_id: 1458028693
