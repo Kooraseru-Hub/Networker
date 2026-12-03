@@ -1,6 +1,10 @@
 name: GitHub
 on:
   workflow_call:
+    outputs:
+      verified:
+        description: The selected GitHub publication jobs completed
+        value: ${{ jobs.completion.outputs.verified }}
     inputs:
       target:
         type: string
@@ -32,6 +36,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
   pages-artifact:
     name: prepare pages
+    if: inputs.target == 'pages'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -55,3 +60,27 @@ jobs:
     steps:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
         id: deploy
+  completion:
+    name: verify selected GitHub publication jobs
+    if: ${{ always() }}
+    needs: [releases, pages-artifact, pages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      verified: ${{ steps.verify.outputs.verified }}
+    steps:
+      - id: verify
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          case "$TARGET" in
+            releases) selected=(releases);;
+            pages) selected=(pages-artifact pages);;
+            *) exit 1;;
+          esac
+          for job in "${selected[@]}"; do
+            jq -e --arg job "$job" '.[$job].result == "success"' <<< "$RESULTS"
+          done
+          echo "verified=true" >> "$GITHUB_OUTPUT"
