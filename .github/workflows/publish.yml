@@ -10,6 +10,14 @@ on:
         type: choice
         options: [rehearse, releases, branches, pages, storage, roblox, devforum]
         default: rehearse
+      revision:
+        description: Exact current source commit SHA (required for every live target)
+        type: string
+        default: ''
+      confirm_publication:
+        description: Authorize live releases, branches, Pages or storage
+        type: boolean
+        default: false
       record:
         description: Optional external publication record basename (auto-select one enabled record)
         type: string
@@ -25,7 +33,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: publish-${{ github.ref }}
+  group: production-publication
+  queue: max
   cancel-in-progress: false
 env:
   CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
@@ -52,11 +61,35 @@ jobs:
       - name: check required results
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
+        run: jq -e 'length == 2 and all(.[]; .result == "success" and .outputs.verified == "true")' <<< "$RESULTS"
+  authorize:
+    name: authorize publication
+    needs: authorize
+    if: github.event_name == 'workflow_dispatch' && inputs.target != 'rehearse' && (inputs.confirm_publication || inputs.confirm_external)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: verify current authorized source before mutation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHORIZED_SHA: ${{ inputs.revision }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$AUTHORIZED_SHA" =~ ^[a-f0-9]{40}$ && "$AUTHORIZED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)"
+          if [[ "$current" != "$AUTHORIZED_SHA" ]]; then
+            echo "::error::Publication authorization is stale. Review the current source and dispatch again."
+            exit 1
+          fi
   github:
     name: GitHub
     needs: required
-    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && contains(fromJSON('["releases","pages"]'), inputs.target)
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && inputs.confirm_publication && contains(fromJSON('["releases","pages"]'), inputs.target)
     uses: ./.github/workflows/github.yml
     permissions:
       contents: write
@@ -67,7 +100,7 @@ jobs:
   storage:
     name: archive persistent artifacts
     needs: required
-    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && inputs.target == 'storage'
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && inputs.confirm_publication && inputs.target == 'storage'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -169,7 +202,7 @@ jobs:
           if-no-files-found: error
   roblox:
     name: publish adopted Roblox model
-    needs: [required, external-rehearsal]
+    needs: [required, authorize, external-rehearsal]
     if: github.ref_name == github.event.repository.default_branch && inputs.target == 'roblox' && inputs.confirm_external
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -218,7 +251,7 @@ jobs:
           if-no-files-found: warn
   devforum:
     name: publish existing DevForum first post
-    needs: [required, external-rehearsal]
+    needs: [required, authorize, external-rehearsal]
     if: github.ref_name == github.event.repository.default_branch && inputs.target == 'devforum' && inputs.confirm_external
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -256,44 +289,6 @@ jobs:
           name: external-publication-result
           path: build/external/result.json
           if-no-files-found: warn
-  source-review:
-    name: publish accepted source review
-    needs: validate
-    if: ${{ always() && !cancelled() && github.event_name == 'push' && github.ref_name == github.event.repository.default_branch }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-    concurrency:
-      group: source-review-${{ github.sha }}
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: '24'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: rules-audit-findings
-          path: build/source-rule-findings
-      - name: create repository-scoped source review App token
-        id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.APP_CLIENT_ID || vars.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          permission-contents: read
-      - name: publish surviving findings to their introducing commits
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          SOURCE_REVIEW_APP_SLUG: ${{ steps.app.outputs.app-slug }}
-          SOURCE_REVIEW_BEFORE: ${{ github.event.before }}
-        run: node .github/components/quality/code-review/source-publish.cjs
   shared-app:
     name: verify shared credentials
     needs: required
@@ -364,8 +359,8 @@ jobs:
 
   benchmark-publication:
     name: publish benchmark diagrams
-    needs: [required, benchmark]
-    if: ${{ !cancelled() && needs.required.result == 'success' && github.ref_name == github.event.repository.default_branch && ((github.event_name == 'push' && needs.benchmark.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.target == 'branches')) }}
+    needs: [required, benchmark, authorize]
+    if: ${{ !cancelled() && needs.required.result == 'success' && github.ref_name == github.event.repository.default_branch && ((github.event_name == 'push' && needs.benchmark.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.target == 'branches' && inputs.confirm_publication && needs.authorize.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ci-publication
@@ -423,7 +418,7 @@ jobs:
   report:
     name: execution report
     if: ${{ always() }}
-    needs: [validate, build, required, github, storage, external-rehearsal, roblox, devforum, shared-app, benchmark, source-review, benchmark-publication]
+    needs: [validate, build, required, authorize, github, storage, external-rehearsal, roblox, devforum, shared-app, benchmark, benchmark-publication, publication-required]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -444,3 +439,40 @@ jobs:
           REPORT_CONFIG: config/reports/publish.json
           GH_TOKEN: ${{ github.token }}
         run: node .github/components/quality/reporting/execution.cjs
+  publication-required:
+    name: Publication Required
+    if: ${{ always() }}
+    needs: [required, authorize, github, storage, external-rehearsal, roblox, devforum, shared-app, benchmark, benchmark-publication]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+          TARGET: ${{ inputs.target }}
+          CONFIRMED: ${{ inputs.confirm_publication }}
+          EXTERNAL: ${{ inputs.confirm_external }}
+        run: |
+          set -euo pipefail
+          selected=(required)
+          if [[ "$EVENT" == push ]]; then
+            selected+=(shared-app benchmark benchmark-publication)
+          else
+          case "$TARGET" in
+            rehearse) ;;
+            releases|pages) [[ "$CONFIRMED" == true ]]; selected+=(authorize github);;
+            branches) [[ "$CONFIRMED" == true ]]; selected+=(authorize benchmark-publication);;
+            storage) [[ "$CONFIRMED" == true ]]; selected+=(authorize storage);;
+            roblox|devforum)
+              selected+=(external-rehearsal)
+              if [[ "$EXTERNAL" == true ]]; then selected+=(authorize "$TARGET"); fi
+              ;;
+            *) exit 1;;
+          esac
+          fi
+          for job in "${selected[@]}"; do
+            jq -e --arg job "$job" '.[$job].result == "success"' <<< "$RESULTS" || { echo "::error::Required publication job $job did not succeed"; exit 1; }
+          done
+          if [[ "$TARGET" == releases || "$TARGET" == pages ]]; then
+            jq -e '.github.outputs.verified == "true"' <<< "$RESULTS"
+          fi

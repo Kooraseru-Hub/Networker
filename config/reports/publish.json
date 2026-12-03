@@ -43,13 +43,17 @@
       "label": "Benchmark",
       "jobName": "Benchmark"
     },
-    "source-review": {
-      "label": "Accepted source review",
-      "jobName": "publish accepted source review"
-    },
     "benchmark-publication": {
       "label": "Benchmark diagrams",
       "jobName": "publish benchmark diagrams"
+    },
+    "authorize": {
+      "label": "Publication authorization",
+      "jobName": "authorize publication"
+    },
+    "publication-required": {
+      "label": "Publication Required",
+      "jobName": "Publication Required"
     }
   },
   "repairs": {

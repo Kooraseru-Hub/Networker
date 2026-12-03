@@ -83,7 +83,7 @@ test("persistent storage is restricted to trusted accepted-branch operations",()
  const publish=workflow("publish"),storage=publish.split("\n  storage:\n")[1].split("\n  report:\n")[0];
  assert.match(storage,/inputs\.target == 'storage'/);
  assert.match(storage,/github\.ref_name == github\.event\.repository\.default_branch/);
- assert.match(storage,/needs: required/);
+ assert.match(storage,/needs: authorize/);
  assert.match(storage,/RCLONE_OAUTH: \$\{\{ secrets\.RCLONE_OAUTH \}\}/);
  assert.match(storage,/name: persistent-storage-receipt/);
  assert.doesNotMatch(storage,/rclone (?:sync|purge|delete)|GITHUB_STEP_SUMMARY/);
@@ -100,7 +100,7 @@ test("external publication has explicit confirmation and protected credential jo
  for(const job of [roblox,devforum]){
   assert.match(job,/inputs\.confirm_external/);
   assert.match(job,/github\.ref_name == github\.event\.repository\.default_branch/);
-  assert.match(job,/needs: \[required, external-rehearsal\]/);
+  assert.match(job,/needs: \[required, authorize, external-rehearsal\]/);
  }
  assert.match(roblox,/environment: roblox-publish/);
  assert.match(devforum,/environment: ci-devforum/);
@@ -134,7 +134,7 @@ test("automatic benchmark credentials are confined to a protected accepted-sourc
 test("only benchmark publication owns the generated main branch",()=>{
  const publish=workflow("publish");
  const job=publish.split("\n  benchmark-publication:\n")[1].split("\n  report:\n")[0];
- assert.match(job,/needs: \[required, benchmark\]/);
+ assert.match(job,/needs: \[required, benchmark, authorize\]/);
  assert.match(job,/needs\.benchmark\.result == 'success'/);
  assert.match(job,/inputs\.target == 'branches'/);
  assert.match(job,/contents: write/);
@@ -142,4 +142,12 @@ test("only benchmark publication owns the generated main branch",()=>{
  assert.match(job,/directory: build\/benchmark-publication/);
  assert.doesNotMatch(job,/ROBLOX_API_KEY/);
  assert.doesNotMatch(workflow("github"),/packages\/repository\/branches@/);
+});
+
+test("publication requires exact source authorization and a positive completion gate",()=>{
+ const publish=workflow("publish");
+ assert.match(publish,/AUTHORIZED_SHA: \$\{\{ inputs\.revision \}\}/);
+ assert.match(publish,/name: Publication Required/);
+ assert.match(publish,/\.outputs\.verified == "true"/);
+ assert.match(publish,/selected\+=\(shared-app benchmark benchmark-publication\)/);
 });
