@@ -64,7 +64,7 @@ jobs:
         run: jq -e 'length == 2 and all(.[]; .result == "success" and .outputs.verified == "true")' <<< "$RESULTS"
   authorize:
     name: authorize publication
-    needs: authorize
+    needs: required
     if: github.event_name == 'workflow_dispatch' && inputs.target != 'rehearse' && (inputs.confirm_publication || inputs.confirm_external)
     runs-on: ubuntu-latest
     timeout-minutes: 5
