@@ -3,7 +3,7 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 const root=path.resolve(__dirname,"../..");
 const workflow=name=>fs.readFileSync(path.join(root,".github/workflows",name+".yml"),"utf8");
 test("all Cloudflare preview transports use the shared secret without changing the internal environment contract",()=>{
- for(const name of ["review","preview","close"]){
+ for(const name of ["review","preview"]){
   const source=workflow(name);
   assert.match(source,/CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLOUDFLARE_PAGES_API_TOKEN \}\}/);
   assert.match(source,/CLOUDFLARE_ACCOUNT_ID: \$\{\{ vars\.CLOUDFLARE_ACCOUNT_ID \}\}/);
@@ -12,7 +12,7 @@ test("all Cloudflare preview transports use the shared secret without changing t
 });
 test("the PR build does not receive publication credentials and only trusted default-branch CI verifies the App",()=>{
  const review=workflow("review");
- const job=workflow("publish").split("\n  shared-app:\n")[1].split("\n  report:\n")[0];
+ const job=workflow("source").split("\n  shared-app:\n")[1].split("\n  report:\n")[0];
  for(const condition of ["needs: required"])assert.ok(job.includes(condition));
  assert.match(job,/uses: actions\/create-github-app-token@[a-f0-9]{40}/);
  assert.match(job,/private-key: \$\{\{ secrets\.APP_PRIVATE_KEY \}\}/);
@@ -29,12 +29,13 @@ test("manual and automatic preview builds use the same shared documentation rend
 });
 
 test("trusted inline reviews use scoped App authentication and the authenticated bot slug",()=>{
- const source=workflow("review").split("\n  review:\n")[1].split("\n  preview:\n")[0];
+ const source=workflow("review").split("\n  feedback:\n")[1].split("\n  report:\n")[0];
  assert.match(source,/uses: actions\/create-github-app-token@[a-f0-9]{40}/);
  assert.match(source,/actions: read/);
  assert.doesNotMatch(source,/permission-actions: read|permission-contents: read/);
  assert.match(source,/permission-pull-requests: write/);
  assert.match(source,/GH_TOKEN: \$\{\{ steps\.app\.outputs\.token \}\}/);
+ assert.doesNotMatch(source,/GH_TOKEN: \$\{\{ steps\.app\.outputs\.token \|\| github\.token \}\}/);
  assert.match(source,/GH_READ_TOKEN: \$\{\{ github\.token \}\}/);
  assert.match(source,/REVIEW_APP_SLUG: \$\{\{ steps\.installation\.outputs\.slug \}\}/);
  assert.doesNotMatch(source,/skip-token-revoke: true/);
@@ -42,35 +43,46 @@ test("trusted inline reviews use scoped App authentication and the authenticated
  assert.doesNotMatch(workflow("ci"),/create-github-app-token/);
 });
 
-test("automatic graph has only the isolated PR feedback handoff",()=>{
+test("the workflow entry points match the four lifecycles",()=>{
  const files=fs.readdirSync(path.join(root,".github/workflows")).filter(x=>x.endsWith(".yml"));
- assert.deepEqual(files.filter(x=>/^  workflow_run:/m.test(workflow(x.slice(0,-4)))),["review.yml"]);
- for(const name of ["validate","build","github"]){
+ const entrypoints=files.filter(x=>/^  (push|pull_request|pull_request_target|workflow_run|release|workflow_dispatch):/m.test(workflow(x.slice(0,-4))));
+ assert.deepEqual(entrypoints,["ci.yml","manual.yml","review.yml","source.yml"]);
+ for(const name of ["validate","build","github","maintenance","preview","publish"]){
   assert.match(workflow(name),/^  workflow_call:/m);
-  assert.doesNotMatch(workflow(name),/^  (push|pull_request|pull_request_target|workflow_run|release|workflow_dispatch):/m);
  }
  for(const name of ["validate","build"])assert.doesNotMatch(workflow(name),/secrets\.(APP_PRIVATE_KEY|CLOUDFLARE_PAGES_API_TOKEN)/);
- assert.match(workflow("close"),/pull_request_target:\n    types: \[closed\]/);
- assert.match(workflow("close"),/ref: \$\{\{ github\.sha \}\}/);
- assert.doesNotMatch(workflow("close"),/ref: \$\{\{ github\.event\.pull_request\.head/);
- assert.match(workflow("publish"),/^  push:\n    branches: \[source\]/m);
- assert.doesNotMatch(workflow("publish"),/^  pull_request:/m);
- assert.equal(fs.existsSync(path.join(root,".github/workflows/source.yml")),false);
+ const ci=workflow("ci"),review=workflow("review"),manual=workflow("manual"),source=workflow("source");
+ assert.match(ci,/types: \[.*closed\]/);
+ assert.match(ci,/name: CI Required/);
+ assert.match(ci,/name: Code Warnings/);
+ assert.doesNotMatch(ci,/pull_request_target:|secrets\./);
+ assert.match(review,/workflows: \[CI, PR-Update, Pull Request\]/);
+ assert.match(review,/resolve\.cjs closed/);
+ assert.match(review,/REQUEST_SHA: \$\{\{ needs\.resolve-closure\.outputs\.sha \}\}/);
+ assert.match(review,/ref: \$\{\{ github\.sha \}\}/);
+ assert.doesNotMatch(review,/ref: \$\{\{ github\.event\.pull_request\.head/);
+ assert.match(manual,/^  workflow_dispatch:/m);
+ for(const name of ["maintenance","preview","publish","review"])assert.ok(manual.includes("uses: ./.github/workflows/"+name+".yml"));
+ assert.match(source,/^  push:\n    branches: \[source\]/m);
+ assert.match(source,/needs: \[required, shared-app, destinations\]/);
+ assert.match(source,/target: source[\s\S]*revision: \$\{\{ github\.sha \}\}/);
+ assert.match(source,/CODE_WARNINGS.*needs\.validate\.outputs\.code_warnings/);
+ assert.match(workflow("github"),/SOURCE_TARGETS/);
 });
 
 test("previews consume the shared organization project without a repository-specific hostname",()=>{
  const config=fs.readFileSync(path.join(root,"config/targets.toml"),"utf8");
  assert.match(config,/^shared = true$/m);
- assert.match(config,/^enabled = (true|false)$/m);
+ assert.match(config,/^enabled = false$/m);
  assert.doesNotMatch(config,/^cloudflare_(project|domain)\s*=/m);
- for(const name of ["build","review","preview","close","publish"]){
+ for(const name of ["build","review","preview","source"]){
   assert.match(workflow(name),/CLOUDFLARE_PAGES_PROJECT: \$\{\{ vars\.CLOUDFLARE_PAGES_PROJECT \}\}/);
  }
  assert.doesNotMatch(workflow("build"),/secrets\.CLOUDFLARE_PAGES_API_TOKEN/);
 });
 
 test("source and publish call reusable stages directly without nesting CI",()=>{
- for(const file of ["publish"]){
+ for(const file of ["source","publish"]){
   assert.match(workflow(file),/uses: \.\/\.github\/workflows\/validate\.yml/);
   assert.match(workflow(file),/uses: \.\/\.github\/workflows\/build\.yml/);
   assert.doesNotMatch(workflow(file),/uses: \.\/\.github\/workflows\/ci\.yml/);
@@ -79,7 +91,7 @@ test("source and publish call reusable stages directly without nesting CI",()=>{
 
 require("../../.github/components/quality/code-review/app-installation.test.cjs");
 
-test("persistent storage is restricted to trusted accepted-branch operations",()=>{
+test("persistent storage is an explicit accepted-branch operation, not a prerequisite for ordinary CI",()=>{
  const publish=workflow("publish"),storage=publish.split("\n  storage:\n")[1].split("\n  report:\n")[0];
  assert.match(storage,/inputs\.target == 'storage'/);
  assert.match(storage,/github\.ref_name == github\.event\.repository\.default_branch/);
@@ -87,7 +99,7 @@ test("persistent storage is restricted to trusted accepted-branch operations",()
  assert.match(storage,/RCLONE_OAUTH: \$\{\{ secrets\.RCLONE_OAUTH \}\}/);
  assert.match(storage,/name: persistent-storage-receipt/);
  assert.doesNotMatch(storage,/rclone (?:sync|purge|delete)|GITHUB_STEP_SUMMARY/);
- for(const name of ["ci","build","validate","review","preview","close"])assert.doesNotMatch(workflow(name),/RCLONE_OAUTH|RCLONE_CLIENT_SECRET/);
+ for(const name of ["ci","build","validate","review","preview"])assert.doesNotMatch(workflow(name),/RCLONE_OAUTH|RCLONE_CLIENT_SECRET/);
 });
 
 
@@ -104,20 +116,35 @@ test("external publication has explicit confirmation and protected credential jo
  }
  assert.match(roblox,/environment: roblox-publish/);
  assert.match(devforum,/environment: ci-devforum/);
- for(const name of ["ci","build","validate","review","preview","close"])assert.doesNotMatch(workflow(name),/secrets\.(ROBLOX_API_KEY|DEVFORUM_USER_API_KEY)/);
+ for(const name of ["ci","build","validate","review","preview"])assert.doesNotMatch(workflow(name),/secrets\.(ROBLOX_API_KEY|DEVFORUM_USER_API_KEY)/);
 });
 
+
+test("trusted summary and preview writers use the same scoped App identity",()=>{
+ for(const [name,slug] of [["review","SUMMARY_APP_SLUG"],["review","PREVIEW_APP_SLUG"],["preview","PREVIEW_APP_SLUG"]]){
+  const source=workflow(name);
+  assert.match(source,/uses: actions\/create-github-app-token@[a-f0-9]{40}/);
+  assert.match(source,/permission-pull-requests: write/);
+  assert.ok(source.includes(slug+": ${{ steps.app.outputs.app-slug }}"));
+  assert.ok(source.includes("GH_LEGACY_TOKEN: ${{ github.token }}"));
+  assert.ok(source.includes("GH_TOKEN: ${{ steps.app.outputs.token }}"));
+ }
+ assert.match(workflow("review"),/GH_READ_TOKEN: \$\{\{ github\.token \}\}/);
+ assert.doesNotMatch(workflow("ci"),/create-github-app-token/);
+});
 test("automatic benchmark credentials are confined to a protected accepted-source reusable job",()=>{
- const source=workflow("publish");
- const benchmark=source.split("\n  benchmark:\n")[1].split("\n  benchmark-publication:\n")[0];
+ const source=workflow("source");
+ const benchmark=source.split("\n  benchmark:\n")[1].split("\n  report:\n")[0];
+ const remaining=source.replace("\n  benchmark:\n"+benchmark,"");
  assert.match(source,/^  push:\n    branches: \[source\]/m);
  assert.match(benchmark,/needs: required/);
- assert.match(benchmark,/github\.event_name == \'push\' && github\.ref_name == github\.event\.repository\.default_branch/);
+ assert.match(benchmark,/if: github\.ref_name == github\.event\.repository\.default_branch/);
  assert.match(benchmark,/uses: \.\/\.github\/workflows\/benchmark\.yml/);
  assert.match(benchmark,/contents: read/);
  assert.match(benchmark,/ROBLOX_API_KEY: \$\{\{ secrets\.ROBLOX_API_KEY \}\}/);
  assert.match(benchmark,/RCLONE_OAUTH: \$\{\{ secrets\.RCLONE_OAUTH \}\}/);
  assert.match(benchmark,/RCLONE_CLIENT_SECRET: \$\{\{ secrets\.RCLONE_CLIENT_SECRET \}\}/);
+ assert.doesNotMatch(remaining,/RCLONE_OAUTH|RCLONE_CLIENT_SECRET|secrets\.(ROBLOX_API_KEY|DEVFORUM_USER_API_KEY)/);
  assert.doesNotMatch(benchmark,/DEVFORUM_USER_API_KEY|secrets: inherit/);
  const reusable=workflow("benchmark");
  assert.match(reusable,/^  workflow_call:/m);
@@ -129,25 +156,4 @@ test("automatic benchmark credentials are confined to a protected accepted-sourc
  assert.match(reusable,/inputs\.confirm_private_destination/);
  assert.match(reusable,/if: steps\.cache\.outputs\.status == 'measure'/);
  assert.match(reusable,/persist-credentials: false/);
-});
-
-test("only benchmark publication owns the generated main branch",()=>{
- const publish=workflow("publish");
- const job=publish.split("\n  benchmark-publication:\n")[1].split("\n  report:\n")[0];
- assert.match(job,/needs: \[required, benchmark, authorize\]/);
- assert.match(job,/needs\.benchmark\.result == 'success'/);
- assert.match(job,/inputs\.target == 'branches'/);
- assert.match(job,/contents: write/);
- assert.match(job,/name: benchmark-\$\{\{ github\.sha \}\}-\$\{\{ github\.run_attempt \}\}/);
- assert.match(job,/directory: build\/benchmark-publication/);
- assert.doesNotMatch(job,/ROBLOX_API_KEY/);
- assert.doesNotMatch(workflow("github"),/packages\/repository\/branches@/);
-});
-
-test("publication requires exact source authorization and a positive completion gate",()=>{
- const publish=workflow("publish");
- assert.match(publish,/AUTHORIZED_SHA: \$\{\{ inputs\.revision \}\}/);
- assert.match(publish,/name: Publication Required/);
- assert.match(publish,/\.outputs\.verified == "true"/);
- assert.match(publish,/selected\+=\(shared-app benchmark benchmark-publication\)/);
 });

@@ -30,6 +30,11 @@
       "runtime": "node",
       "entry": "roblox-build.test.cjs",
       "timeoutSeconds": 60
+    },
+    "networker-workflows": {
+      "runtime": "node",
+      "entry": "networker-workflows.test.cjs",
+      "timeoutSeconds": 60
     }
   }
 }
