@@ -88,7 +88,7 @@ jobs:
           fi
   github:
     name: GitHub
-    needs: required
+    needs: authorize
     if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && inputs.confirm_publication && contains(fromJSON('["releases","pages"]'), inputs.target)
     uses: ./.github/workflows/github.yml
     permissions:
@@ -99,7 +99,7 @@ jobs:
       target: ${{ inputs.target }}
   storage:
     name: archive persistent artifacts
-    needs: required
+    needs: authorize
     if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && inputs.confirm_publication && inputs.target == 'storage'
     runs-on: ubuntu-latest
     timeout-minutes: 20
