@@ -19,7 +19,7 @@ return table.freeze({
 		return offset + 1
 	end,
 
-	Read = function(data: buffer, offset: number): (unknown, number)
+	Read = function(data: buffer, offset: number): (boolean, number)
 		const encoded = buffer.readu8(data, offset)
 		if encoded > 1 then
 			error("Invalid boolean encoding", 2)

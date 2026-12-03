@@ -19,7 +19,7 @@ return table.freeze({
 		return offset + 8
 	end,
 
-	Read = function(data: buffer, offset: number): (unknown, number)
+	Read = function(data: buffer, offset: number): (number, number)
 		const value = buffer.readf64(data, offset)
 		if type(value) ~= "number" or not math.isfinite(value) then
 			error("Invalid f64 encoding", 2)

@@ -3,7 +3,7 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 const root=path.resolve(__dirname,"../..");
 const workflow=name=>fs.readFileSync(path.join(root,".github/workflows",name+".yml"),"utf8");
 test("all Cloudflare preview transports use the shared secret without changing the internal environment contract",()=>{
- for(const name of ["review","preview","close"]){
+ for(const name of ["review","preview","retire-preview"]){
   const source=workflow(name);
   assert.match(source,/CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLOUDFLARE_PAGES_API_TOKEN \}\}/);
   assert.match(source,/CLOUDFLARE_ACCOUNT_ID: \$\{\{ vars\.CLOUDFLARE_ACCOUNT_ID \}\}/);
@@ -44,15 +44,20 @@ test("trusted inline reviews use scoped App authentication and the authenticated
 
 test("automatic graph has only the isolated PR feedback handoff",()=>{
  const files=fs.readdirSync(path.join(root,".github/workflows")).filter(x=>x.endsWith(".yml"));
- assert.deepEqual(files.filter(x=>/^  workflow_run:/m.test(workflow(x.slice(0,-4)))),["review.yml"]);
+ assert.deepEqual(files.filter(x=>/^  workflow_run:/m.test(workflow(x.slice(0,-4)))),["retire-preview.yml","review.yml"]);
  for(const name of ["validate","build","github"]){
   assert.match(workflow(name),/^  workflow_call:/m);
   assert.doesNotMatch(workflow(name),/^  (push|pull_request|pull_request_target|workflow_run|release|workflow_dispatch):/m);
  }
  for(const name of ["validate","build"])assert.doesNotMatch(workflow(name),/secrets\.(APP_PRIVATE_KEY|CLOUDFLARE_PAGES_API_TOKEN)/);
- assert.match(workflow("close"),/pull_request_target:\n    types: \[closed\]/);
- assert.match(workflow("close"),/ref: \$\{\{ github\.sha \}\}/);
- assert.doesNotMatch(workflow("close"),/ref: \$\{\{ github\.event\.pull_request\.head/);
+ assert.match(workflow("close"),/^  pull_request:\n    types: \[closed\]/m);
+ assert.doesNotMatch(workflow("close"),/secrets\.|uses:|pull_request_target:/);
+ assert.match(workflow("retire-preview"),/workflows: \[Close Pull Request\]/);
+ assert.match(workflow("retire-preview"),/resolve\.cjs closed/);
+ assert.match(workflow("retire-preview"),/REQUEST_SHA: \$\{\{ needs\.resolve\.outputs\.sha \}\}/);
+ assert.doesNotMatch(workflow("pr-summary"),/^  pull_request_target:/m);
+ assert.match(workflow("retire-preview"),/ref: \$\{\{ github\.sha \}\}/);
+ assert.doesNotMatch(workflow("retire-preview"),/ref: \$\{\{ github\.event\.pull_request\.head/);
  assert.match(workflow("publish"),/^  push:\n    branches: \[source\]/m);
  assert.doesNotMatch(workflow("publish"),/^  pull_request:/m);
  assert.equal(fs.existsSync(path.join(root,".github/workflows/source.yml")),false);
@@ -63,7 +68,7 @@ test("previews consume the shared organization project without a repository-spec
  assert.match(config,/^shared = true$/m);
  assert.match(config,/^enabled = (true|false)$/m);
  assert.doesNotMatch(config,/^cloudflare_(project|domain)\s*=/m);
- for(const name of ["build","review","preview","close","publish"]){
+ for(const name of ["build","review","preview","retire-preview","publish"]){
   assert.match(workflow(name),/CLOUDFLARE_PAGES_PROJECT: \$\{\{ vars\.CLOUDFLARE_PAGES_PROJECT \}\}/);
  }
  assert.doesNotMatch(workflow("build"),/secrets\.CLOUDFLARE_PAGES_API_TOKEN/);
@@ -87,7 +92,7 @@ test("persistent storage is restricted to trusted accepted-branch operations",()
  assert.match(storage,/RCLONE_OAUTH: \$\{\{ secrets\.RCLONE_OAUTH \}\}/);
  assert.match(storage,/name: persistent-storage-receipt/);
  assert.doesNotMatch(storage,/rclone (?:sync|purge|delete)|GITHUB_STEP_SUMMARY/);
- for(const name of ["ci","build","validate","review","preview","close"])assert.doesNotMatch(workflow(name),/RCLONE_OAUTH|RCLONE_CLIENT_SECRET/);
+ for(const name of ["ci","build","validate","review","preview","retire-preview"])assert.doesNotMatch(workflow(name),/RCLONE_OAUTH|RCLONE_CLIENT_SECRET/);
 });
 
 
@@ -104,7 +109,7 @@ test("external publication has explicit confirmation and protected credential jo
  }
  assert.match(roblox,/environment: roblox-publish/);
  assert.match(devforum,/environment: ci-devforum/);
- for(const name of ["ci","build","validate","review","preview","close"])assert.doesNotMatch(workflow(name),/secrets\.(ROBLOX_API_KEY|DEVFORUM_USER_API_KEY)/);
+ for(const name of ["ci","build","validate","review","preview","retire-preview"])assert.doesNotMatch(workflow(name),/secrets\.(ROBLOX_API_KEY|DEVFORUM_USER_API_KEY)/);
 });
 
 test("automatic benchmark credentials are confined to a protected accepted-source reusable job",()=>{

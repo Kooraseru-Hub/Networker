@@ -22,7 +22,7 @@ return table.freeze({
 		return offset + 2 + length
 	end,
 
-	Read = function(data: buffer, offset: number): (unknown, number)
+	Read = function(data: buffer, offset: number): (buffer, number)
 		const length = buffer.readu16(data, offset)
 		if offset + 2 + length > buffer.len(data) then
 			error("Truncated buffer", 2)
