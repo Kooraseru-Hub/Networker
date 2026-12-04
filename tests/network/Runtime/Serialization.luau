@@ -39,10 +39,15 @@ return function(): boolean
 	assert(NativeBuffer.readvectorf32x3(actual, 4) == value)
 
 	const dynamic = CreateSerializer(Codecs)
+	assert(dynamic.Decode(dynamic.Encode(nil)) == nil)
+	const nested = dynamic.Decode(dynamic.Encode({ ["items"] = { [1] = "first", [3] = true } }))
+	assert(type(nested) == "table")
+	const items = nested["items"]
+	assert(type(items) == "table" and items[1] == "first" and items[2] == nil and items[3] == true)
 	const input = { Target = 25, Position = Vector3.new(1, 2, 3), Alive = true, Name = "test" }
 	const decoded = dynamic.Decode(dynamic.Encode(input))
 	assert(type(decoded) == "table")
-	const decodedFields = decoded :: { [string]: unknown }
+	const decodedFields = decoded
 	assert(decodedFields.Target == input.Target and decodedFields.Position == input.Position)
 	assert(decodedFields.Alive == input.Alive and decodedFields.Name == input.Name)
 
@@ -51,7 +56,7 @@ return function(): boolean
 	assert(buffer.len(encoded) == 6)
 	const result = explicit.Decode(encoded)
 	assert(type(result) == "table")
-	const resultFields = result :: { [string]: unknown }
+	const resultFields = result
 	assert(resultFields.Target == 65535 and resultFields.Amount == 25.5)
 	assert(not pcall(explicit.Encode, { Target = 65536, Amount = 25.5 }))
 	assert(not pcall(dynamic.Decode, buffer.create(0)))

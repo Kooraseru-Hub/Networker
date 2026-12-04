@@ -1,17 +1,20 @@
 -- source/Networker/Types/boolean.luau
 --!strict
 
+const Values = require("../Internal/Value")
+type Value = Values.Value
+
 return table.freeze({
 	Kind = "boolean",
 	Tag = 3,
-	Measure = function(value: unknown): number
+	Measure = function(value: Value): number
 		if type(value) ~= "boolean" then
 			error("Invalid boolean value", 2)
 		end
 		return 1
 	end,
 
-	Write = function(data: buffer, offset: number, value: unknown): number
+	Write = function(data: buffer, offset: number, value: Value): number
 		if type(value) ~= "boolean" then
 			error("Invalid boolean value", 2)
 		end

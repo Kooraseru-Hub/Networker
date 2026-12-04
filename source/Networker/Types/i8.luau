@@ -1,15 +1,18 @@
 -- source/Networker/Types/i8.luau
 --!strict
 
+const Values = require("../Internal/Value")
+type Value = Values.Value
+
 return table.freeze({
-	Measure = function(value: unknown): number
+	Measure = function(value: Value): number
 		if type(value) ~= "number" or value % 1 ~= 0 or value < -128 or value > 127 then
 			error("Invalid i8 value", 2)
 		end
 		return 1
 	end,
 
-	Write = function(data: buffer, offset: number, value: unknown): number
+	Write = function(data: buffer, offset: number, value: Value): number
 		if type(value) ~= "number" or value % 1 ~= 0 or value < -128 or value > 127 then
 			error("Invalid i8 value", 2)
 		end

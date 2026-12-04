@@ -1,15 +1,18 @@
 -- source/Networker/Types/i32.luau
 --!strict
 
+const Values = require("../Internal/Value")
+type Value = Values.Value
+
 return table.freeze({
-	Measure = function(value: unknown): number
+	Measure = function(value: Value): number
 		if type(value) ~= "number" or value % 1 ~= 0 or value < -2147483648 or value > 2147483647 then
 			error("Invalid i32 value", 2)
 		end
 		return 4
 	end,
 
-	Write = function(data: buffer, offset: number, value: unknown): number
+	Write = function(data: buffer, offset: number, value: Value): number
 		if type(value) ~= "number" or value % 1 ~= 0 or value < -2147483648 or value > 2147483647 then
 			error("Invalid i32 value", 2)
 		end

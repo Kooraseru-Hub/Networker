@@ -5,7 +5,7 @@ const Codecs = require("@game/ReplicatedStorage/Networker/Internal/Codecs")
 const CreateSerializer = require("@game/ReplicatedStorage/Networker/Internal/Serialization")
 const Workloads = require("./Workloads")
 
-type Serializer = CreateSerializer.Serializer
+type Serializer = Workloads.Serializer
 type Schema = { [string]: unknown }
 type WarpBuffer = {
 	read Schema: {

@@ -1,19 +1,22 @@
 -- source/Networker/Types/vector3.luau
 --!strict
 
+const Values = require("../Internal/Value")
 const NativeBuffer = require("../Internal/NativeBuffer")
+
+type Value = Values.Value
 
 return table.freeze({
 	Kind = "Vector3",
 	Tag = 4,
-	Measure = function(value: unknown): number
+	Measure = function(value: Value): number
 		if typeof(value) ~= "Vector3" or not math.isfinite(value.X) or not math.isfinite(value.Y) or not math.isfinite(value.Z) then
 			error("Invalid vector3 value", 2)
 		end
 		return 12
 	end,
 
-	Write = function(data: buffer, offset: number, value: unknown): number
+	Write = function(data: buffer, offset: number, value: Value): number
 		if typeof(value) ~= "Vector3" or not math.isfinite(value.X) or not math.isfinite(value.Y) or not math.isfinite(value.Z) then
 			error("Invalid vector3 value", 2)
 		end
