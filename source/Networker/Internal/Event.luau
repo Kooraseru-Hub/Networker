@@ -5,9 +5,12 @@ const ReplicatedStorage = game:GetService("ReplicatedStorage")
 const RunService = game:GetService("RunService")
 const Players = game:GetService("Players")
 
+const Values = require("./Value")
 const Codecs = require("./Codecs")
 const ValidateCodec = require("./Codec")
 const CreateSerializer = require("./Serialization")
+
+type Value = Values.Value
 
 export type Configuration = {
 	Schema: { [string]: ValidateCodec.Codec }?,
@@ -18,11 +21,11 @@ export type Connection = {
 }
 
 export type Endpoint = {
-	read Send: (self: Endpoint, first: unknown, second: unknown?) -> (),
-	read SendAll: (self: Endpoint, payload: unknown) -> (),
-	read SendExcept: (self: Endpoint, player: Player, payload: unknown) -> (),
-	read SendList: (self: Endpoint, players: { Player }, payload: unknown) -> (),
-	read Connect: (self: Endpoint, callback: (...unknown) -> ()) -> Connection,
+	read Send: (self: Endpoint, first: Player | Value, second: Value) -> (),
+	read SendAll: (self: Endpoint, payload: Value) -> (),
+	read SendExcept: (self: Endpoint, player: Player, payload: Value) -> (),
+	read SendList: (self: Endpoint, players: { Player }, payload: Value) -> (),
+	read Connect: (self: Endpoint, callback: (Player | Value, Value?) -> ()) -> Connection,
 }
 
 type Receiver = (Player?, buffer) -> ()
@@ -85,13 +88,13 @@ local function getLane(reliable: boolean): Lane
 
 	-- Reject unsolicited names and malformed argument shapes before decoding.
 	if server then
-		remote.OnServerEvent:Connect(function(player: Player, endpoint: unknown, payload: unknown)
+		remote.OnServerEvent:Connect(function(player: Player, endpoint, payload)
 			if type(endpoint) ~= "string" or type(payload) ~= "buffer" then return end
 			const receive = receivers[endpoint]
 			if receive then receive(player, payload) end
 		end)
 	else
-		remote.OnClientEvent:Connect(function(endpoint: unknown, payload: unknown)
+		remote.OnClientEvent:Connect(function(endpoint, payload)
 			if type(endpoint) ~= "string" or type(payload) ~= "buffer" then return end
 			const receive = receivers[endpoint]
 			if receive then receive(nil, payload) end
@@ -99,6 +102,25 @@ local function getLane(reliable: boolean): Lane
 	end
 
 	return lane
+end
+
+--- Binds a concrete remote and endpoint name outside the send path.
+local function bindTransport(remote: Remote, name: string)
+	if remote:IsA("RemoteEvent") then
+		const reliable = remote
+		return {
+			ToClient = function(player: Player, data: buffer) reliable:FireClient(player, name, data) end,
+			ToServer = function(data: buffer) reliable:FireServer(name, data) end,
+			ToAll = function(data: buffer) reliable:FireAllClients(name, data) end,
+		}
+	end
+
+	const unreliable = remote
+	return {
+		ToClient = function(player: Player, data: buffer) unreliable:FireClient(player, name, data) end,
+		ToServer = function(data: buffer) unreliable:FireServer(name, data) end,
+		ToAll = function(data: buffer) unreliable:FireAllClients(name, data) end,
+	}
 end
 
 --- Constructs an endpoint with a single serializer and the requested delivery guarantee.
@@ -111,15 +133,12 @@ return function(reliable: boolean, name: string, configuration: Configuration?):
 	const lane = getLane(reliable)
 	const remote = lane.Remote
 
-	-- Both engine remote classes expose the same send signatures. Bind their
-	-- shared method contract once, after the lane's concrete class is validated.
-	const fireClient = (remote.FireClient :: unknown) :: (Remote, Player, string, buffer) -> ()
-	const fireServer = (remote.FireServer :: unknown) :: (Remote, string, buffer) -> ()
-	const fireAllClients = (remote.FireAllClients :: unknown) :: (Remote, string, buffer) -> ()
-	const callbacks: { [Connection]: (...unknown) -> () } = {}
+	-- Bind concrete engine methods once; no class checks in the send path.
+	const transport = bindTransport(remote, name)
+	const callbacks: { [Connection]: (Player | Value, Value?) -> () } = {}
 
 	--- Serializes one payload, enforcing a conservative unreliable payload budget.
-	local function encode(payload: unknown): buffer
+	local function encode(payload: Value): buffer
 		const data = serializer.Encode(payload)
 		if not reliable and buffer.len(data) + #name > 900 then
 			error("Unreliable payload exceeds Networker's conservative byte budget", 2)
@@ -138,49 +157,50 @@ return function(reliable: boolean, name: string, configuration: Configuration?):
 			if player then
 				task.spawn(callback, player, value)
 			else
-				task.spawn(callback, value)
+				task.spawn(callback, value, nil)
 			end
 		end
 	end
 
 	--- Sends from the client to the server, or from the server to a specific player.
-	local function send(_: Endpoint, first: unknown, second: unknown?): ()
+	local function send(_: Endpoint, first: Player | Value, second: Value): ()
 		if server then
-			if typeof(first) ~= "Instance" or not first:IsA("Player") then
+			if type(first) == "table" or typeof(first) ~= "Instance" or not first:IsA("Player") then
 				error("Server Send requires a Player followed by the payload", 2)
 			end
-			fireClient(remote, first, name, encode(second))
+			transport.ToClient(first, encode(second))
 		else
-			fireServer(remote, name, encode(first))
+			if typeof(first) == "Instance" then error("Cannot encode an Instance", 2) end
+			transport.ToServer(encode(first))
 		end
 	end
 
 	--- Broadcasts one encoded payload to every connected player.
-	local function sendAll(_: Endpoint, payload: unknown): ()
+	local function sendAll(_: Endpoint, payload: Value): ()
 		if not server then error("SendAll is server-only", 2) end
-		fireAllClients(remote, name, encode(payload))
+		transport.ToAll(encode(payload))
 	end
 
 	--- Sends one encoded payload to all players except the specified player.
-	local function sendExcept(_: Endpoint, player: Player, payload: unknown): ()
+	local function sendExcept(_: Endpoint, player: Player, payload: Value): ()
 		if not server then error("SendExcept is server-only", 2) end
 		const data = encode(payload)
 		for _, recipient in Players:GetPlayers() do
-			if recipient ~= player then fireClient(remote, recipient, name, data) end
+			if recipient ~= player then transport.ToClient(recipient, data) end
 		end
 	end
 
 	--- Sends one encoded payload to the supplied list of players.
-	local function sendList(_: Endpoint, players: { Player }, payload: unknown): ()
+	local function sendList(_: Endpoint, players: { Player }, payload: Value): ()
 		if not server then error("SendList is server-only", 2) end
 		const data = encode(payload)
 		for _, player in players do
-			fireClient(remote, player, name, data)
+			transport.ToClient(player, data)
 		end
 	end
 
 	--- Subscribes a callback and returns an independently disconnectable handle.
-	local function connect(_: Endpoint, callback: (...unknown) -> ()): Connection
+	local function connect(_: Endpoint, callback: (Player | Value, Value?) -> ()): Connection
 		const connection: Connection = table.freeze({
 			Disconnect = function(self: Connection)
 				callbacks[self] = nil

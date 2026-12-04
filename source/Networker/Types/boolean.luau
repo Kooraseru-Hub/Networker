@@ -1,17 +1,20 @@
 -- source/Networker/Types/boolean.luau
 --!strict
 
+const Values = require("../Internal/Value")
+type Value = Values.Value
+
 return table.freeze({
 	Kind = "boolean",
 	Tag = 3,
-	Measure = function(value: unknown): number
+	Measure = function(value: Value): number
 		if type(value) ~= "boolean" then
 			error("Invalid boolean value", 2)
 		end
 		return 1
 	end,
 
-	Write = function(data: buffer, offset: number, value: unknown): number
+	Write = function(data: buffer, offset: number, value: Value): number
 		if type(value) ~= "boolean" then
 			error("Invalid boolean value", 2)
 		end
@@ -19,7 +22,7 @@ return table.freeze({
 		return offset + 1
 	end,
 
-	Read = function(data: buffer, offset: number): (unknown, number)
+	Read = function(data: buffer, offset: number): (boolean, number)
 		const encoded = buffer.readu8(data, offset)
 		if encoded > 1 then
 			error("Invalid boolean encoding", 2)

@@ -1,9 +1,9 @@
 --!strict
 
-const CreateSerializer = require("@game/ReplicatedStorage/Networker/Internal/Serialization")
-type Serializer = CreateSerializer.Serializer
+const Values = require("@game/ReplicatedStorage/Networker/Internal/Value")
 
-export type Payload = { Target: number, Position: Vector3, Alive: boolean }
+export type Payload = Values.Table
+export type Serializer = { read Encode: (Payload) -> buffer, read Decode: (buffer) -> unknown }
 
 const counts: { number } = { 256, 2048, 8192 }
 const trials = 8

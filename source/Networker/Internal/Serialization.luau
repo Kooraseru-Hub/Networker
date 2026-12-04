@@ -1,13 +1,18 @@
 -- source/Networker/Internal/Serialization.luau
 --!strict
 
+const Values = require("./Value")
 const ValidateCodec = require("./Codec")
+
+type Value = Values.Value
+type Key = Values.Key
+
 type Codec = ValidateCodec.Codec
 type Schema = { [string]: Codec }
 
 export type Serializer = {
-	read Encode: (unknown) -> buffer,
-	read Decode: (buffer) -> unknown,
+	read Encode: (Value) -> buffer,
+	read Decode: (buffer) -> Value,
 }
 
 const MAX_BYTES = 65535
@@ -48,13 +53,13 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 	const namedSchema = if schema then table.freeze(table.clone(schema)) else nil
 
 	--- Measures supported values while enforcing a bounded recursion and packet size.
-	local function measure(value: unknown, depth: number): number
+	local function measure(value: Value, depth: number): number
 		if depth > MAX_DEPTH then error("Maximum nesting depth exceeded", 2) end
 		if value == nil then return 1 end
 
 		-- Measure nested tables recursively, bounding their entry count and encoded size.
 		if type(value) == "table" then
-			const entries = value :: { [unknown]: unknown }
+			const entries = value
 			local size, count = 3, 0
 			for key, item in entries do
 				if type(key) ~= "string" and type(key) ~= "number" then error("Unsupported table key", 2) end
@@ -73,7 +78,7 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 	end
 
 	--- Writes a dynamic value using a stable codec tag or structural table encoding.
-	local function write(data: buffer, offset: number, value: unknown): number
+	local function write(data: buffer, offset: number, value: Value): number
 		if value == nil then
 			buffer.writeu8(data, offset, 0)
 			return offset + 1
@@ -81,7 +86,7 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 
 		-- Reserve the table header before writing entries and backfill the count afterward.
 		if type(value) == "table" then
-			const entries = value :: { [unknown]: unknown }
+			const entries = value
 			buffer.writeu8(data, offset, 1)
 			const start = offset + 1
 			offset += 3
@@ -106,7 +111,7 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 	end
 
 	--- Reads one dynamic value; bounds violations fail before user callbacks run.
-	local function read(data: buffer, offset: number, depth: number): (unknown, number)
+	local function read(data: buffer, offset: number, depth: number): (Value, number)
 		if depth > MAX_DEPTH then error("Maximum nesting depth exceeded", 2) end
 		const tag = buffer.readu8(data, offset)
 		offset += 1
@@ -117,7 +122,7 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 			const count = buffer.readu16(data, offset)
 			if count > MAX_ENTRIES then error("Too many table entries", 2) end
 			offset += 2
-			const entries: { [unknown]: unknown } = {}
+			const entries: { [Key]: Value } = {}
 			for _ = 1, count do
 				const key, nextOffset = read(data, offset, depth + 1)
 				if type(key) ~= "string" and type(key) ~= "number" then error("Invalid table key", 2) end
@@ -129,22 +134,22 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 			return entries, offset
 		end
 
-		-- Resolve scalar tags against installed codecs rather than accepting unknown encodings.
+		-- Resolve scalar tags against installed codecs rather than accepting unrecognized encodings.
 		const codec = byTag[tag]
 		if not codec then error(`Unknown dynamic codec tag {tag}`, 2) end
 		return codec.Read(data, offset)
 	end
 
 	--- Encodes a value into a precisely sized buffer.
-	local function encode(value: unknown): buffer
+	local function encode(value: Value): buffer
 		local size = 0
 
 		-- Measure and validate the payload before allocating the output buffer.
 		if namedSchema then
 			if type(value) ~= "table" then error("Expected a named payload table", 2) end
-			const entries = value :: { [string]: unknown }
+			const entries = value
 			for key in entries do
-				if not namedSchema[key] then error(`Unexpected schema field {key}`, 2) end
+				if type(key) ~= "string" or not namedSchema[key] then error(`Unexpected schema field {key}`, 2) end
 			end
 			for _, key in fields do
 				size += namedSchema[key].Measure(entries[key])
@@ -160,7 +165,8 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 
 		-- Explicit schemas omit dynamic tags and field names.
 		if namedSchema then
-			const entries = value :: { [string]: unknown }
+			if type(value) ~= "table" then error("Expected a named payload table", 2) end
+			const entries = value
 			for _, key in fields do
 				offset = namedSchema[key].Write(data, offset, entries[key])
 			end
@@ -174,14 +180,14 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 	end
 
 	--- Decodes exactly one complete payload, rejecting trailing data.
-	local function decode(data: buffer): unknown
+	local function decode(data: buffer): Value
 		if buffer.len(data) > MAX_BYTES then error("Payload exceeds size limit", 2) end
-		local value: unknown
+		local value: Value
 		local offset = 0
 
 		-- Decode using the same field order and codec selection as the encoder.
 		if namedSchema then
-			const entries: { [string]: unknown } = {}
+			const entries: { [Key]: Value } = {}
 			for _, key in fields do
 				entries[key], offset = namedSchema[key].Read(data, offset)
 			end

@@ -1,10 +1,10 @@
 -- source/Networker/Internal/Discovery.luau
 --!strict
 
-const loadModule: (ModuleScript) -> unknown = require
+const loadModule = require
 
 --- Loads and validates eligible direct child modules in deterministic order.
-return function<T>(parent: Instance, validate: (unknown, string) -> T): { [string]: T }
+return function<T>(parent: Instance, validate: (T, string) -> T): { [string]: T }
 	const children: { ModuleScript } = {}
 	const names: { [string]: boolean } = {}
 

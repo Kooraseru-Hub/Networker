@@ -4,16 +4,17 @@
 type ReadVector = (buffer, number) -> Vector3
 type WriteVector = (buffer, number, Vector3) -> ()
 
-export type VectorBuffer = typeof(buffer) & {
+export type VectorOperations = {
 	read readvectorf32x2: ReadVector?,
 	read readvectorf32x3: ReadVector?,
 	read writevectorf32x2: WriteVector?,
 	read writevectorf32x3: WriteVector?,
 }
 
--- The pinned analyzer does not describe these optional runtime members.
--- Extend the known library type with optional members; resolve each operation once.
-const native = buffer :: VectorBuffer
+export type VectorBuffer = typeof(buffer) & VectorOperations
+
+-- Engine releases without native vectors simply leave these optional members absent.
+const native: VectorOperations = buffer
 const read2, write2 = native.readvectorf32x2, native.writevectorf32x2
 const read3, write3 = native.readvectorf32x3, native.writevectorf32x3
 
