@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "destination": {
+    "universeId": "9950501719",
+    "placeId": "118194681382628"
+  },
+  "placeVersion": "145",
+  "source": "source/Networker",
+  "harness": "tests/network/benchmarks/PairedPR.luau",
+  "pairs": 8,
+  "metrics": [
+    "import.cold_us",
+    "dynamic.encode_ns",
+    "dynamic.decode_ns",
+    "dynamic.bytes",
+    "explicit.encode_ns",
+    "explicit.decode_ns",
+    "explicit.bytes"
+  ]
+}
