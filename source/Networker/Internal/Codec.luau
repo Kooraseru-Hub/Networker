@@ -23,8 +23,8 @@ return function(value: Codec, name: string): Codec
 		error(`Codec "{name}" must implement Measure, Write and Read`, 2)
 	end
 
-	-- Dynamic codecs declare a runtime kind and a wire tag together; tags 0 and 1 are reserved for nil and tables.
 	const kind, tag = candidate.Kind, candidate.Tag
+	-- Dynamic codecs declare a runtime kind and a wire tag together; tags 0 and 1 are reserved for nil and tables.
 	if kind ~= nil or tag ~= nil then
 		if type(kind) ~= "string" or type(tag) ~= "number" or tag % 1 ~= 0 or tag < 2 or tag > 255 then
 			error(`Codec "{name}" must declare a runtime kind and an integer tag from 2 to 255`, 2)
