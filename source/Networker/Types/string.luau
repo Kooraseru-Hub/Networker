@@ -21,7 +21,7 @@ return table.freeze({
 		return offset + 2 + #value
 	end,
 
-	Read = function(data: buffer, offset: number): (unknown, number)
+	Read = function(data: buffer, offset: number): (string, number)
 		const length = buffer.readu16(data, offset)
 		return buffer.readstring(data, offset + 2, length), offset + 2 + length
 	end,

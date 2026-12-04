@@ -21,7 +21,7 @@ return table.freeze({
 		return offset + 8
 	end,
 
-	Read = function(data: buffer, offset: number): (unknown, number)
+	Read = function(data: buffer, offset: number): (Vector2, number)
 		const value = NativeBuffer.readvectorf32x2(data, offset)
 		return Vector2.new(value.X, value.Y), offset + 8
 	end,

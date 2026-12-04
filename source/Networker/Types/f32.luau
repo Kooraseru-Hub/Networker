@@ -17,7 +17,7 @@ return table.freeze({
 		return offset + 4
 	end,
 
-	Read = function(data: buffer, offset: number): (unknown, number)
+	Read = function(data: buffer, offset: number): (number, number)
 		const value = buffer.readf32(data, offset)
 		if type(value) ~= "number" or not math.isfinite(value) or math.abs(value) > 3.4028234663852886e38 then
 			error("Invalid f32 encoding", 2)

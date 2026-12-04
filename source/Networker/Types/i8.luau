@@ -17,7 +17,7 @@ return table.freeze({
 		return offset + 1
 	end,
 
-	Read = function(data: buffer, offset: number): (unknown, number)
+	Read = function(data: buffer, offset: number): (number, number)
 		return buffer.readi8(data, offset), offset + 1
 	end,
 })

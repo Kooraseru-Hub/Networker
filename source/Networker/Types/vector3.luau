@@ -21,7 +21,7 @@ return table.freeze({
 		return offset + 12
 	end,
 
-	Read = function(data: buffer, offset: number): (unknown, number)
+	Read = function(data: buffer, offset: number): (Vector3, number)
 		const value = NativeBuffer.readvectorf32x3(data, offset)
 		if typeof(value) ~= "Vector3" or not math.isfinite(value.X) or not math.isfinite(value.Y) or not math.isfinite(value.Z) then
 			error("Invalid vector3 encoding", 2)
