@@ -1,11 +1,10 @@
 name: Maintenance
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
       target:
-        type: choice
+        type: string
         description: Repository maintenance (rehearse never writes)
-        options: [rehearse, labels, milestones]
         default: rehearse
       revision:
         description: Exact current source commit SHA for live maintenance
@@ -27,7 +26,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24'
-      - run: node dependencies/packages/core/dependencyLoader/index.ts --only luau.lute --exec luau.lute --version
+      - run: node dependencies/packages/core/dependencyLoader/index.ts
       - run: dependencies/managed/bin/lute/lute run .github/components/work/maintenance.luau
   apply:
     needs: validate
@@ -48,7 +47,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24'
-      - run: node dependencies/packages/core/dependencyLoader/index.ts --only luau.lute --exec luau.lute --version
+      - run: node dependencies/packages/core/dependencyLoader/index.ts
       - name: verify current authorized source before mutation
         shell: bash
         env:

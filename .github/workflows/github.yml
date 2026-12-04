@@ -9,12 +9,22 @@ on:
       target:
         type: string
         required: true
+      source_targets:
+        description: JSON array of enabled GitHub targets for accepted source
+        type: string
+        default: '[]'
+      revision:
+        type: string
+        required: true
+      confirmed:
+        type: boolean
+        required: true
 permissions:
   contents: read
 jobs:
   releases:
     name: releases
-    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && inputs.target == 'releases'
+    if: github.ref_name == github.event.repository.default_branch && inputs.confirmed && ((github.event_name == 'workflow_dispatch' && inputs.target == 'releases') || (github.event_name == 'push' && inputs.target == 'source' && contains(fromJSON(inputs.source_targets), 'releases')))
     runs-on: ubuntu-latest
     environment: ci-publication
     permissions:
@@ -27,6 +37,21 @@ jobs:
         with:
           name: releases
           path: build/github/releases
+      - name: verify current authorized source before mutation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHORIZED_SHA: ${{ inputs.revision }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$AUTHORIZED_SHA" =~ ^[a-f0-9]{40}$ && "$AUTHORIZED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)"
+          if [[ "$current" != "$AUTHORIZED_SHA" ]]; then
+            echo "::error::Publication authorization is stale. Review the current source and dispatch again."
+            exit 1
+          fi
       - uses: Kooraseru-Hub/CI-Packages/packages/releases/publish@1339cccda7451615ea5309a55995611068b9364f
         with:
           index: build/github/releases/index.json
@@ -34,9 +59,47 @@ jobs:
           confirm: 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+  branches:
+    name: generated branches
+    if: github.ref_name == github.event.repository.default_branch && inputs.confirmed && ((github.event_name == 'workflow_dispatch' && inputs.target == 'branches') || (github.event_name == 'push' && inputs.target == 'source' && contains(fromJSON(inputs.source_targets), 'branches')))
+    runs-on: ubuntu-latest
+    environment: ci-publication
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: generated-branches
+          path: build/github/branches
+      - name: verify current authorized source before mutation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHORIZED_SHA: ${{ inputs.revision }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$AUTHORIZED_SHA" =~ ^[a-f0-9]{40}$ && "$AUTHORIZED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)"
+          if [[ "$current" != "$AUTHORIZED_SHA" ]]; then
+            echo "::error::Publication authorization is stale. Review the current source and dispatch again."
+            exit 1
+          fi
+      - uses: Kooraseru-Hub/CI-Packages/packages/repository/branches@1339cccda7451615ea5309a55995611068b9364f
+        with:
+          directory: build/github/branches
+          repository: ${{ github.repository }}
+          default-branch: ${{ github.event.repository.default_branch }}
+          confirm: 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
   pages-artifact:
     name: prepare pages
-    if: inputs.target == 'pages'
+    if: inputs.confirmed && ((github.event_name == 'workflow_dispatch' && inputs.target == 'pages') || (github.event_name == 'push' && inputs.target == 'source' && contains(fromJSON(inputs.source_targets), 'pages')))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -49,7 +112,7 @@ jobs:
   pages:
     name: deploy pages
     needs: pages-artifact
-    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && inputs.target == 'pages'
+    if: github.ref_name == github.event.repository.default_branch && inputs.confirmed && ((github.event_name == 'workflow_dispatch' && inputs.target == 'pages') || (github.event_name == 'push' && inputs.target == 'source' && contains(fromJSON(inputs.source_targets), 'pages')))
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -58,12 +121,27 @@ jobs:
       pages: write
       id-token: write
     steps:
+      - name: verify current authorized source before mutation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHORIZED_SHA: ${{ inputs.revision }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$AUTHORIZED_SHA" =~ ^[a-f0-9]{40}$ && "$AUTHORIZED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)"
+          if [[ "$current" != "$AUTHORIZED_SHA" ]]; then
+            echo "::error::Publication authorization is stale. Review the current source and dispatch again."
+            exit 1
+          fi
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
         id: deploy
   completion:
     name: verify selected GitHub publication jobs
     if: ${{ always() }}
-    needs: [releases, pages-artifact, pages]
+    needs: [releases, branches, pages-artifact, pages]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -73,11 +151,17 @@ jobs:
         env:
           RESULTS: ${{ toJSON(needs) }}
           TARGET: ${{ inputs.target }}
+          SOURCE_TARGETS: ${{ inputs.source_targets }}
         run: |
           set -euo pipefail
           case "$TARGET" in
             releases) selected=(releases);;
+            branches) selected=(branches);;
             pages) selected=(pages-artifact pages);;
+            source)
+              jq -e 'type == "array" and length > 0 and all(.[]; IN("releases","branches","pages"))' <<< "$SOURCE_TARGETS"
+              mapfile -t selected < <(jq -r '.[] | if . == "pages" then "pages-artifact", "pages" else . end' <<< "$SOURCE_TARGETS")
+              ;;
             *) exit 1;;
           esac
           for job in "${selected[@]}"; do

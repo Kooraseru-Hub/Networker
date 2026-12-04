@@ -11,6 +11,10 @@ repository = "current"
 # shared_tools = "example-org/shared-tools"
 # organization = "example-org"
 
+[github.source_publication]
+# GitHub releases are configured by accepted source; main is owned by the benchmark renderer.
+targets = ["releases"]
+
 # Cloudflare Pages is the only preview host; ci/run-preview-* refs are temporary.
 [github.previews]
 # Use the organization's shared Direct Upload project; no per-repository host.
