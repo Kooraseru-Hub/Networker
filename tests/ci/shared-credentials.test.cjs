@@ -43,11 +43,11 @@ test("trusted inline reviews use scoped App authentication and the authenticated
  assert.doesNotMatch(workflow("ci"),/create-github-app-token/);
 });
 
-test("the workflow entry points match the four lifecycles",()=>{
+test("workflow entry points include scoped benchmark cleanup",()=>{
  const files=fs.readdirSync(path.join(root,".github/workflows")).filter(x=>x.endsWith(".yml"));
  const entrypoints=files.filter(x=>/^  (push|pull_request|pull_request_target|workflow_run|release|workflow_dispatch):/m.test(workflow(x.slice(0,-4))));
- assert.deepEqual(entrypoints,["ci.yml","manual.yml","review.yml","source.yml"]);
- for(const name of ["validate","build","github","maintenance","preview","publish"]){
+ assert.deepEqual(entrypoints,["ci.yml","manual.yml","retire-benchmark.yml","review.yml","source.yml"]);
+ for(const name of ["validate","build","github","maintenance","preview","publish","benchmark-access","pr-benchmark"]){
   assert.match(workflow(name),/^  workflow_call:/m);
  }
  for(const name of ["validate","build"])assert.doesNotMatch(workflow(name),/secrets\.(APP_PRIVATE_KEY|CLOUDFLARE_PAGES_API_TOKEN)/);
@@ -116,7 +116,12 @@ test("external publication has explicit confirmation and protected credential jo
  }
  assert.match(roblox,/environment: roblox-publish/);
  assert.match(devforum,/environment: ci-devforum/);
- for(const name of ["ci","build","validate","review","preview"])assert.doesNotMatch(workflow(name),/secrets\.(ROBLOX_API_KEY|DEVFORUM_USER_API_KEY)/);
+ for(const name of ["ci","build","validate","preview"])assert.doesNotMatch(workflow(name),/secrets\.(ROBLOX_API_KEY|DEVFORUM_USER_API_KEY)/);
+ const review=workflow("review");
+ const benchmark=review.split("\n  pr-benchmark:\n")[1].split("\n  preview:\n")[0];
+ assert.doesNotMatch(review.replace(benchmark,""),/secrets\.(ROBLOX_API_KEY|DEVFORUM_USER_API_KEY)/);
+ assert.match(benchmark,/ROBLOX_API_KEY: \$\{\{ secrets\.ROBLOX_API_KEY \}\}/);
+ assert.doesNotMatch(benchmark,/DEVFORUM_USER_API_KEY|secrets: inherit/);
 });
 
 
