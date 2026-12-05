@@ -29,7 +29,7 @@ function fetchPinned(spec, directory) {
         !validPath(spec.import.root) || !validPath(spec.import.licensePath)) throw Error("Invalid competitor pin");
     const documentation = spec.import.documentation ?? [];
     if (!Array.isArray(documentation) || documentation.some(file => !validPath(file) ||
-        !file.startsWith(spec.import.root + "/Documentation/") || !/\.(?:html|md|txt)$/.test(file)))
+        !file.startsWith(spec.import.root + "/") || !/\.(?:html|md|txt)$/.test(file)))
         throw Error("Invalid pinned package documentation exclusions");
     const excluded = new Set(documentation);
     fs.mkdirSync(directory, { recursive: true });

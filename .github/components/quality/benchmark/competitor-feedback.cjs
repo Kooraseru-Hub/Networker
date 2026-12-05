@@ -16,7 +16,7 @@ function insert(body, section) {
 function restore(body, old, head, base) {
     const current = mark.exec(old || "");
     const paired = current && body.includes("<!-- scaffold-pr-benchmark:v1 " + head + " " + base + " " + current[3] + " -->");
-    return insert(body,paired && current[1] === head && current[2] === base && current[0].length <= 20000 ? current[0] : "");
+    return insert(body,paired && current[1] === head && current[2] === base && current[0].length <= 38000 ? current[0] : "");
 }
 
 async function publish(primary, extra, env, api, owned, theme) {
