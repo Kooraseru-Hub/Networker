@@ -47,7 +47,7 @@ test("mean is normalized per payload cell, never pooled across workload sizes or
 
 test("added codec adapters and pinned import trials appear as separate evidence", () => {
     const comparisons = prCompetitors.map(make);
-    assert.deepEqual(chartSpec(comparisons).series, ["Networker","Warp","Satset","QuickNet"]);
+    assert.deepEqual(chartSpec(comparisons).series, ["Networker",...prCompetitors]);
     const pins = require("../network/benchmarks/competitors.json").competitors.filter(spec => spec.import);
     const imports = pins.flatMap(spec => Array.from({length:4}, (_, i) => ({
         name: spec.name, revision: spec.revision, trial: i + 1,

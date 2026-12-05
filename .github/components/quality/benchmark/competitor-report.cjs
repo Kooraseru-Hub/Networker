@@ -13,8 +13,10 @@ const counts = [256, 2048, 8192];
 
 function summarize(comparisons) {
     if (!Array.isArray(comparisons)) throw Error("Incomplete competitor suite");
-    const roster = comparisons.length === prCompetitors.length ? prCompetitors : competitors;
-    if (comparisons.length !== roster.length) throw Error("Incomplete competitor suite");
+    const observed = new Set(comparisons.map(row => row?.competitor));
+    const roster = prCompetitors.filter(name => observed.has(name));
+    if (comparisons.length !== roster.length || !competitors.every(name => observed.has(name)))
+        throw Error("Incomplete competitor suite");
     return roster.flatMap(rival => {
         const candidate = comparisons.find(row => row.competitor === rival);
         if (candidate?.scope !== "explicit-valid-payload-codec" || candidate.rows?.length !== 96)

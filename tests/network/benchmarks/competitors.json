@@ -132,6 +132,34 @@
       "status": "authoritative-version-and-license-pending"
     },
     {
+      "name": "VirtualNet",
+      "repository": "Virtualdesign0/VirtualNet",
+      "revision": "4e7d72b01bb9da9e6f410c2d4f8b6ff8ea82a86f",
+      "license": "MIT",
+      "kind": "runtime",
+      "status": "import-enabled",
+      "import": {
+        "root": "src/VNet",
+        "licensePath": "LICENSE"
+      }
+    },
+    {
+      "name": "NetRay",
+      "repository": "AstaWasTaken/NetRay",
+      "revision": "a5e35f690ff8cdf6b63276ecd1ce0a84951e24de",
+      "license": "MIT",
+      "kind": "runtime",
+      "status": "import-enabled",
+      "import": {
+        "root": "NetRay",
+        "licensePath": "LICENSE",
+        "documentation": [
+          "NetRay/Documentation/NetRay.html",
+          "NetRay/Documentation/README.txt"
+        ]
+      }
+    },
+    {
       "name": "Roblox",
       "kind": "engine",
       "status": "multiplayer-adapter-pending"

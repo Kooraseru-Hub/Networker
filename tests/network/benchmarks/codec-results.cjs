@@ -1,7 +1,7 @@
 "use strict";
 
 const competitors = ["Warp", "Satset"];
-const prCompetitors = [...competitors, "QuickNet"];
+const prCompetitors = [...competitors, "QuickNet", "VirtualNet", "NetRay"];
 function engine(lines) {
     const marker = lines.filter(line => line.startsWith("BENCHMARK_ENGINE "));
     const result = marker.length === 1 && /^BENCHMARK_ENGINE ([0-9A-Za-z._-]{1,100})$/.exec(marker[0]);
