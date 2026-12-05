@@ -33,7 +33,7 @@ function fetchPinned(spec, directory) {
         throw Error("Invalid pinned package documentation exclusions");
     const exclude = spec.import.exclude ?? [];
     if (!Array.isArray(exclude) || exclude.some(file => !validPath(file) ||
-        !file.startsWith(spec.import.root + "/") || !/(?:\.(?:spec|test)\.lua[u]?|\.d\.ts|\/init\.meta\.json|\/wally\.toml)$/.test(file)))
+        !file.startsWith(spec.import.root + "/") || !/(?:\.(?:spec|test)\.lua[u]?|\.d\.ts|\/init\.meta\.json|\/wally\.toml|\/package\.json)$/.test(file)))
         throw Error("Invalid pinned package non-runtime exclusions");
     const excluded = new Set([...documentation, ...exclude]);
     fs.mkdirSync(directory, { recursive: true });
@@ -55,7 +55,7 @@ function fetchPinned(spec, directory) {
     let total = 0;
     for (const [file, bytes] of blobs) {
         if (file === spec.import.licensePath) continue;
-        if (!file.startsWith(spec.import.root + "/") || !/\.lua[u]?$/.test(file) || /\.(server|client)\.lua[u]?$/.test(file)) throw Error("Unsupported upstream module layout");
+        if (!file.startsWith(spec.import.root + "/") || !/\.lua[u]?$/.test(file) || /\.(server|client)\.lua[u]?$/.test(file)) throw Error("Unsupported upstream module layout: " + spec.name + "/" + file);
         total += bytes.length;
         if (total > 8 * 1024 * 1024) throw Error("Upstream import too large");
         sources.set(file.slice(spec.import.root.length + 1), bytes.toString("utf8"));
