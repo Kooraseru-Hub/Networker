@@ -58,6 +58,8 @@ jobs:
             echo "::error::No verified measurement for current benchmark inputs; use Manual → benchmark first"
             exit 1
           fi
+      - name: load shared reporting package
+        run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.reporting
       - name: render verified benchmark diagrams
         run: node .github/components/governance/branches/publish/benchmark-diagrams.cjs
       - name: verify accepted source is current

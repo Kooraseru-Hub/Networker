@@ -31,3 +31,7 @@ test("diagram publishing cannot start a measurement or publish from a PR", () =>
     assert.match(diagram, /directory: build\/benchmark-publication/);
     assert.match(job("manual", "benchmark"), /confirm_private_destination:.*inputs\.confirm_external/);
 });
+
+test("source diagram renderer installs the shared reporting dependency before loading it", () => {
+    assert.match(read("benchmark-diagrams"), /dependencyLoader\/index\.ts --only tools\.reporting[\s\S]*render verified benchmark diagrams/);
+});
