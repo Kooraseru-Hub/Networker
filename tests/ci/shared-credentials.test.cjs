@@ -64,7 +64,7 @@ test("workflow entry points include scoped benchmark cleanup",()=>{
  assert.match(review,/ref: \$\{\{ github\.sha \}\}/);
  assert.doesNotMatch(review,/ref: \$\{\{ github\.event\.pull_request\.head/);
  assert.match(manual,/^  workflow_dispatch:/m);
- for(const name of ["maintenance","preview","publish","review"])assert.ok(manual.includes("uses: ./.github/workflows/"+name+".yml"));
+ for(const name of ["maintenance","preview","publish","repair-feedback"])assert.ok(manual.includes("uses: ./.github/workflows/"+name+".yml"));
  assert.match(source,/^  push:\n    branches: \[source\]/m);
  assert.match(source,/needs: \[required, shared-app, destinations\]/);
  assert.match(source,/target: source[\s\S]*revision: \$\{\{ github\.sha \}\}/);
@@ -163,4 +163,16 @@ test("automatic benchmark credentials are confined to a protected accepted-sourc
  assert.match(reusable,/inputs\.confirm_private_destination/);
  assert.match(reusable,/if: steps\.cache\.outputs\.status == 'measure'/);
  assert.match(reusable,/persist-credentials: false/);
+});
+
+test("manual repair cannot inherit privileged automatic benchmark or retirement permissions",()=>{
+ const review=workflow("review"),repair=workflow("repair-feedback"),manual=workflow("manual");
+ assert.doesNotMatch(review,/^  workflow_call:/m);
+ assert.match(repair,/^  workflow_call:/m);
+ assert.match(repair,/recover-summary\.cjs/);
+ assert.match(repair,/code-review\/publish\.cjs/);
+ assert.doesNotMatch(repair,/actions: write|statuses: write|ROBLOX_API_KEY|CLOUDFLARE_PAGES_API_TOKEN|retire-benchmark-artifacts/);
+ const caller=manual.split("\n  repair:\n")[1].split(/\n  [a-z][a-z-]*:/)[0];
+ assert.match(caller,/uses: \.\/\.github\/workflows\/repair-feedback\.yml/);
+ assert.doesNotMatch(caller,/actions: write|statuses: write/);
 });
