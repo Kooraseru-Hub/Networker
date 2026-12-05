@@ -19,6 +19,8 @@ on:
         required: false
       CLOUDFLARE_PAGES_API_TOKEN:
         required: false
+      ROBLOX_API_KEY:
+        required: false
 permissions: {}
 env:
   CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
@@ -54,35 +56,40 @@ jobs:
           RECOVERY_PR: ${{ inputs.pr }}
           RECOVERY_RUN: ${{ inputs.ci_run }}
         run: node .github/components/quality/code-review/recover-summary.cjs
-  queue-benchmark:
-    name: Queue eligible paired PR benchmark
+  benchmark-access:
+    name: Benchmark Access
     needs: resolve
-    if: github.event_name == 'workflow_run' && github.event.action == 'completed' && github.event.workflow_run.conclusion == 'success' && needs.resolve.outputs.pr != '' && github.event.workflow_run.head_repository.full_name == github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    concurrency:
-      group: pr-benchmark-intake-${{ needs.resolve.outputs.pr }}
-      queue: max
-      cancel-in-progress: false
+    if: github.event_name == 'workflow_run' && github.event.action == 'completed' && github.event.workflow_run.conclusion == 'success' && needs.resolve.outputs.pr != ''
+    uses: ./.github/workflows/benchmark-access.yml
     permissions:
-      actions: write
+      actions: read
       contents: read
       pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: '24'
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          BENCHMARK_PR: ${{ needs.resolve.outputs.pr }}
-          BENCHMARK_HEAD: ${{ needs.resolve.outputs.sha }}
-          BENCHMARK_CI_RUN: ${{ needs.resolve.outputs.run }}
-          CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: node .github/components/quality/benchmark/auto.cjs dispatch
+    with:
+      pr: ${{ needs.resolve.outputs.pr }}
+      head: ${{ needs.resolve.outputs.sha }}
+      ci_run: ${{ needs.resolve.outputs.run }}
+  pr-benchmark:
+    name: Paired Roblox benchmark
+    needs: [resolve, benchmark-access]
+    if: needs.benchmark-access.outputs.allowed == 'true'
+    concurrency:
+      group: pr-benchmark-${{ needs.resolve.outputs.pr }}
+      queue: max
+      cancel-in-progress: false
+    uses: ./.github/workflows/pr-benchmark.yml
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    with:
+      pr: ${{ needs.resolve.outputs.pr }}
+      base: ${{ needs.benchmark-access.outputs.base }}
+      head: ${{ needs.benchmark-access.outputs.head }}
+      ci_run: ${{ needs.resolve.outputs.run }}
+    secrets:
+      ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
   preview:
     name: deploy preview
     needs: resolve
@@ -145,9 +152,64 @@ jobs:
           CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+  benchmark-image:
+    name: publish the measured PR SVG
+    needs: [resolve, benchmark-access, pr-benchmark]
+    if: ${{ !cancelled() && github.event_name == 'workflow_run' && needs.pr-benchmark.outputs.comparison != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: ci-pr-${{ needs.resolve.outputs.pr }}
+      queue: max
+      cancel-in-progress: false
+    environment:
+      name: ci-preview-cloudflare
+      deployment: false
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Kooraseru-Hub/Template
+          ref: 74cf05546fa05e7364ce5b489a8b18a89ffb1775
+          path: build/benchmark-template
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Kooraseru-Hub/CI-Packages
+          ref: ce2256585575cad6d1d807b8d4291036097e2687
+          path: build/ci-packages
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.pr-benchmark.outputs.comparison }}
+          path: build/pr-benchmark
+          merge-multiple: true
+      - name: Publish only the SVG from the comparison artifact
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BENCHMARK_PR: ${{ needs.resolve.outputs.pr }}
+          BENCHMARK_BASE: ${{ needs.benchmark-access.outputs.base }}
+          BENCHMARK_HEAD: ${{ needs.benchmark-access.outputs.head }}
+          CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node build/benchmark-template/.github/components/quality/benchmark/preview-image.cjs
   feedback:
     name: publish PR feedback
-    needs: [resolve, preview]
+    needs: [resolve, preview, benchmark-access, pr-benchmark, benchmark-image]
     if: always() && !cancelled() && needs.resolve.outputs.pr != ''
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -167,6 +229,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Kooraseru-Hub/Template
+          ref: 74cf05546fa05e7364ce5b489a8b18a89ffb1775
+          path: build/benchmark-template
+          persist-credentials: false
       - run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.reporting
       - name: inspect app installation
         id: installation
@@ -196,6 +264,25 @@ jobs:
           CI_RUN_ID: ${{ needs.resolve.outputs.run }}
           PREVIEW_RESULT: ${{ needs.resolve.outputs.status != 'pending' && needs.preview.result || '' }}
         run: node .github/components/quality/code-review/summary.cjs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: ${{ !cancelled() && steps.app.outcome == 'success' && needs.pr-benchmark.outputs.comparison != '' }}
+        with:
+          artifact-ids: ${{ needs.pr-benchmark.outputs.comparison }}
+          path: build/pr-benchmark
+          merge-multiple: true
+      - name: Add Roblox measurements to the existing PR summary
+        if: ${{ !cancelled() && steps.app.outcome == 'success' && needs.pr-benchmark.outputs.comparison != '' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_READ_TOKEN: ${{ github.token }}
+          BENCHMARK_IMAGE: ${{ needs.benchmark-image.outputs.image }}
+          BENCHMARK_ARTIFACT: ${{ needs.pr-benchmark.outputs.comparison }}
+          BENCHMARK_APP: ${{ steps.installation.outputs.slug }}
+          CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BENCHMARK_PR: ${{ needs.resolve.outputs.pr }}
+          BENCHMARK_BASE: ${{ needs.benchmark-access.outputs.base }}
+          BENCHMARK_HEAD: ${{ needs.benchmark-access.outputs.head }}
+        run: node build/benchmark-template/.github/components/quality/benchmark/feedback.cjs
       - name: replace native review comments
         if: needs.resolve.outputs.status != 'pending'
         id: publish
@@ -302,10 +389,34 @@ jobs:
           CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: needs.resolve-closure.outputs.pr != ''
+        with:
+          repository: Kooraseru-Hub/Template
+          ref: 74cf05546fa05e7364ce5b489a8b18a89ffb1775
+          path: build/benchmark-template
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: needs.resolve-closure.outputs.pr != ''
+        with:
+          repository: Kooraseru-Hub/CI-Packages
+          ref: ce2256585575cad6d1d807b8d4291036097e2687
+          path: build/ci-packages
+          persist-credentials: false
+      - name: Retire the closed PR's SVG
+        if: needs.resolve-closure.outputs.pr != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BENCHMARK_PR: ${{ needs.resolve-closure.outputs.pr }}
+          BENCHMARK_HEAD: ${{ needs.resolve-closure.outputs.sha }}
+          CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node build/benchmark-template/.github/components/quality/benchmark/preview-image.cjs retire
   report:
     name: execution report
     if: ${{ always() && !cancelled() }}
-    needs: [resolve, preview, feedback, resolve-closure, retire]
+    needs: [resolve, preview, benchmark-image, feedback, resolve-closure, retire]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

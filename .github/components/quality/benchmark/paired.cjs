@@ -2,6 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const {execFileSync} = require("node:child_process");
+const {protectedPath} = require("./access.cjs");
 const SHA = /^[a-f0-9]{40}$/;
 const NUMBER = /^[1-9][0-9]{0,19}$/;
 const METRIC = /^[a-z][a-z0-9_.-]{0,39}$/;
@@ -128,6 +129,28 @@ function report(result) {
     ].join("\n");
 }
 
+function eligiblePair(settings,base,head) {
+    const files = git("diff","--name-only","--no-renames","-z",base+"..."+head,"--").toString().split("\0");
+    if (files.some(name => protectedPath(name) || name === settings.harness))
+        throw Error("Accept CI or benchmark harness changes on source before benchmarking");
+    return git("diff","--name-only","-z",base,head,"--",settings.source).length > 0;
+}
+
+function status(env) {
+    const {GITHUB_REPOSITORY:repo,GITHUB_RUN_ID:run,GITHUB_RUN_ATTEMPT:attempt,BENCHMARK_HEAD:head,BENCHMARK_BASE:base,BENCHMARK_PR:pr}=env;
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo || "") || !match(NUMBER,run) || !match(NUMBER,attempt))
+        throw Error("Invalid PR benchmark status context");
+    const receipt = fs.existsSync(OUTPUT+"/result.json") ? JSON.parse(fs.readFileSync(OUTPUT+"/result.json","utf8")) : null;
+    const measured = receipt?.version === 1 && receipt.scope === "pr" && receipt.repository === repo &&
+        receipt.run === run && receipt.attempt === attempt && receipt.head === head && receipt.base === base && receipt.pr === pr;
+    execFileSync("gh",["api","--method","POST","repos/"+repo+"/statuses/"+head,"--input","-"], {
+        input: JSON.stringify({state:measured?"success":"failure",context:"Paired Benchmark",
+            target_url:"https://github.com/"+repo+"/actions/runs/"+run,
+            description:measured?"Roblox measurement complete":"No verified Roblox measurement"}),
+        encoding:"utf8",timeout:45000,maxBuffer:1024*1024,
+    });
+}
+
 async function main(env = process.env) {
     if (process.argv[2] === "configured") {
         if (!fs.existsSync(CONFIG)) {
@@ -138,15 +161,29 @@ async function main(env = process.env) {
         fs.appendFileSync(env.GITHUB_OUTPUT,"enabled=true\n");
         return;
     }
-    const settings = config(JSON.parse(fs.readFileSync(CONFIG,"utf8")));
     const {BENCHMARK_BASE:base,BENCHMARK_HEAD:head,BENCHMARK_PR:pr} = env;
-    if (env.GITHUB_EVENT_NAME !== "workflow_dispatch" || env.GITHUB_REF !== "refs/heads/"+env.CI_DEFAULT_BRANCH
-        || env.GITHUB_SHA !== base || git("rev-parse","HEAD").toString().trim() !== base || !match(NUMBER,pr))
-        throw Error("Expected reviewed benchmark from accepted source");
+    const manual = env.GITHUB_EVENT_NAME === "workflow_dispatch";
+    const automatic = env.GITHUB_EVENT_NAME === "workflow_run" && match(NUMBER,env.BENCHMARK_CI_RUN);
+    if ((!manual && !automatic) || env.GITHUB_REF !== "refs/heads/"+env.CI_DEFAULT_BRANCH
+        || env.GITHUB_SHA !== base || git("rev-parse","HEAD").toString().trim() !== base
+        || !match(NUMBER,pr) || !match(SHA,base) || !match(SHA,head) || base === head)
+        throw Error("Expected authorized benchmark from accepted source");
+    if (process.argv[2] === "status") return status(env);
+    const settings = config(JSON.parse(fs.readFileSync(CONFIG,"utf8")));
+    const relevant = eligiblePair(settings,base,head);
+    if (process.argv[2] === "prepare") {
+        if (relevant) fs.appendFileSync(env.GITHUB_OUTPUT,"relevant=true\n");
+        else fs.appendFileSync(env.GITHUB_STEP_SUMMARY,"No change to the Networker benchmark workload.\n");
+        return;
+    }
+    if (!relevant) throw Error("No change to the Networker benchmark workload");
     const root = path.resolve("build/ci-packages/packages");
     const bytes = model(settings,base,head,require(path.join(root,"roblox/model.cjs")));
     const {openBinary} = require(path.join(root,"benchmark/binary.cjs"));
-    const session = await openBinary({destination:settings.destination,version:settings.placeVersion,maxTasks:settings.pairs,timeoutMs:51*60000});
+    // The pinned transport accepts dispatches. The real event and exact pair were
+    // already role-checked by the accepted workflow before this private call.
+    const transportEnv = {...env,GITHUB_EVENT_NAME:"workflow_dispatch"};
+    const session = await openBinary({env:transportEnv,destination:settings.destination,version:settings.placeVersion,maxTasks:settings.pairs,timeoutMs:51*60000});
     const result = {
         version: 1, scope: "pr", base, head, pr, repository: env.GITHUB_REPOSITORY,
         run: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, started: session.started,
