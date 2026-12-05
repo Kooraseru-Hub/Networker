@@ -3,11 +3,17 @@ const { randomBytes } = require("node:crypto");
 
 const counts = [1, 16, 256, 4096];
 const trials = 4;
+// Reproduce the pinned packages’ declared DataModel/installer layout before timing require.
+const setup = {
+    Remo: 'local container = Instance.new("Configuration")\ncontainer.Name = "container"\ncontainer.Parent = target',
+    RoExpress: 'local reliable = Instance.new("RemoteEvent")\nreliable.Name = "RoExpressRemote"\nreliable.Parent = target\nlocal unreliable = Instance.new("UnreliableRemoteEvent")\nunreliable.Name = "RoExpressUnreliable"\nunreliable.Parent = target',
+};
 function script(name, nonce, fixture = false) {
     if (!/^[A-Za-z0-9_-]+$/.test(name) || !/^[a-f0-9]{32}$/.test(nonce)) throw Error("Invalid import identity");
     const parent = fixture ? "root" : 'game:GetService("ReplicatedStorage")';
     return `local target = ${parent}:FindFirstChild("${name}")
 assert(target and target:IsA("ModuleScript"))
+${Object.hasOwn(setup, name) ? setup[name] : ""}
 local started = os.clock()
 local ok, value = pcall(require, target)
 local cold = os.clock() - started
