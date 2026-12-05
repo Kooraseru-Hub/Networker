@@ -1,0 +1,20 @@
+{
+  "marks": ["Warp", "ByteNet", "BridgeNet2", "Red", "Zap", "Blink", "BlinkBlox", "RbxNet"],
+  "maintainers": {
+    "Packet": "5uphi"
+  },
+  "displayNames": {"ByteNetMax": "ByteNet Max"},
+  "additional": [
+    { "name": "RbxNet", "repository": "roblox-aurora/rbx-net" },
+    { "name": "Remo", "repository": "littensy/remo" },
+    { "name": "Comm", "repository": "Sleitnick/RbxUtil", "source": "https://sleitnick.github.io/RbxUtil/api/Comm/" },
+    { "name": "Flamework Networking", "repository": "rbxts-flamework/networking" },
+    { "name": "NetRay", "repository": "AstaWasTaken/NetRay" },
+    { "name": "RoExpress", "repository": "unofficialrobloxtutor/RoExpress" },
+    { "name": "Netty", "maintainer": "Madonox", "source": "https://devforum.roblox.com/t/netty-the-blazingly-fast-network-library/3184523" },
+    { "name": "VirtualNet", "maintainer": "Tem9v", "source": "https://devforum.roblox.com/t/virtualnet-networking-tool/4652763" }
+  ],
+  "seriesColors": {
+    "Warp": "#fe9934"
+  }
+}

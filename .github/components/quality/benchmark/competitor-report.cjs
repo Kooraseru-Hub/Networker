@@ -1,16 +1,21 @@
 "use strict";
 
-const {competitors} = require("../../../../tests/network/benchmarks/codec-results.cjs");
+const fs = require("node:fs");
+const path = require("node:path");
+const {competitors,prCompetitors} = require("../../../../tests/network/benchmarks/codec-results.cjs");
 const {competitors: pins} = require("../../../../tests/network/benchmarks/competitors.json");
-const {table,esc} = require("../reporting/summary-ui.cjs");
+const ImportMatrix = require("../../../../tests/network/benchmarks/import-matrix.cjs");
+const roster = require("../../../../tests/network/benchmarks/roster.json");
+const {table,esc,badge,centered} = require("../reporting/summary-ui.cjs");
 
 const workloads = ["repetitive", "mixed"];
 const counts = [256, 2048, 8192];
 
 function summarize(comparisons) {
-    if (!Array.isArray(comparisons) || comparisons.length !== competitors.length)
-        throw Error("Incomplete competitor suite");
-    return competitors.flatMap(rival => {
+    if (!Array.isArray(comparisons)) throw Error("Incomplete competitor suite");
+    const roster = comparisons.length === prCompetitors.length ? prCompetitors : competitors;
+    if (comparisons.length !== roster.length) throw Error("Incomplete competitor suite");
+    return roster.flatMap(rival => {
         const candidate = comparisons.find(row => row.competitor === rival);
         if (candidate?.scope !== "explicit-valid-payload-codec" || candidate.rows?.length !== 96)
             throw Error("Invalid competitor suite");
@@ -52,4 +57,104 @@ function report(comparisons, engine) {
     )].join("\n");
 }
 
-module.exports = {summarize,report};
+const overview = rows => rows.filter(row => row.workload === "mixed" && row.count === 2048);
+const number = value => Number(value.toPrecision(4)).toLocaleString("en-US");
+const ratio = ([reference, rival]) => rival / reference;
+const operations = ["Encode", "Decode"];
+
+function chartSpec(comparisons) {
+    const rows = overview(summarize(comparisons));
+    return {
+        version: 1,
+        categories: operations,
+        series: ["Networker", ...rows.map(row => row.rival)],
+        seriesColors: [null, ...rows.map(row => roster.seriesColors[row.rival] ?? null)],
+        panels: [{title: "Mixed payload / 2048 records", values: [
+            [1, 1], ...rows.map(row => [ratio(row.encode), ratio(row.decode)]),
+        ]}],
+    };
+}
+
+function projectIcon(name) {
+    if (!roster.marks.includes(name)) return "false";
+    const file = path.join(__dirname, "../../../../content/images/competitor-marks", name + ".svg");
+    return "data:image/svg+xml;base64," + fs.readFileSync(file).toString("base64");
+}
+
+function summarizeImports(imports) {
+    const eligible = pins.filter(spec => spec.import);
+    if (!Array.isArray(imports) || imports.length !== eligible.length * ImportMatrix.trials)
+        throw Error("Incomplete import measurements");
+    return eligible.map(spec => {
+        const rows = imports.filter(row => row.name === spec.name);
+        if (rows.length !== ImportMatrix.trials || new Set(rows.map(row => row.trial)).size !== ImportMatrix.trials ||
+            rows.some(row => row.revision !== spec.revision || !Number.isInteger(row.trial) ||
+                row.trial < 1 || row.trial > ImportMatrix.trials ||
+                (row.status !== "require-failed" && (row.status !== "measured" ||
+                    !Number.isFinite(row.coldSeconds) || row.coldSeconds < 0))))
+            throw Error("Invalid import measurement");
+        const successful = rows.filter(row => row.status === "measured");
+        const mean = successful.reduce((sum, row) => sum + row.coldSeconds, 0) * 1e6 / successful.length;
+        return {name: spec.name, successful: successful.length, mean};
+    });
+}
+
+const display = name => roster.displayNames[name] ?? name;
+
+function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, creditsUrl, imports}) {
+    const rows = summarize(comparisons);
+    if (!/^[0-9A-Za-z._-]{1,100}$/.test(engine || "")) throw Error("Invalid competitor engine");
+    const projects = [...pins.filter(spec => spec.kind !== "engine"), ...roster.additional];
+    const hasBenchmarkSlots = theme.theme.groups?.benchmark !== undefined;
+    const [librarySlot, importSlot, runSlot] = hasBenchmarkSlots ?
+        ["benchmark.1", "benchmark.2", "benchmark.3"] : ["community.1", "workflow.3", "success.1"];
+    const measured = new Set(rows.map(row => row.rival));
+    const importRows = imports ? summarizeImports(imports) : [];
+    const imported = new Set(importRows.filter(row => row.successful > 0).map(row => row.name));
+    const entries = projects.map(spec => {
+        const repository = spec.repository && "https://github.com/" + spec.repository;
+        const owner = spec.maintainer || roster.maintainers[spec.name] || spec.repository.split("/")[0];
+        const url = spec.import && repository + "/tree/" + spec.revision + "/" + spec.import.root.split("/").map(encodeURIComponent).join("/");
+        return [
+            ["left", badge(theme, display(spec.name), owner, librarySlot, projectIcon(spec.name), spec.source || repository)],
+            ["center", url ? badge(theme, spec.import.root, spec.revision.slice(0, 8), importSlot, "lu:FolderOpen", url) : ""],
+            ["center", measured.has(spec.name) ? badge(theme, "run", "measured", runSlot, "lu:Check", artifactUrl || runUrl) :
+                imported.has(spec.name) ? badge(theme, "run", "import only", runSlot, "lu:Timer", artifactUrl || runUrl) : ""],
+        ];
+    });
+    const timings = (data, all) => table(
+        [...(all ? ["Workload","Records"] : []), "Library", ...operations.map(op => op + " (ns/record)")],
+        data.map(row => [
+            ...(all ? [["left", esc(row.workload)], ["right", number(row.count)]] : []),
+            ["left", esc(row.rival)],
+            ...[row.encode,row.decode].map(pair => ["right", pair.map(number).join(" / ") + " (" + ratio(pair).toFixed(2) + "×)"]),
+        ])
+    );
+    const links = [];
+    if (runUrl) links.push(badge(theme, "actions", "benchmark run", "workflow.1", "githubactions", runUrl));
+    if (artifactUrl) links.push(badge(theme, "download", "benchmarks", "workflow.2", "lu:Package", artifactUrl));
+    return [
+        ...(links.length ? [centered(links), ""] : []),
+        ...(image ? ['<p align="center"><img width="100%" src="' + esc(image) +
+            '" alt="Encode and decode time relative to each rival’s matched Networker sample"></p>', ""] : []),
+        '<p align="center">Mixed payload, 2,048 records | Roblox ' + esc(engine) + ' | 8 paired trials</p>',
+        '<p align="center">Networker / rival means (rival ÷ matched Networker). Lower is faster.</p>',
+        "",
+        timings(overview(rows), false),
+        "",
+        "<details>", "<summary>All measured workloads</summary>", "",
+        timings(rows, true),
+        "", "</details>", "",
+        ...(importRows.length ? ["<details>", "<summary>Root module imports</summary>", "",
+            table(["Library", "Successful trials", "Mean cold require (µs)"], importRows.map(row => [
+                ["left", esc(display(row.name))], ["right", row.successful + " / " + ImportMatrix.trials],
+                ["right", row.successful ? number(row.mean) : ""],
+            ])), "", "</details>", ""] : []),
+        "<details>", "<summary>Libraries</summary>", "",
+        table(["Library", "Import", "Run"], entries),
+        "", ...(creditsUrl ? ["[Project mark credits](" + creditsUrl + ")", ""] : []),
+        "</details>",
+    ].join("\n");
+}
+
+module.exports = {summarize, report, chartSpec, prReport};

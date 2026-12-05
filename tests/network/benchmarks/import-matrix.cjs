@@ -3,9 +3,10 @@ const { randomBytes } = require("node:crypto");
 
 const counts = [1, 16, 256, 4096];
 const trials = 4;
-function script(name, nonce) {
+function script(name, nonce, fixture = false) {
     if (!/^[A-Za-z0-9_-]+$/.test(name) || !/^[a-f0-9]{32}$/.test(nonce)) throw Error("Invalid import identity");
-    return `local target = game:GetService("ReplicatedStorage"):FindFirstChild("${name}")
+    const parent = fixture ? "root" : 'game:GetService("ReplicatedStorage")';
+    return `local target = ${parent}:FindFirstChild("${name}")
 assert(target and target:IsA("ModuleScript"))
 local started = os.clock()
 local ok, value = pcall(require, target)
@@ -52,4 +53,4 @@ async function measure(runTask, inventory) {
     }
     return { counts, trials, scope: "server-root-module-require-only", inventory, rows };
 }
-module.exports = { script, parse, measure };
+module.exports = { script, parse, measure, counts, trials };
