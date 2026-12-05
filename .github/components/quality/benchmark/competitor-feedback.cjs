@@ -1,7 +1,8 @@
 "use strict";
 
 const fs = require("node:fs");
-const {report} = require("./competitor-report.cjs");
+const Badge = require("../reporting/badges.cjs");
+const {prReport} = require("./competitor-report.cjs");
 const mark = /<!-- networker-competitors:v1 ([a-f0-9]{40}) ([a-f0-9]{40}) ([1-9]\d*) -->[\s\S]*?<!-- \/networker-competitors -->/;
 const sha = /^[a-f0-9]{40}$/;
 const id = /^[1-9]\d*$/;
@@ -15,10 +16,10 @@ function insert(body, section) {
 function restore(body, old, head, base) {
     const current = mark.exec(old || "");
     const paired = current && body.includes("<!-- scaffold-pr-benchmark:v1 " + head + " " + base + " " + current[3] + " -->");
-    return insert(body,paired && current[1] === head && current[2] === base && current[0].length <= 12000 ? current[0] : "");
+    return insert(body,paired && current[1] === head && current[2] === base && current[0].length <= 20000 ? current[0] : "");
 }
 
-async function publish(primary, extra, env, api, owned) {
+async function publish(primary, extra, env, api, owned, theme) {
     const {base,head,pr,repository,run,attempt,engine}=primary;
     if (!sha.test(base || "") || !sha.test(head || "") || !id.test(pr || "") ||
         !id.test(run || "") || !id.test(attempt || "") || !/^[\w.-]+\/[\w.-]+$/.test(repository || "") ||
@@ -27,8 +28,6 @@ async function publish(primary, extra, env, api, owned) {
         base !== env.BENCHMARK_BASE || head !== env.BENCHMARK_HEAD || pr !== env.BENCHMARK_PR ||
         (extra && !["base","head","pr","repository","run","attempt","engine"].every(k => primary[k] === extra[k])))
         throw Error("Competitor report does not match the paired Roblox run");
-    const section = extra ? ["<!-- networker-competitors:v1 " + head + " " + base + " " + run + " -->",
-        "### Competitor Benchmarks","",report(extra.comparisons,engine),"","<!-- /networker-competitors -->"].join("\n") : "";
     const prefix = "/repos/" + repository;
     const current = async () => {
         const p = await api("GET",prefix + "/pulls/" + pr,undefined,false,env.GH_READ_TOKEN);
@@ -40,11 +39,29 @@ async function publish(primary, extra, env, api, owned) {
     const comments = await api("GET",prefix + "/issues/" + pr + "/comments?per_page=100",undefined,true,env.GH_READ_TOKEN);
     const match = comments.find(c => owned(c,env.BENCHMARK_APP) && c.body.includes(pairedMarker));
     if (!match || !await current()) return;
+    const section = extra ? await renderSection(extra, env, theme) : "";
     const body = insert(match.body,section);
     if (body !== match.body) await api("PATCH",prefix + "/issues/comments/" + match.id,{body});
 }
 
-module.exports = {restore,publish};
+async function renderSection(extra, env, theme) {
+    const {head,base,repository,pr,run,attempt,engine,comparisons} = extra;
+    const runUrl = "https://github.com/" + repository + "/actions/runs/" + run;
+    const artifactUrl = id.test(env.BENCHMARK_ARTIFACT || "") ? runUrl + "/artifacts/" + env.BENCHMARK_ARTIFACT : undefined;
+    const pattern = /^https:\/\/r([1-9]\d*)-bench-pr-([1-9]\d*)\.[a-z0-9-]+\.pages\.dev\//;
+    const preview = env.BENCHMARK_EXTRA_IMAGE || "";
+    const host = pattern.exec(preview);
+    const suffix = "/" + repository + "/" + head + "/" + run + "-" + attempt + "/comparison-extra.svg";
+    const image = host && host[1] === env.GITHUB_REPOSITORY_ID && host[2] === pr &&
+        preview.slice(host[0].length - 1) === suffix ? preview : undefined;
+    const creditsUrl = "https://github.com/" + repository + "/blob/" + base + "/content/images/competitor-marks/README.md";
+    const body = prReport(comparisons, {engine, theme:theme ?? await Badge.load(repository),
+        runUrl, artifactUrl, image, creditsUrl});
+    return ["<!-- networker-competitors:v1 " + head + " " + base + " " + run + " -->",
+        "### Competitor Benchmarks", "", body, "", "<!-- /networker-competitors -->"].join("\n");
+}
+
+module.exports = {restore,publish,renderSection};
 if (require.main === module) {
     const {api,owned} = require("../code-review/summary.cjs");
     const read = name => JSON.parse(fs.readFileSync("build/pr-benchmark/" + name + ".json","utf8"));

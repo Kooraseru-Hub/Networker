@@ -171,6 +171,7 @@ jobs:
       pull-requests: read
     outputs:
       image: ${{ steps.publish.outputs.image }}
+      extra_image: ${{ steps.publish.outputs.extra_image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -182,7 +183,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Kooraseru-Hub/Template
-          ref: 74cf05546fa05e7364ce5b489a8b18a89ffb1775
+          ref: 5fd33397e17bdae4b25f4a5f307bf8a368babdcf
           path: build/benchmark-template
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -276,6 +277,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_READ_TOKEN: ${{ github.token }}
           BENCHMARK_IMAGE: ${{ needs.benchmark-image.outputs.image }}
+          BENCHMARK_EXTRA_IMAGE: ${{ needs.benchmark-image.outputs.extra_image }}
           BENCHMARK_ARTIFACT: ${{ needs.pr-benchmark.outputs.comparison }}
           BENCHMARK_APP: ${{ steps.installation.outputs.slug }}
           CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}

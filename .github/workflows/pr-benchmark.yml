@@ -122,6 +122,7 @@ jobs:
             build/pr-benchmark/result.json
             build/pr-benchmark/competitors.json
             build/pr-benchmark/competitors.md
+            build/pr-benchmark/comparison-extra.json
           if-no-files-found: error
           retention-days: 1
       - name: Report the real engine result on the current candidate
@@ -135,12 +136,12 @@ jobs:
   render:
     needs: measure
     if: ${{ !cancelled() && needs.measure.outputs.measurement != '' }}
-    uses: Kooraseru-Hub/Template/.github/workflows/pr-benchmark.yml@46f175c2578ed05f7eb08476a4a7dc4a18c07fef
+    uses: Kooraseru-Hub/Template/.github/workflows/pr-benchmark.yml@5fd33397e17bdae4b25f4a5f307bf8a368babdcf
     permissions:
       actions: read
       contents: read
     with:
-      component_ref: 46f175c2578ed05f7eb08476a4a7dc4a18c07fef
+      component_ref: 5fd33397e17bdae4b25f4a5f307bf8a368babdcf
       measurement: ${{ needs.measure.outputs.measurement }}
       pr: ${{ inputs.pr }}
       layout: full

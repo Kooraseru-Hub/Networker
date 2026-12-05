@@ -3,9 +3,11 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {fixture,script} = require("../../.github/components/quality/benchmark/competitors-pr.cjs");
-const {summarize,report} = require("../../.github/components/quality/benchmark/competitor-report.cjs");
+const {summarize,report,chartSpec,prReport} = require("../../.github/components/quality/benchmark/competitor-report.cjs");
 const {restore,publish} = require("../../.github/components/quality/benchmark/competitor-feedback.cjs");
 const {parseCodec,engine,competitors} = require("../network/benchmarks/codec-results.cjs");
+
+const theme = require("./fixtures/badge-theme.json");
 
 const base = "a".repeat(40), head = "b".repeat(40), pr = "29", repository = "Kooraseru-Hub/Networker";
 const run = "140", attempt = "1", engineId = "0.749.0.7491426";
@@ -24,6 +26,17 @@ test("mean is normalized per payload cell, never pooled across workload sizes or
     assert.equal(rows.length,12);
     assert.equal(rows[0].encode[0],0.001*1e9/256);
     assert.equal(rows[0].encode[1],2*rows[0].encode[0]);
+    for (const row of data[1].rows) {
+        if (row.name === "Networker") row.encodeSeconds *= 2;
+        else row.decodeSeconds *= 3;
+    }
+    assert.deepEqual(chartSpec(data).panels[0].values.map(pair => pair.map(value => Number(value.toFixed(4)))), [[1, 1], [2, 1], [1, 3]]);
+    const html = prReport(data, {engine:engineId, theme});
+    assert.match(html, /Warp: imezx[^"]*" src="[^"]+logo=data%3Aimage%2Fsvg/);
+    assert.match(html, /Jolt: ToriumSlurs[^"]*" src="[^"]+logo=false/);
+    assert.match(html, /Jolt\/tree\/7b0b46ffbb314eb478d3c3711714c89395a6fb26\/src/);
+    assert.equal((html.match(/alt="run: measured"/g) || []).length, 2);
+    assert.doesNotMatch(html, /height=|iconSize=|fontSize=|padX=|statusDot=/);
     assert.match(report(data,engineId),/mean ns\/record.*not network throughput/);
     assert.throws(() => report(data,"unknown engine"),/Invalid competitor engine/);
     data[0].rows.pop();
@@ -62,14 +75,14 @@ test("competitor feedback is separate, idempotent, and bound to the exact paired
             base:{sha:base,ref:"source",repo:{full_name:repository}}};
         return [prior];
     };
-    await publish(meta,extra,env,api,()=>true);
+    await publish(meta,extra,env,api,()=>true,theme);
     assert.match(prior.body,/### Benchmark Results[\s\S]*### Competitor Benchmarks[\s\S]*### Validation/);
-    await publish(meta,extra,env,api,()=>true);
+    await publish(meta,extra,env,api,()=>true,theme);
     assert.equal(writes.length,1);
     assert.equal(restore(old,prior.body,head,base),prior.body);
     assert.equal(restore(prior.body,prior.body,"c".repeat(40),base),old);
     currentHead = "c".repeat(40);
-    await publish(meta,extra,env,api,()=>true);
+    await publish(meta,extra,env,api,()=>true,theme);
     assert.equal(writes.length,1);
-    await assert.rejects(publish(meta,{...extra,engine:"another-engine"},env,api,()=>true),/does not match/);
+    await assert.rejects(publish(meta,{...extra,engine:"another-engine"},env,api,()=>true,theme),/does not match/);
 });
