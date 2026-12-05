@@ -6,7 +6,7 @@ on:
       target:
         description: Operation to run
         type: choice
-        options: [rehearse, releases, branches, pages, storage, roblox, devforum, maintenance-rehearse, labels, milestones, pr, branch, delete-pr, delete-branch, repair-pr-feedback, benchmark, pr-benchmark]
+        options: [rehearse, releases, branches, pages, storage, roblox, devforum, maintenance-rehearse, labels, milestones, pr, branch, delete-pr, delete-branch, repair-pr-feedback, benchmark, benchmark-aggregate, pr-benchmark]
         default: rehearse
       revision:
         description: Exact source SHA for live publication or reviewed head SHA for a paired benchmark
@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       record:
-        description: External publication record basename
+        description: External publication record basename, or comma-separated source run-attempt IDs for benchmark-aggregate
         type: string
       devforum_snapshot:
         description: Approved DevForum snapshot digest
@@ -106,6 +106,17 @@ jobs:
       confirm_private_destination: ${{ inputs.confirm_external }}
     secrets:
       ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+      RCLONE_OAUTH: ${{ secrets.RCLONE_OAUTH }}
+      RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
+  benchmark-aggregate:
+    if: inputs.target == 'benchmark-aggregate'
+    uses: ./.github/workflows/benchmark-aggregate.yml
+    permissions:
+      contents: read
+    with:
+      revision: ${{ inputs.revision }}
+      attempts: ${{ inputs.record }}
+    secrets:
       RCLONE_OAUTH: ${{ secrets.RCLONE_OAUTH }}
       RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
   pr-benchmark:

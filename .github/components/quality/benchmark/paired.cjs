@@ -147,7 +147,12 @@ async function main(env = process.env) {
     const bytes = model(settings,base,head,require(path.join(root,"roblox/model.cjs")));
     const {openBinary} = require(path.join(root,"benchmark/binary.cjs"));
     const session = await openBinary({destination:settings.destination,version:settings.placeVersion,maxTasks:settings.pairs,timeoutMs:51*60000});
-    const result = {version:1,base,head,pr,repository:env.GITHUB_REPOSITORY,run:env.GITHUB_RUN_ID,started:session.started,...await paired(session,bytes,settings)};
+    const result = {
+        version: 1, scope: "pr", base, head, pr, repository: env.GITHUB_REPOSITORY,
+        run: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, started: session.started,
+        verdict: { state: "inconclusive", reason: "measurement-only" },
+        ...await paired(session,bytes,settings),
+    };
     fs.mkdirSync(OUTPUT,{recursive:true});
     fs.writeFileSync(path.join(OUTPUT,"result.json"),JSON.stringify(result,null,2)+"\n",{flag:"wx"});
     fs.writeFileSync(path.join(OUTPUT,"comparison.md"),report(result),{flag:"wx"});

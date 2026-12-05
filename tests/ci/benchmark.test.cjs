@@ -59,3 +59,30 @@ test("cache round trip retains only declared measurement files and rejects corru
         await assert.rejects(load(store,current,path.join(directory,"bad"),identify),/Invalid benchmark bundle/);
     } finally { await fs.rm(directory,{recursive:true,force:true}); }
 });
+
+test("source attempts have independent archive keys and aggregate equally per compatible run", () => {
+    const { attemptPrefix } = require("../../dependencies/packages/checks/testSuites/benchmark-cache.cjs");
+    const { aggregate } = require("../../.github/components/quality/benchmark/source-aggregate.cjs");
+    const commit = "a".repeat(40);
+    assert.notEqual(attemptPrefix(commit, "100-1"), attemptPrefix(commit, "100-2"));
+    assert.throws(() => attemptPrefix(commit, "../100-2"), /Invalid source benchmark attempt/);
+    const sample = (id, scale) => {
+        const serialization = [];
+        for (const workload of ["mixed", "repetitive"])
+            for (const mode of ["dynamic", "explicit"])
+                for (const count of [256, 2048, 8192])
+                    for (let i = 1; i <= 8; i++)
+                        serialization.push({workload, mode, count, encodeSeconds: count * scale * i / 1e9,
+                            decodeSeconds: count * scale * i * 2 / 1e9});
+        return {id, measurement: {commit, engine:"0.749.0.1"}, matrix:{serialization}};
+    };
+    const first = sample("100-1", 1);
+    const second = sample("100-2", 3);
+    const combined = aggregate([first,second], commit);
+    const result = combined.groups["mixed-explicit"]["encode.256.ns_per_record"];
+    assert.deepEqual(result, {values:[4.5,13.5],mean:9,median:9,min:4.5,max:13.5});
+    assert.throws(() => aggregate([first,first], commit), /distinct/);
+    assert.throws(() => aggregate([first,sample("100-3", 2)], "b".repeat(40)), /exact revision/);
+    second.measurement.engine = "0.750.0.1";
+    assert.throws(() => aggregate([first,second], commit), /one Roblox engine/);
+});

@@ -66,6 +66,8 @@ jobs:
   measure:
     name: Measure both revisions in each Roblox task
     needs: admission
+    outputs:
+      measurement: ${{ steps.measurement.outputs.artifact-id }}
     if: needs.admission.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -112,14 +114,26 @@ jobs:
           ROBLOX_TEST_CONFIRM: private-dedicated
         run: node .github/components/quality/benchmark/paired.cjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: measurement
         with:
-          name: pr-benchmark-comparison-${{ github.run_attempt }}
+          name: pr-benchmark-raw-${{ inputs.pr }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/pr-benchmark
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
+  render:
+    needs: measure
+    permissions:
+      actions: read
+      contents: read
+    uses: Kooraseru-Hub/Template/.github/workflows/pr-benchmark.yml@cc50a7969a39f1e3b5a5693151bb3be54bd3d971
+    with:
+      component_ref: cc50a7969a39f1e3b5a5693151bb3be54bd3d971
+      measurement: ${{ needs.measure.outputs.measurement }}
+      pr: ${{ inputs.pr }}
+      layout: grid
   feedback:
     name: Link the comparison from the existing PR summary
-    needs: measure
+    needs: render
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -140,7 +154,8 @@ jobs:
           node-version: '24'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: pr-benchmark-comparison-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.render.outputs.comparison }}
+          merge-multiple: true
           path: build/pr-benchmark
       - name: Refuse a comparison whose base or candidate changed
         env:
@@ -158,4 +173,5 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_READ_TOKEN: ${{ github.token }}
           BENCHMARK_APP: ${{ steps.app.outputs.app-slug }}
+          BENCHMARK_ARTIFACT: ${{ needs.render.outputs.comparison }}
         run: node .github/components/quality/benchmark/feedback.cjs
