@@ -282,7 +282,9 @@ jobs:
           BENCHMARK_PR: ${{ needs.resolve.outputs.pr }}
           BENCHMARK_BASE: ${{ needs.benchmark-access.outputs.base }}
           BENCHMARK_HEAD: ${{ needs.benchmark-access.outputs.head }}
-        run: node build/benchmark-template/.github/components/quality/benchmark/feedback.cjs
+        run: |
+          node build/benchmark-template/.github/components/quality/benchmark/feedback.cjs
+          node .github/components/quality/benchmark/competitor-feedback.cjs
       - name: replace native review comments
         if: needs.resolve.outputs.status != 'pending'
         id: publish

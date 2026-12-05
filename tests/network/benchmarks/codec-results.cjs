@@ -1,6 +1,12 @@
 "use strict";
 
 const competitors = ["Warp", "Satset"];
+function engine(lines) {
+    const marker = lines.filter(line => line.startsWith("BENCHMARK_ENGINE "));
+    const result = marker.length === 1 && /^BENCHMARK_ENGINE ([0-9A-Za-z._-]{1,100})$/.exec(marker[0]);
+    if (!result) throw Error("Missing or invalid competitor Roblox engine");
+    return result[1];
+}
 function parseCodec(lines, competitor) {
     if (!competitors.includes(competitor)) throw Error("Unknown codec comparison");
     const seen = new Set(), rows = [];
@@ -26,4 +32,4 @@ function parseCodec(lines, competitor) {
     if (!completed || rows.length !== 96) throw Error("Incomplete codec comparison");
     return { competitor, scope:"explicit-valid-payload-codec", rows };
 }
-module.exports = { competitors, parseCodec };
+module.exports = { competitors, parseCodec, engine };

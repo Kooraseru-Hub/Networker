@@ -9,7 +9,7 @@ const { readLogs, diagnosticLines } = require("./task-logs.cjs");
 const { createRequest } = require("./cloud-request.cjs");
 const imports = require("./imports.cjs");
 const importMatrix = require("./import-matrix.cjs");
-const { competitors, parseCodec } = require("./codec-results.cjs");
+const { competitors, parseCodec, engine } = require("./codec-results.cjs");
 
 async function main() {
     const { ROBLOX_TEST_API_KEY: key, ROBLOX_TEST_UNIVERSE_ID: universe, ROBLOX_TEST_PLACE_ID: place, GITHUB_SHA: commit } = process.env;
@@ -80,7 +80,8 @@ async function main() {
     const importVersion = await upload(path.join(imports.output, "Imports.rbxlx"));
     const codecComparisons = [];
     for (const name of competitors) {
-        const logs = await runTask(importVersion, 'assert(require(game:GetService("ReplicatedStorage").NetworkerTests.CodecComparison).Run("' + name + '"))', "codec comparison " + name);
+        const logs = await runTask(importVersion, measuredFixture + 'assert(require(tests.CodecComparison).Run("' + name + '"))', "codec comparison " + name);
+        if (engine(logs) !== engines[0]) throw Error("Roblox engine changed during competitor measurement");
         codecComparisons.push(parseCodec(logs, name));
     }
     fs.writeFileSync(path.join(output, "codec-comparisons.json"), JSON.stringify(codecComparisons, null, 2) + "\n");
