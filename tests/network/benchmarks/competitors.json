@@ -28,13 +28,15 @@
     {
       "name": "ByteNet",
       "repository": "ffrostfall/ByteNet",
-      "revision": "fbdb156b6dafdd9ba58741ded20610215de3a39e",
+      "revision": "d8262827b573efad10593c7d1dae451a78fe98b5",
+      "release": "v0.4.3",
       "license": "MIT",
       "kind": "runtime",
       "status": "import-enabled",
       "import": {
         "root": "src",
-        "licensePath": "LICENSE"
+        "licensePath": "LICENSE",
+        "documentation": ["src/dataTypes/README.md"]
       }
     },
     {
@@ -130,6 +132,34 @@
       "source": "https://devforum.roblox.com/t/packet-networking-library/3573907",
       "kind": "runtime",
       "status": "authoritative-version-and-license-pending"
+    },
+    {
+      "name": "VirtualNet",
+      "repository": "Virtualdesign0/VirtualNet",
+      "revision": "4e7d72b01bb9da9e6f410c2d4f8b6ff8ea82a86f",
+      "license": "MIT",
+      "kind": "runtime",
+      "status": "import-enabled",
+      "import": {
+        "root": "src/VNet",
+        "licensePath": "LICENSE"
+      }
+    },
+    {
+      "name": "NetRay",
+      "repository": "AstaWasTaken/NetRay",
+      "revision": "a5e35f690ff8cdf6b63276ecd1ce0a84951e24de",
+      "license": "MIT",
+      "kind": "runtime",
+      "status": "import-enabled",
+      "import": {
+        "root": "NetRay",
+        "licensePath": "LICENSE",
+        "documentation": [
+          "NetRay/Documentation/NetRay.html",
+          "NetRay/Documentation/README.txt"
+        ]
+      }
     },
     {
       "name": "Roblox",

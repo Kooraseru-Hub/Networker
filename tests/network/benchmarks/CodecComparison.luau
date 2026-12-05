@@ -125,17 +125,106 @@ local function quickNet(root: Instance): Serializer
 	})
 end
 
+--- Compile VirtualNet's explicit object with the same field widths.
+local function virtualNet(root: Instance): Serializer
+	const packageRoot = locate(root, "VirtualNet")
+	const schema = assert(packageRoot:FindFirstChild("Schema"))
+	const wire = assert(packageRoot:FindFirstChild("Wire"))
+	const types = loadModule(locate(schema, "Types")) :: { read object: ({ [string]: string }) -> unknown }
+	const codec = loadModule(locate(wire, "Codec")) :: {
+		read compile: (unknown) -> unknown,
+		read encodeOne: (unknown, Workloads.Payload) -> buffer,
+		read decodeOne: (unknown, buffer, number) -> unknown,
+	}
+	const object = assert(codec.compile(types.object({Target = "f64", Position = "vector3f32", Alive = "boolean8"})))
+	return table.freeze({
+		Encode = function(value: Workloads.Payload): buffer
+			return codec.encodeOne(object, value)
+		end,
+		Decode = function(data: buffer): unknown
+			return codec.decodeOne(object, data, 0)
+		end,
+	})
+end
+
+--- Use the upstream NetRay cursor and uncompressed fixed-width schema types.
+local function netRay(root: Instance): Serializer
+	const packageRoot = locate(root, "NetRay")
+	const types = assert(packageRoot:FindFirstChild("Types"))
+	type Cursor = { read Truncate: (Cursor) -> buffer, read Clear: (Cursor) -> () }
+	type TypeCodec = { read Read: (Cursor) -> unknown, read Write: (Cursor, unknown) -> () }
+	const cursor = loadModule(locate(types, "Cursor")) :: (buffer?) -> Cursor
+	const target = loadModule(locate(types, "NumberF64")) :: TypeCodec
+	const position = loadModule(locate(types, "Vector3F32")) :: TypeCodec
+	const alive = loadModule(locate(types, "Boolean8")) :: TypeCodec
+	const writer = cursor(buffer.create(21))
+	return table.freeze({
+		Encode = function(value: Workloads.Payload): buffer
+			writer:Clear()
+			target.Write(writer, value.Target)
+			position.Write(writer, value.Position)
+			alive.Write(writer, value.Alive)
+			return writer:Truncate()
+		end,
+		Decode = function(data: buffer): unknown
+			const reader = cursor(data)
+			return {Target = target.Read(reader), Position = position.Read(reader), Alive = alive.Read(reader)}
+		end,
+	})
+end
+
+--- Use the original ByteNet writer API with private backing storage.
+local function byteNet(root: Instance, name: string): Serializer
+	const packageRoot = locate(root, name)
+	const types = assert(packageRoot:FindFirstChild("dataTypes"))
+	const process = assert(packageRoot:FindFirstChild("process"))
+	type Channel = { buff: buffer, cursor: number, size: number, references: { unknown } }
+	const writer = loadModule(locate(process, "bufferWriter")) :: {
+		read load: (Channel) -> (),
+		read export: () -> Channel,
+	}
+	const struct = loadModule(locate(types, "struct")) :: ({ [string]: unknown }) -> {
+		read write: (Workloads.Payload) -> (),
+		read read: (buffer, number) -> (unknown, number),
+	}
+	const numberType = loadModule(locate(types, "float64")) :: () -> unknown
+	const vectorType = loadModule(locate(types, "vec3")) :: () -> unknown
+	const boolType = loadModule(locate(types, "bool")) :: () -> unknown
+	const schema = struct({Target = numberType(), Position = vectorType(), Alive = boolType()})
+	const channel: Channel = {buff = buffer.create(256), cursor = 0, size = 256, references = {}}
+	return table.freeze({
+		Encode = function(value: Workloads.Payload): buffer
+			channel.cursor = 0
+			writer.load(channel)
+			schema.write(value)
+			const written = writer.export()
+			const data = buffer.create(written.cursor)
+			buffer.copy(data, 0, written.buff, 0, written.cursor)
+			return data
+		end,
+		Decode = function(data: buffer): unknown
+			const value, size = schema.read(data, 0)
+			assert(size == buffer.len(data))
+			return value
+		end,
+	})
+end
+
 --- Compare owned payloads at identical numeric precision and size, never transport throughput.
 local function run(name: string, fixture: Instance?): boolean
-	const factory = if name == "Warp" then warp elseif name == "Satset" then satset elseif name == "QuickNet" then quickNet else nil
-	assert(factory)
+	const factory = if name == "Warp" then warp
+		elseif name == "Satset" then satset
+		elseif name == "QuickNet" then quickNet
+		elseif name == "VirtualNet" then virtualNet
+		elseif name == "NetRay" then netRay
+		else nil
 	const root = fixture or Storage
 	const internal = locate(root, "Networker"):FindFirstChild("Internal")
 	assert(internal)
 	const codecs: Codecs = loadDynamic(locate(internal, "Codecs"))
 	const create: Factory = loadDynamic(locate(internal, "Serialization"))
 	const baseline = create(codecs, { Target = codecs.f64, Position = codecs.vector3, Alive = codecs.boolean })
-	const competitor = factory(root)
+	const competitor = if name == "ByteNet" or name == "ByteNetMax" then byteNet(root, name) else assert(factory)(root)
 	const modes: { [string]: Serializer } = { Networker = baseline, Rival = competitor }
 
 	for _, workloadName in Workloads.Names do
