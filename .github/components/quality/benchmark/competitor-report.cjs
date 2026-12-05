@@ -93,7 +93,7 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, credi
         const url = spec.import && repository + "/tree/" + spec.revision + "/" + spec.import.root.split("/").map(encodeURIComponent).join("/");
         return [
             ["left", badge(theme, spec.name, owner, librarySlot, projectIcon(spec.name), spec.source || repository)],
-            ["center", url ? badge(theme, spec.import.root, spec.revision.slice(0, 8), importSlot, "lu:GitCommitHorizontal", url) : ""],
+            ["center", url ? badge(theme, spec.import.root, spec.revision.slice(0, 8), importSlot, "lu:FolderOpen", url) : ""],
             ["center", measured.has(spec.name) ? badge(theme, "run", "measured", runSlot, "lu:Check", artifactUrl || runUrl) : ""],
         ];
     });
