@@ -56,7 +56,7 @@ async function renderSection(extra, env, theme) {
         preview.slice(host[0].length - 1) === suffix ? preview : undefined;
     const creditsUrl = "https://github.com/" + repository + "/blob/" + base + "/content/images/competitor-marks/README.md";
     const body = prReport(comparisons, {engine, theme:theme ?? await Badge.load(repository),
-        runUrl, artifactUrl, image, creditsUrl, imports});
+        runUrl, artifactUrl, image, creditsUrl, imports, head});
     return ["<!-- networker-competitors:v1 " + head + " " + base + " " + run + " -->",
         "### Competitor Benchmarks", "", body, "", "<!-- /networker-competitors -->"].join("\n");
 }
