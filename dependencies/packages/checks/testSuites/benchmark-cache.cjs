@@ -54,7 +54,7 @@ function prefix(current) {
     if (!/^[a-f0-9]{64}$/.test(current.key)) throw Error("Invalid cache key");
     return "benchmarks/cache/" + current.key;
 }
-async function save(store, current, directory, identify) {
+async function save(store, current, directory, identify, keyPrefix = prefix(current)) {
     const files = {};
     let total = 0;
     for (const name of current.outputs) {
@@ -66,20 +66,20 @@ async function save(store, current, directory, identify) {
         files[name] = bytes.toString("base64");
     }
     validateMeasurement(JSON.parse(Buffer.from(files["measurement.json"], "base64")), current, identify);
-    if ((await store.list(prefix(current))).length) throw Error("Benchmark cache already exists");
+    if ((await store.list(keyPrefix)).length) throw Error("Benchmark cache already exists");
     return temporary(async file => {
         const bytes = Buffer.from(JSON.stringify({ identity:current, files }) + "\n");
         if (bytes.length > MAX) throw Error("Benchmark bundle too large");
         await fs.writeFile(file, bytes);
-        return store.put(prefix(current), file);
+        return store.put(keyPrefix, file);
     });
 }
-async function load(store, current, directory, identify) {
-    const entries = await store.list(prefix(current));
+async function load(store, current, directory, identify, keyPrefix = prefix(current)) {
+    const entries = await store.list(keyPrefix);
     if (!entries.length) return false;
     if (entries.length !== 1) throw Error("Conflicting benchmark cache entries");
     const item = entries[0];
-    const match = new RegExp("^" + prefix(current) + "/([a-f0-9]{64})/measurement\\.json$").exec(item.key);
+    const match = new RegExp("^" + keyPrefix + "/([a-f0-9]{64})/measurement\\.json$").exec(item.key);
     if (!match || !Number.isSafeInteger(item.bytes) || item.bytes < 1 || item.bytes > MAX) throw Error("Invalid benchmark cache entry");
     return temporary(async file => {
         await store.get(item.key, file, match[1]);
@@ -102,6 +102,11 @@ async function load(store, current, directory, identify) {
         return true;
     });
 }
+function attemptPrefix(commit, attempt) {
+    if (!sha.test(commit) || !/^[1-9]\d{0,19}-[1-9]\d{0,8}$/.test(attempt)) throw Error("Invalid source benchmark attempt");
+    return "benchmarks/attempts/" + commit + "/" + attempt;
+}
+
 async function main() {
     const env = process.env, mode = process.argv[2];
     if (!trusted(env)) throw Error("Trusted default-branch benchmark event required");
@@ -113,16 +118,21 @@ async function main() {
     const snapshot = await storage.load(env.GITHUB_REPOSITORY);
     await storage.withDrive(snapshot,env.GITHUB_REPOSITORY,async store => {
         if (mode === "load") {
-            const status = await load(store,current,directory,identify) ? "cached" : "measure";
+            const reuse = env.BENCHMARK_FRESH !== "true";
+            const status = reuse && await load(store,current,directory,identify) ? "cached" : "measure";
             console.log("Benchmark decision: " + status + " (" + current.key + ")");
             await fs.appendFile(env.GITHUB_OUTPUT,"status=" + status + "\n");
         } else if (mode === "save") {
             const measurement = JSON.parse(await fs.readFile(path.join(directory,"measurement.json"),"utf8"));
             if (measurement.commit !== env.GITHUB_SHA) throw Error("Measurement commit mismatch");
-            const receipt = await save(store,current,directory,identify);
-            console.log("Verified benchmark cache: " + receipt.key);
+            const attempt = env.GITHUB_RUN_ID + "-" + env.GITHUB_RUN_ATTEMPT;
+            const receipt = await save(store,current,directory,identify,attemptPrefix(env.GITHUB_SHA,attempt));
+            console.log("Verified benchmark attempt: " + receipt.key);
+            // The legacy source cache remains the first measurement for these inputs.
+            if (env.GITHUB_EVENT_NAME === "push" && !(await store.list(prefix(current))).length)
+                await save(store,current,directory,identify);
         } else throw Error("Expected load or save");
     },env);
 }
-module.exports = { inputs, trusted, validateMeasurement, save, load };
+module.exports = { inputs, trusted, validateMeasurement, save, load, attemptPrefix };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

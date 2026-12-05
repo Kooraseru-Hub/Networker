@@ -5,7 +5,7 @@ const ID = /^[1-9][0-9]{0,19}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const START = "<!-- scaffold-pr-benchmark:v1 ";
 const END = "<!-- /scaffold-pr-benchmark -->";
-const marker = /<!-- scaffold-pr-benchmark:v1 ([a-f0-9]{40}) ([a-f0-9]{40}) ([1-9][0-9]{0,19}) -->[\s\S]*?<!-- \/scaffold-pr-benchmark -->/;
+const marker = /<!-- scaffold-pr-benchmark:v1 ([a-f0-9]{40}) ([a-f0-9]{40}) ([1-9][0-9]{0,19})(?: ([1-9][0-9]{0,19}))? -->[\s\S]*?<!-- \/scaffold-pr-benchmark -->/;
 const input = {base:"BENCHMARK_BASE",head:"BENCHMARK_HEAD",repository:"GITHUB_REPOSITORY",pr:"BENCHMARK_PR",run:"GITHUB_RUN_ID"};
 
 function strip(body) { return (body || "").replace(marker, "").trimEnd(); }
@@ -13,14 +13,15 @@ function stored(body,head,base) {
     const match = marker.exec(body || "");
     return match && match[1] === head && match[2] === base ? match[3] : null;
 }
-function section({head,base,run,repository}) {
+function section({head,base,run,repository,artifact}) {
     if (!SHA.test(head || "") || !SHA.test(base || "") || !ID.test(run || "") || !REPO.test(repository || "")) return "";
     const url = "https://github.com/"+repository+"/actions/runs/"+run;
+    const download = ID.test(artifact || "") ? url + "/artifacts/" + artifact : url + "#artifacts";
     return [
-        START+head+" "+base+" "+run+" -->",
+        START+head+" "+base+" "+run+(ID.test(artifact || "") ? " "+artifact : "")+" -->",
         "## PR benchmark",
         "",
-        "[Paired results and raw samples]("+url+"#artifacts) · Base `"+base.slice(0,12)+"`, candidate `"+head.slice(0,12)+"`.",
+        "[Paired results and raw samples]("+download+") · Base `"+base.slice(0,12)+"`, candidate `"+head.slice(0,12)+"`.",
         END,
     ].join("\n");
 }
@@ -28,6 +29,12 @@ function decorate(body,context) {
     const next = section(context);
     const clean = strip(body);
     return next ? clean+"\n\n"+next : clean;
+}
+function restore(body, prior, context) {
+    const match = marker.exec(prior || "");
+    return match && match[1] === context.head && match[2] === context.base
+        ? decorate(body, {...context, run: match[3], artifact: match[4]})
+        : strip(body);
 }
 function current(p,context,branch) {
     return p?.state === "open" && p.base?.sha === context.base && p.head?.sha === context.head
@@ -51,10 +58,11 @@ async function publish(context,branch,slug,receipt,api,owned,readToken) {
     const body = decorate(summary.body,context);
     if (body !== summary.body) await api("PATCH",base+"/issues/comments/"+summary.id,{body});
 }
-module.exports = {stored,section,strip,decorate,current,publish};
+module.exports = {stored,section,strip,decorate,restore,current,publish};
 if (require.main === module) {
     const env = process.env;
     const context = Object.fromEntries(Object.entries(input).map(([k,v]) => [k,env[v]]));
+    context.artifact = env.BENCHMARK_ARTIFACT;
     const {api,owned} = require("../code-review/summary.cjs");
     Promise.resolve().then(() => publish(context,env.CI_DEFAULT_BRANCH,env.BENCHMARK_APP,
         JSON.parse(fs.readFileSync("build/pr-benchmark/result.json","utf8")),api,owned,env.GH_READ_TOKEN))
