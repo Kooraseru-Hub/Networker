@@ -1,11 +1,12 @@
 --!strict
 
 const Storage = game:GetService("ReplicatedStorage")
-const Codecs = require("@game/ReplicatedStorage/Networker/Internal/Codecs")
-const CreateSerializer = require("@game/ReplicatedStorage/Networker/Internal/Serialization")
 const Workloads = require("./Workloads")
 
 type Serializer = Workloads.Serializer
+type Codecs = typeof(require("@game/ReplicatedStorage/Networker/Internal/Codecs"))
+type Factory = typeof(require("@game/ReplicatedStorage/Networker/Internal/Serialization"))
+const loadDynamic = require
 type Schema = { [string]: unknown }
 type WarpBuffer = {
 	read Schema: {
@@ -32,15 +33,15 @@ type Satset = {
 const loadModule: (ModuleScript) -> unknown = require
 
 --- Resolve a package from the ephemeral fixture without introducing a production dependency.
-local function load(name: string): unknown
-	const moduleScript = Storage:FindFirstChild(name)
+local function locate(parent: Instance, name: string): ModuleScript
+	const moduleScript = parent:FindFirstChild(name)
 	assert(moduleScript and moduleScript:IsA("ModuleScript"))
-	return loadModule(moduleScript)
+	return moduleScript
 end
 
 --- Use Warp's compiled explicit codec with reusable writer and independently owned output.
-local function warp(): Serializer
-	const exported = load("Warp")
+local function warp(root: Instance): Serializer
+	const exported = loadModule(locate(root, "Warp"))
 	assert(type(exported) == "table")
 	const library = exported :: { [string]: unknown }
 	assert(type(library.Buffer) == "table")
@@ -70,8 +71,8 @@ local function warp(): Serializer
 end
 
 --- Use Satset's public struct codec with an independently allocated output buffer.
-local function satset(): Serializer
-	const exported = load("Satset")
+local function satset(root: Instance): Serializer
+	const exported = loadModule(locate(root, "Satset"))
 	assert(type(exported) == "table")
 	const native = (exported :: unknown) :: Satset
 	const schema = native.struct({
@@ -94,11 +95,16 @@ local function satset(): Serializer
 end
 
 --- Compare owned payloads at identical numeric precision and size, never transport throughput.
-local function run(name: string): boolean
+local function run(name: string, fixture: Instance?): boolean
 	const factory = if name == "Warp" then warp elseif name == "Satset" then satset else nil
 	assert(factory)
-	const baseline = CreateSerializer(Codecs, { Target = Codecs.f64, Position = Codecs.vector3, Alive = Codecs.boolean })
-	const competitor = factory()
+	const root = fixture or Storage
+	const internal = locate(root, "Networker"):FindFirstChild("Internal")
+	assert(internal)
+	const codecs: Codecs = loadDynamic(locate(internal, "Codecs"))
+	const create: Factory = loadDynamic(locate(internal, "Serialization"))
+	const baseline = create(codecs, { Target = codecs.f64, Position = codecs.vector3, Alive = codecs.boolean })
+	const competitor = factory(root)
 	const modes: { [string]: Serializer } = { Networker = baseline, Rival = competitor }
 
 	for _, workloadName in Workloads.Names do

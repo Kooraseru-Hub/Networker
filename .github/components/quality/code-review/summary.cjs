@@ -1,5 +1,6 @@
 "use strict";
 const { github } = require("../workflows/retry-read.cjs");
+const Competitors=require("../benchmark/competitor-feedback.cjs");
 const Badge=require("../reporting/badges.cjs");
 
 const {esc,centered,badge,table}=require("../reporting/summary-ui.cjs");
@@ -89,8 +90,9 @@ async function sync({repository,pr,sha,status,run,reviewResult,previewResult,the
   if(!active)return;
   const baseSha=active.base.sha;
   const component = require("node:path").resolve("build/benchmark-template/.github/components/quality/benchmark/feedback.cjs");
-  const body = require("node:fs").existsSync(component) ?
+  const benchmark = require("node:fs").existsSync(component) ?
     require(component).restore(generated,prior?.body,sha,baseSha) : generated;
+  const body = Competitors.restore(benchmark,prior?.body,sha,baseSha);
   if(previous){
     if(previous.body!==body)await request("PATCH",base+"/issues/comments/"+previous.id,{body});
   }else{

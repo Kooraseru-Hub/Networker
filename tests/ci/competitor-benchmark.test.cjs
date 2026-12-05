@@ -1,0 +1,75 @@
+"use strict";
+
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const {fixture,script} = require("../../.github/components/quality/benchmark/competitors-pr.cjs");
+const {summarize,report} = require("../../.github/components/quality/benchmark/competitor-report.cjs");
+const {restore,publish} = require("../../.github/components/quality/benchmark/competitor-feedback.cjs");
+const {parseCodec,engine,competitors} = require("../network/benchmarks/codec-results.cjs");
+
+const base = "a".repeat(40), head = "b".repeat(40), pr = "29", repository = "Kooraseru-Hub/Networker";
+const run = "140", attempt = "1", engineId = "0.749.0.7491426";
+const make = name => parseCodec([
+    ...["repetitive","mixed"].flatMap(workload => [256,2048,8192].flatMap(count =>
+        Array.from({length:8},(_,i) => ["Networker","Rival"].map(side =>
+            ["NETWORKER_CODEC",name,workload,count,i+1,side,side === "Networker" ? "0.001" : "0.002","0.001",count*21].join(" ")
+        )).flat()
+    )),
+    "NETWORKER_CODEC COMPLETE " + name,
+],name);
+
+test("mean is normalized per payload cell, never pooled across workload sizes or rivals", () => {
+    const data = competitors.map(make);
+    const rows = summarize(data);
+    assert.equal(rows.length,12);
+    assert.equal(rows[0].encode[0],0.001*1e9/256);
+    assert.equal(rows[0].encode[1],2*rows[0].encode[0]);
+    assert.match(report(data,engineId),/mean ns\/record.*not network throughput/);
+    assert.throws(() => report(data,"unknown engine"),/Invalid competitor engine/);
+    data[0].rows.pop();
+    assert.throws(() => summarize(data),/Invalid competitor suite/);
+    assert.equal(engine(["BENCHMARK_ENGINE "+engineId]),engineId);
+    assert.throws(() => engine(["BENCHMARK_ENGINE "+engineId,"BENCHMARK_ENGINE "+engineId]));
+});
+
+test("fixture reads only the candidate module tree and embeds unmodified pinned package data", () => {
+    const settings = {source:"source/Networker"};
+    const provided = {sources:new Map([["init.luau","return 1"],["Child.luau","return 2"]]),license:"MIT contents"};
+    const result = fixture("Warp",settings,head,{encode:x=>x,readTree:(revision,path,name)=>{
+        assert.deepEqual([revision,path,name],[head,settings.source,"Networker"]);
+        return {name,children:new Map()};
+    }},provided);
+    assert.equal(result.children.get("Warp").source,"return 1");
+    assert.equal(result.children.get("Warp").children.get("Child").source,"return 2");
+    assert.equal(result.children.get("License").source,'return "MIT contents"');
+    assert.match(script("Warp"),/CodecComparison\)\.Run\("Warp", root\)/);
+    assert.throws(() => script('untrusted package'));
+});
+
+test("competitor feedback is separate, idempotent, and bound to the exact paired receipt", async () => {
+    const meta = {version:1,scope:"pr",base,head,pr,repository,run,attempt,engine:engineId};
+    const extra = {...meta,comparisons:competitors.map(make)};
+    const env = {GITHUB_REPOSITORY:repository,GITHUB_RUN_ID:run,GITHUB_RUN_ATTEMPT:attempt,
+        BENCHMARK_BASE:base,BENCHMARK_HEAD:head,BENCHMARK_PR:pr,CI_DEFAULT_BRANCH:"source"};
+    const old = ["<!-- scaffold-pr-benchmark:v1 "+head+" "+base+" "+run+" -->","### Benchmark Results",
+        "<!-- /scaffold-pr-benchmark -->","","### Validation","CI"].join("\n");
+    const prior = {id:5,body:old};
+    let currentHead = head;
+    const writes = [];
+    const api = async (method,route,data) => {
+        if (method === "PATCH") { writes.push(data.body); prior.body = data.body; return; }
+        if (route.includes("/pulls/")) return {state:"open",head:{sha:currentHead,repo:{full_name:repository}},
+            base:{sha:base,ref:"source",repo:{full_name:repository}}};
+        return [prior];
+    };
+    await publish(meta,extra,env,api,()=>true);
+    assert.match(prior.body,/### Benchmark Results[\s\S]*### Competitor Benchmarks[\s\S]*### Validation/);
+    await publish(meta,extra,env,api,()=>true);
+    assert.equal(writes.length,1);
+    assert.equal(restore(old,prior.body,head,base),prior.body);
+    assert.equal(restore(prior.body,prior.body,"c".repeat(40),base),old);
+    currentHead = "c".repeat(40);
+    await publish(meta,extra,env,api,()=>true);
+    assert.equal(writes.length,1);
+    await assert.rejects(publish(meta,{...extra,engine:"another-engine"},env,api,()=>true),/does not match/);
+});
