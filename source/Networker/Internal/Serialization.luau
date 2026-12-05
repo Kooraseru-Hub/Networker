@@ -61,11 +61,16 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 		if type(value) == "table" then
 			const entries = value
 			local size, count = 3, 0
+			const childDepth = depth + 1
 			for key, item in entries do
-				if type(key) ~= "string" and type(key) ~= "number" then error("Unsupported table key", 2) end
+				const keyKind = type(key)
+				if keyKind ~= "string" and keyKind ~= "number" then error("Unsupported table key", 2) end
 				count += 1
 				if count > MAX_ENTRIES then error("Too many table entries", 2) end
-				size += measure(key, depth + 1) + measure(item, depth + 1)
+				if childDepth > MAX_DEPTH then error("Maximum nesting depth exceeded", 2) end
+				const keyCodec = byKind[keyKind]
+				if not keyCodec then error(`Unsupported dynamic type: {keyKind}`, 2) end
+				size += 1 + keyCodec.Measure(key) + measure(item, childDepth)
 				if size > MAX_BYTES then error("Payload exceeds size limit", 2) end
 			end
 			return size
@@ -92,8 +97,13 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 			offset += 3
 			local count = 0
 
+			-- Keys can only use scalar codecs, as checked during measurement.
 			for key, item in entries do
-				offset = write(data, offset, key)
+				const keyCodec = byKind[type(key)]
+				const tag = keyCodec.Tag
+				if tag == nil then error("Missing dynamic codec tag", 2) end
+				buffer.writeu8(data, offset, tag)
+				offset = keyCodec.Write(data, offset + 1, key)
 				offset = write(data, offset, item)
 				count += 1
 			end
