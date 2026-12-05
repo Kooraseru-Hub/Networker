@@ -124,7 +124,7 @@ function prepare() {
     fs.writeFileSync(path.join(output, "inventory.json"), JSON.stringify(records, null, 2) + "\n");
     return records;
 }
-module.exports = { moduleTree, instance, prepare, output };
+module.exports = { fetchPinned, moduleTree, instance, prepare, output };
 if (require.main === module) {
     try { console.log(JSON.stringify(prepare(), null, 2)); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

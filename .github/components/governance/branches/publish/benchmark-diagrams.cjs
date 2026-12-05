@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { inputs, validateMeasurement } = require("../../../../../dependencies/packages/checks/testSuites/benchmark-cache.cjs");
 const { parse } = require("../../../../../tests/network/benchmarks/results.cjs");
+const CompetitorReport = require("../../../quality/benchmark/competitor-report.cjs");
 const { competitors } = require("../../../../../tests/network/benchmarks/codec-results.cjs");
 
 const counts = [256, 2048, 8192];
@@ -187,7 +188,9 @@ function main() {
     validateMeasurement(measurement,identify(process.env.GITHUB_SHA),identify);
     const results=read("results.json");
     check(JSON.stringify(results)===JSON.stringify(parse(fs.readFileSync(path.join(input,"matrix.log"),"utf8").trim().split(/\r?\n/))),"Matrix log and result mismatch");
-    const output=render({measurement,results,comparisons:read("codec-comparisons.json"),imports:read("imports.json")});
+    const comparisons=read("codec-comparisons.json");
+    const output=render({measurement,results,comparisons,imports:read("imports.json")});
+    output["competitors.md"] = "# Competitor Benchmarks\n\n" + CompetitorReport.report(comparisons,measurement.engine) + "\n";
     const root="build/benchmark-publication";
     check(!fs.existsSync(root),"Benchmark staging directory already exists");
     const directory=path.join(root,"main","benchmarks");

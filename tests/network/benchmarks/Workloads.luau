@@ -1,8 +1,6 @@
 --!strict
 
-const Values = require("@game/ReplicatedStorage/Networker/Internal/Value")
-
-export type Payload = Values.Table
+export type Payload = { read [string | number]: number | Vector3 | boolean }
 export type Serializer = { read Encode: (Payload) -> buffer, read Decode: (buffer) -> unknown }
 
 const counts: { number } = { 256, 2048, 8192 }
