@@ -27,6 +27,11 @@ function fetchPinned(spec, directory) {
     if (!identity.test(spec.name) || !/^[\w.-]+\/[\w.-]+$/.test(spec.repository) ||
         !/^[a-f0-9]{40}$/.test(spec.revision) || spec.license !== "MIT" ||
         !validPath(spec.import.root) || !validPath(spec.import.licensePath)) throw Error("Invalid competitor pin");
+    const documentation = spec.import.documentation ?? [];
+    if (!Array.isArray(documentation) || documentation.some(file => !validPath(file) ||
+        !file.startsWith(spec.import.root + "/") || !/\.(?:html|md|txt)$/.test(file)))
+        throw Error("Invalid pinned package documentation exclusions");
+    const excluded = new Set(documentation);
     fs.mkdirSync(directory, { recursive: true });
     git(directory, ["init", "--bare", "--quiet"]);
     git(directory, ["fetch", "--no-tags", "--depth=1", "https://github.com/" + spec.repository + ".git", spec.revision]);
@@ -36,6 +41,7 @@ function fetchPinned(spec, directory) {
     for (const line of listing.split("\0").filter(Boolean)) {
         const match = /^(100644|100755) blob ([a-f0-9]{40})\t(.+)$/.exec(line);
         if (!match || !validPath(match[3])) throw Error("Unsupported upstream tree entry");
+        if (excluded.has(match[3])) continue;
         if (blobs.size >= 512) throw Error("Upstream import exceeds module limit");
         blobs.set(match[3], git(directory, ["cat-file", "blob", match[2]]));
     }
