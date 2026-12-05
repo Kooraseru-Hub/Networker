@@ -5,7 +5,8 @@ const path = require("node:path");
 const {fetchPinned,moduleTree} = require("../../../../tests/network/benchmarks/imports.cjs");
 const {competitors,parseCodec,engine} = require("../../../../tests/network/benchmarks/codec-results.cjs");
 const {competitors: pins} = require("../../../../tests/network/benchmarks/competitors.json");
-const {report} = require("./competitor-report.cjs");
+const {chartSpec, prReport} = require("./competitor-report.cjs");
+const Badge = require("../reporting/badges.cjs");
 const {config} = require("./paired.cjs");
 
 const build = "build/pr-competitors";
@@ -76,9 +77,13 @@ async function measure(settings,env) {
         if (engine(lines) !== paired.engine) throw Error("Roblox engine changed before competitor comparison");
         comparisons.push(parseCodec(lines,name));
     }
-    const contents = report(comparisons,paired.engine);
+    const theme = await Badge.load(repository);
+    const runUrl = "https://github.com/" + repository + "/actions/runs/" + run;
+    const creditsUrl = "https://github.com/" + repository + "/blob/" + base + "/content/images/competitor-marks/README.md";
+    const contents = prReport(comparisons, {engine: paired.engine, theme, runUrl, creditsUrl});
     fs.writeFileSync(output + "/competitors.json",JSON.stringify({version:1,base,head,pr,repository,run,attempt,
         engine:paired.engine,comparisons},null,2) + "\n",{flag:"wx"});
+    fs.writeFileSync(output + "/comparison-extra.json",JSON.stringify(chartSpec(comparisons)) + "\n",{flag:"wx"});
     fs.writeFileSync(output + "/competitors.md","# Competitor Benchmarks\n\n" + contents + "\n",{flag:"wx"});
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY,"\n## Competitor Benchmarks\n\n" + contents + "\n");
 }
