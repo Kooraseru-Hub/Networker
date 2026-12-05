@@ -31,7 +31,11 @@ function fetchPinned(spec, directory) {
     if (!Array.isArray(documentation) || documentation.some(file => !validPath(file) ||
         !file.startsWith(spec.import.root + "/") || !/\.(?:html|md|txt)$/.test(file)))
         throw Error("Invalid pinned package documentation exclusions");
-    const excluded = new Set(documentation);
+    const exclude = spec.import.exclude ?? [];
+    if (!Array.isArray(exclude) || exclude.some(file => !validPath(file) ||
+        !file.startsWith(spec.import.root + "/") || !/(?:\.(?:spec|test)\.lua[u]?|\.d\.ts|\/init\.meta\.json|\/wally\.toml|\/package\.json)$/.test(file)))
+        throw Error("Invalid pinned package non-runtime exclusions");
+    const excluded = new Set([...documentation, ...exclude]);
     fs.mkdirSync(directory, { recursive: true });
     git(directory, ["init", "--bare", "--quiet"]);
     git(directory, ["fetch", "--no-tags", "--depth=1", "https://github.com/" + spec.repository + ".git", spec.revision]);
@@ -51,12 +55,29 @@ function fetchPinned(spec, directory) {
     let total = 0;
     for (const [file, bytes] of blobs) {
         if (file === spec.import.licensePath) continue;
-        if (!file.startsWith(spec.import.root + "/") || !/\.lua[u]?$/.test(file) || /\.(server|client)\.lua[u]?$/.test(file)) throw Error("Unsupported upstream module layout");
+        if (!file.startsWith(spec.import.root + "/") || !/\.lua[u]?$/.test(file) || /\.(server|client)\.lua[u]?$/.test(file)) throw Error("Unsupported upstream module layout: " + spec.name + "/" + file);
         total += bytes.length;
         if (total > 8 * 1024 * 1024) throw Error("Upstream import too large");
         sources.set(file.slice(spec.import.root.length + 1), bytes.toString("utf8"));
     }
     return { sources, license: license.toString("utf8"), licenseSha256: digest(license) };
+}
+
+// Dependencies are pinned independently, imported as sibling modules and never
+// installed or executed on the runner. Only one dependency level is supported.
+function fetchPackage(spec, directory) {
+    const imported = fetchPinned(spec, directory);
+    const dependencies = [];
+    const names = new Set([spec.name, "Networker", "NetworkerTests", "CodecComparison", "Workloads", "License"]);
+    for (const dependency of spec.import.dependencies ?? []) {
+        if (names.has(dependency.name) || dependency.import?.dependencies?.length)
+            throw Error("Invalid sibling dependency");
+        names.add(dependency.name);
+        const depot = directory + "-" + dependency.name;
+        try { dependencies.push({name:dependency.name,revision:dependency.revision,...fetchPinned(dependency,depot)}); }
+        finally { fs.rmSync(depot,{recursive:true,force:true}); }
+    }
+    return {...imported,dependencies};
 }
 
 function moduleTree(sources) {
@@ -117,12 +138,18 @@ function prepare() {
             continue;
         }
         const directory = path.join(output, "git-" + spec.name);
-        const imported = fetchPinned(spec, directory);
+        const imported = fetchPackage(spec, directory);
         instances.push(instance(spec.name, moduleTree(imported.sources)));
+        for (const dependency of imported.dependencies) {
+            instances.push(instance(dependency.name, moduleTree(dependency.sources)));
+            const name = spec.name + "-" + dependency.name;
+            fs.writeFileSync(path.join(output, name + ".LICENSE"), dependency.license);
+            notices.push('<Item class="StringValue"><Properties><string name="Name">' + escape(name) + '</string><string name="Value">' + escape(dependency.license) + "</string></Properties></Item>");
+        }
         // License remains with the ephemeral fixture, never in repository source.
         fs.writeFileSync(path.join(output, spec.name + ".LICENSE"), imported.license);
         notices.push('<Item class="StringValue"><Properties><string name="Name">' + escape(spec.name) + '</string><string name="Value">' + escape(imported.license) + "</string></Properties></Item>");
-        records.push({ name: spec.name, revision: spec.revision, status: "prepared", modules: imported.sources.size, licenseSha256: imported.licenseSha256 });
+        records.push({ name: spec.name, revision: spec.revision, status: "prepared", modules: imported.sources.size, licenseSha256: imported.licenseSha256, dependencies: imported.dependencies.map(({name,revision,licenseSha256}) => ({name,revision,licenseSha256})) });
         fs.rmSync(directory, { recursive: true, force: true });
     }
     const xml = '<roblox version="4"><External>null</External><External>nil</External><Item class="Workspace"><Properties><string name="Name">Workspace</string><token name="UseNewLuauTypeSolver">2</token></Properties></Item><Item class="ReplicatedStorage"><Properties><string name="Name">ReplicatedStorage</string></Properties>' + instances.join("") + '<Item class="Folder"><Properties><string name="Name">BenchmarkLicenses</string></Properties>' + notices.join("") + "</Item></Item></roblox>";
@@ -130,7 +157,7 @@ function prepare() {
     fs.writeFileSync(path.join(output, "inventory.json"), JSON.stringify(records, null, 2) + "\n");
     return records;
 }
-module.exports = { fetchPinned, moduleTree, instance, prepare, output };
+module.exports = { fetchPinned, fetchPackage, moduleTree, instance, prepare, output };
 if (require.main === module) {
     try { console.log(JSON.stringify(prepare(), null, 2)); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

@@ -10,4 +10,7 @@ test("import timings require cold, all warm counts and completion; failures are 
     assert.throws(() => parse(rows.slice(1), nonce));
     assert.throws(() => parse([...rows, rows[0]], nonce));
     assert.throws(() => script("bad name", nonce));
+    assert.match(script("Remo", nonce), /Instance.new\("Configuration"\)[\s\S]*local started/);
+    assert.match(script("RoExpress", nonce, true), /RoExpressRemote[\s\S]*RoExpressUnreliable[\s\S]*local started/);
+    assert.doesNotMatch(script("Networker", nonce), /Instance.new/);
 });
