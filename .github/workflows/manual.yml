@@ -6,7 +6,7 @@ on:
       target:
         description: Operation to run
         type: choice
-        options: [rehearse, releases, branches, pages, storage, roblox, devforum, maintenance-rehearse, labels, milestones, pr, branch, delete-pr, delete-branch, repair-pr-feedback, benchmark, benchmark-aggregate, pr-benchmark]
+        options: [rehearse, releases, branches, pages, storage, roblox, devforum, maintenance-rehearse, labels, milestones, pr, branch, delete-pr, delete-branch, repair-pr-feedback, preview-pr-summary, benchmark, benchmark-aggregate, pr-benchmark]
         default: rehearse
       revision:
         description: Exact source SHA for live publication or reviewed head SHA for a paired benchmark
@@ -32,11 +32,11 @@ on:
       preview_branch:
         description: Branch name for preview or retirement
         type: string
-      benchmark_base:
-        description: Accepted base SHA for automatically queued PR benchmarks
-        type: string
       ci_run:
-        description: Completed PR run ID for feedback recovery
+        description: Optional PR CI run ID for feedback recovery or summary preview
+        type: string
+      benchmark_run:
+        description: Optional prior benchmark run ID for the summary preview
         type: string
 permissions: {}
 jobs:
@@ -119,19 +119,71 @@ jobs:
     secrets:
       RCLONE_OAUTH: ${{ secrets.RCLONE_OAUTH }}
       RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
-  pr-benchmark:
+  benchmark-access:
+    name: Benchmark Access
     if: inputs.target == 'pr-benchmark'
-    uses: ./.github/workflows/pr-benchmark.yml
+    uses: ./.github/workflows/benchmark-access.yml
     permissions:
       actions: read
       contents: read
       pull-requests: read
     with:
       pr: ${{ format('{0}', inputs.pr) }}
-      revision: ${{ inputs.revision }}
-      ci_run: ${{ inputs.ci_run }}
-      base_revision: ${{ inputs.benchmark_base }}
-      confirm_private_destination: ${{ inputs.confirm_external }}
+      head: ${{ inputs.revision }}
+  pr-benchmark:
+    name: Paired Roblox benchmark
+    needs: benchmark-access
+    if: inputs.target == 'pr-benchmark' && needs.benchmark-access.outputs.allowed == 'true'
+    concurrency:
+      group: pr-benchmark-${{ inputs.pr }}
+      queue: max
+      cancel-in-progress: false
+    uses: ./.github/workflows/pr-benchmark.yml
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    with:
+      pr: ${{ format('{0}', inputs.pr) }}
+      base: ${{ needs.benchmark-access.outputs.base }}
+      head: ${{ needs.benchmark-access.outputs.head }}
     secrets:
       ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
-      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+  preview-pr-summary:
+    name: Preview PR summary without posting
+    if: inputs.target == 'preview-pr-summary'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Kooraseru-Hub/Template
+          ref: 46f175c2578ed05f7eb08476a4a7dc4a18c07fef
+          path: build/benchmark-template
+          persist-credentials: false
+      - run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.reporting
+      - name: Render PR summary using this workflow branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY_PR: ${{ inputs.pr }}
+          SUMMARY_CI_RUN: ${{ inputs.ci_run }}
+          SUMMARY_BENCHMARK_RUN: ${{ inputs.benchmark_run }}
+        run: node .github/components/quality/code-review/preview-summary.cjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pr-summary-preview
+          path: build/pr-summary/summary.md
+          if-no-files-found: error
+          retention-days: 7

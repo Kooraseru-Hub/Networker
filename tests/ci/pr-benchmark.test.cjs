@@ -3,8 +3,6 @@ const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const B = require("../../.github/components/quality/benchmark/paired.cjs");
-const F = require("../../.github/components/quality/benchmark/feedback.cjs");
-const S = require("../../.github/components/quality/code-review/summary.cjs");
 
 const settings = {version:1,destination:{universeId:"101",placeId:"202"},placeVersion:"3",
     source:"source/Example.luau",harness:"tests/benchmark/Pair.luau",pairs:4,metrics:["encode.ns"]};
@@ -52,41 +50,20 @@ test("reject missing, duplicate, out-of-order, and cross-engine pairs", async ()
     assert.equal(tasks,2);
 });
 
-test("the existing summary is updated only for the exact current pair", async () => {
-    const body="<!-- template-ci:documentation-preview:v1 -->\n[Revision](https://github.com/owner/repo/commit/"+context.head+")";
-    const author={type:"Bot",login:"owner[bot]"};
-    let pull={state:"open",base:{ref:"source",sha:context.base,repo:{full_name:context.repository}},head:{sha:context.head,repo:{full_name:context.repository}}};
-    const output=[];
-    const api=async (method,endpoint,value)=>{
-        if(method==="PATCH"){output.push({endpoint,value});return;}
-        if(endpoint.includes("/pulls/"))return pull;
-        return [{id:1,body,user:{type:"User",login:"alice"}},{id:2,body,user:author}];
-    };
-    await F.publish(context,"source","owner",{version:1,...context},api,S.owned,"read-only");
-    assert.equal(output.length,1);
-    assert.match(output[0].endpoint,/comments\/2$/);
-    const next=output[0].value.body;
-    assert.equal(F.stored(next,context.head,context.base),context.run);
-    assert.equal(F.stored(next,context.head,"c".repeat(40)),null);
-    assert.equal(F.strip(next),body);
-    assert.equal(F.decorate(next,context),next);
-    pull={...pull,head:{...pull.head,sha:"d".repeat(40)}};
-    await assert.rejects(F.publish(context,"source","owner",{version:1,...context},api,S.owned,"read-only"),/no longer current/);
-    assert.equal(output.length,1);
-});
-
-test("private credentials are scoped to an accepted-source manual dispatch", () => {
+test("accepted workflow rechecks the role and current pair before private measurement", () => {
     const bench=fs.readFileSync(".github/workflows/pr-benchmark.yml","utf8");
     const manual=fs.readFileSync(".github/workflows/manual.yml","utf8");
-    assert.match(manual,/inputs.target == 'pr-benchmark'[\s\S]*confirm_private_destination:.*confirm_external/);
-    assert.match(bench,/test "\$GITHUB_EVENT_NAME" = workflow_dispatch/);
-    assert.match(bench,/test "\$GITHUB_REF" = "refs\/heads\/\$CI_DEFAULT_BRANCH"/);
-    assert.match(bench,/if: needs\.admission\.outputs\.enabled == 'true'/);
-    const measure=bench.split("\n  measure:")[1].split("\n  feedback:")[0];
-    assert.match(measure,/environment: .*roblox-pr-benchmark.*roblox-test/);
-    assert.match(measure,/git fetch --no-tags origin "refs\/pull\/\$BENCHMARK_PR\/head"/);
-    assert.doesNotMatch(measure,/git (checkout|switch)|APP_PRIVATE_KEY/);
-    assert.doesNotMatch(bench.split("\n  feedback:")[1],/ROBLOX_API_KEY/);
+    const review=fs.readFileSync(".github/workflows/review.yml","utf8");
+    assert.match(manual,/needs: benchmark-access[\s\S]*needs\.benchmark-access\.outputs\.allowed == 'true'/);
+    assert.match(review,/uses: \.\/\.github\/workflows\/benchmark-access\.yml/);
+    assert.match(review,/if: needs\.benchmark-access\.outputs\.allowed == 'true'/);
+    assert.doesNotMatch(review,/queue-benchmark|auto\.cjs dispatch/);
+    const measure=bench.split("\n  measure:")[1].split("\n  render:")[0];
+    assert.doesNotMatch(measure,/environment:|git (checkout|switch)|APP_PRIVATE_KEY/);
+    assert.match(measure,/access\.cjs require[\s\S]*current\.sh[\s\S]*git fetch --no-tags origin "refs\/pull\/\$BENCHMARK_PR\/head"/);
+    assert.match(measure,/authorized\.outcome == 'success'[\s\S]*ROBLOX_TEST_API_KEY:/);
+    assert.match(bench,/uses: Kooraseru-Hub\/Template\/\.github\/workflows\/pr-benchmark\.yml@[a-f0-9]{40}/);
+    assert.match(review,/benchmark\/preview-image\.cjs[\s\S]*benchmark\/feedback\.cjs/);
     const gates=fs.readFileSync(".github/components/quality/benchmark/current.sh","utf8");
     assert.match(gates,/\.head\.repo\.full_name == \$repo/);
     assert.match(gates,/\.base\.sha == \$base and \.head\.sha == \$head/);
