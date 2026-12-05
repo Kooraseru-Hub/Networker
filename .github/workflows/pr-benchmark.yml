@@ -76,7 +76,10 @@ jobs:
         id: competitors
         if: steps.inputs.outputs.relevant == 'true'
         continue-on-error: true
-        run: node .github/components/quality/benchmark/competitors-pr.cjs prepare
+        run: |
+          set -euo pipefail
+          node dependencies/packages/core/dependencyLoader/index.ts --only tools.reporting
+          node .github/components/quality/benchmark/competitors-pr.cjs prepare
       - name: Confirm the authorized pair and Roblox credential
         id: authorized
         if: steps.inputs.outputs.relevant == 'true'
