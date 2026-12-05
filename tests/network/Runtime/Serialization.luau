@@ -6,6 +6,7 @@ const Codecs = require("@game/ReplicatedStorage/Networker/Internal/Codecs")
 const CreateSerializer = require("@game/ReplicatedStorage/Networker/Internal/Serialization")
 const Values = require("@game/ReplicatedStorage/Networker/Internal/Value")
 
+type Key = Values.Key
 type Value = Values.Value
 
 return function(): boolean
@@ -64,12 +65,15 @@ return function(): boolean
 	assert(buffer.tostring(dynamic.Encode({ [1.5] = false })) == buffer.tostring(numberKey))
 
 	-- A table at the depth limit may be empty but cannot contain another entry.
-	local depthLimit: Value = {}
-	for _ = 1, 16 do
-		depthLimit = { [1] = depthLimit }
+	local function nestedTable(depth: number): Value
+		local entries: { [Key]: Value } = {}
+		if depth > 0 then
+			entries[1] = nestedTable(depth - 1)
+		end
+		return entries
 	end
-	assert(dynamic.Decode(dynamic.Encode(depthLimit)) ~= nil)
-	assert(not pcall(dynamic.Encode, { [1] = depthLimit }))
+	assert(dynamic.Decode(dynamic.Encode(nestedTable(16))) ~= nil)
+	assert(not pcall(dynamic.Encode, nestedTable(17)))
 	const nested = dynamic.Decode(dynamic.Encode({ ["items"] = { [1] = "first", [3] = true } }))
 	assert(type(nested) == "table")
 	const items = nested["items"]
