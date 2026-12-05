@@ -38,6 +38,18 @@
       }
     },
     {
+      "name": "ByteNetMax",
+      "repository": "Elitriare/ByteNet-Max",
+      "revision": "8a4eb6b89cb667c298bee455e2722912e33ee3e0",
+      "license": "MIT",
+      "kind": "runtime",
+      "status": "import-enabled",
+      "import": {
+        "root": "src",
+        "licensePath": "LICENSE"
+      }
+    },
+    {
       "name": "Satset",
       "repository": "bookek/satset",
       "revision": "41f6894fa2f0ac2f5c5ff609808736a951179dcb",

@@ -1,6 +1,7 @@
 "use strict";
 
 const competitors = ["Warp", "Satset"];
+const prCompetitors = [...competitors, "QuickNet"];
 function engine(lines) {
     const marker = lines.filter(line => line.startsWith("BENCHMARK_ENGINE "));
     const result = marker.length === 1 && /^BENCHMARK_ENGINE ([0-9A-Za-z._-]{1,100})$/.exec(marker[0]);
@@ -8,7 +9,7 @@ function engine(lines) {
     return result[1];
 }
 function parseCodec(lines, competitor) {
-    if (!competitors.includes(competitor)) throw Error("Unknown codec comparison");
+    if (!prCompetitors.includes(competitor)) throw Error("Unknown codec comparison");
     const seen = new Set(), rows = [];
     let completed = false;
     for (const line of lines) {
@@ -18,7 +19,7 @@ function parseCodec(lines, competitor) {
             continue;
         }
         if (!line.startsWith("NETWORKER_CODEC ")) continue;
-        const match = /^NETWORKER_CODEC (Warp|Satset) (repetitive|mixed) (\d+) (\d+) (Networker|Rival) (\d+\.\d+) (\d+\.\d+) (\d+)$/.exec(line);
+        const match = /^NETWORKER_CODEC ([A-Za-z]+) (repetitive|mixed) (\d+) (\d+) (Networker|Rival) (\d+\.\d+) (\d+\.\d+) (\d+)$/.exec(line);
         if (!match || match[1] !== competitor || completed) throw Error("Malformed codec measurement");
         const [, name, workload, rawCount, rawTrial, mode, encode, decode, rawBytes] = match;
         const count = Number(rawCount), trial = Number(rawTrial), bytes = Number(rawBytes);
@@ -32,4 +33,4 @@ function parseCodec(lines, competitor) {
     if (!completed || rows.length !== 96) throw Error("Incomplete codec comparison");
     return { competitor, scope:"explicit-valid-payload-codec", rows };
 }
-module.exports = { competitors, parseCodec, engine };
+module.exports = { competitors, prCompetitors, parseCodec, engine };

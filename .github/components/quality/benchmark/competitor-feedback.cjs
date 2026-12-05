@@ -45,7 +45,7 @@ async function publish(primary, extra, env, api, owned, theme) {
 }
 
 async function renderSection(extra, env, theme) {
-    const {head,base,repository,pr,run,attempt,engine,comparisons} = extra;
+    const {head,base,repository,pr,run,attempt,engine,comparisons,imports} = extra;
     const runUrl = "https://github.com/" + repository + "/actions/runs/" + run;
     const artifactUrl = id.test(env.BENCHMARK_ARTIFACT || "") ? runUrl + "/artifacts/" + env.BENCHMARK_ARTIFACT : undefined;
     const pattern = /^https:\/\/r([1-9]\d*)-bench-pr-([1-9]\d*)\.[a-z0-9-]+\.pages\.dev\//;
@@ -56,7 +56,7 @@ async function renderSection(extra, env, theme) {
         preview.slice(host[0].length - 1) === suffix ? preview : undefined;
     const creditsUrl = "https://github.com/" + repository + "/blob/" + base + "/content/images/competitor-marks/README.md";
     const body = prReport(comparisons, {engine, theme:theme ?? await Badge.load(repository),
-        runUrl, artifactUrl, image, creditsUrl});
+        runUrl, artifactUrl, image, creditsUrl, imports});
     return ["<!-- networker-competitors:v1 " + head + " " + base + " " + run + " -->",
         "### Competitor Benchmarks", "", body, "", "<!-- /networker-competitors -->"].join("\n");
 }

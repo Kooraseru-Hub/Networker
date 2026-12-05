@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const {fixture,script} = require("../../.github/components/quality/benchmark/competitors-pr.cjs");
 const {summarize,report,chartSpec,prReport} = require("../../.github/components/quality/benchmark/competitor-report.cjs");
 const {restore,publish} = require("../../.github/components/quality/benchmark/competitor-feedback.cjs");
-const {parseCodec,engine,competitors} = require("../network/benchmarks/codec-results.cjs");
+const {parseCodec,engine,competitors,prCompetitors} = require("../network/benchmarks/codec-results.cjs");
 
 const theme = require("./fixtures/badge-theme.json");
 
@@ -43,6 +43,22 @@ test("mean is normalized per payload cell, never pooled across workload sizes or
     assert.throws(() => summarize(data),/Invalid competitor suite/);
     assert.equal(engine(["BENCHMARK_ENGINE "+engineId]),engineId);
     assert.throws(() => engine(["BENCHMARK_ENGINE "+engineId,"BENCHMARK_ENGINE "+engineId]));
+});
+
+test("added codec adapters and pinned import trials appear as separate evidence", () => {
+    const comparisons = prCompetitors.map(make);
+    assert.deepEqual(chartSpec(comparisons).series, ["Networker","Warp","Satset","QuickNet"]);
+    const pins = require("../network/benchmarks/competitors.json").competitors.filter(spec => spec.import);
+    const imports = pins.flatMap(spec => Array.from({length:4}, (_, i) => ({
+        name: spec.name, revision: spec.revision, trial: i + 1,
+        ...(spec.name === "Jolt" ? {status:"require-failed"} : {status:"measured",coldSeconds:0.001}),
+    })));
+    const html = prReport(comparisons,{engine:engineId,theme,imports});
+    assert.match(html,/ByteNet Max: Elitriare/);
+    assert.match(html,/Root module imports/);
+    assert.match(html,/Jolt<\/td><td align="right">0 \/ 4/);
+    assert.equal((html.match(/alt="run: import only"/g) || []).length, pins.length - prCompetitors.length - 1);
+    assert.throws(() => prReport(comparisons,{engine:engineId,theme,imports:imports.slice(1)}),/Incomplete import/);
 });
 
 test("fixture reads only the candidate module tree and embeds unmodified pinned package data", () => {

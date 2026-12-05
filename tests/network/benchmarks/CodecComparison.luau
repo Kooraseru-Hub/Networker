@@ -94,9 +94,40 @@ local function satset(root: Instance): Serializer
 	})
 end
 
+--- Use QuickNet's exact f64, Vector3 f32, and boolean codecs with owned output.
+local function quickNet(root: Instance): Serializer
+	const packageRoot = locate(root, "QuickNet")
+	const enums = loadModule(locate(packageRoot, "Enums")) :: { read NumberF64: number, read Vector3F32: number, read Boolean: number }
+	type Encode = (buffer, number, number, unknown) -> number
+	type Decode = (buffer, number, number) -> (unknown, number)
+	const serialize = loadModule(locate(packageRoot, "Serialize")) :: { read encode: { [number]: Encode }, read decode: { [number]: Decode } }
+	const encodeNumber = serialize.encode[enums.NumberF64]
+	const encodeVector = serialize.encode[enums.Vector3F32]
+	const encodeBoolean = serialize.encode[enums.Boolean]
+	const decodeNumber = serialize.decode[enums.NumberF64]
+	const decodeVector = serialize.decode[enums.Vector3F32]
+	const decodeBoolean = serialize.decode[enums.Boolean]
+
+	return table.freeze({
+		Encode = function(value: Workloads.Payload): buffer
+			const data = buffer.create(21)
+			const first = encodeNumber(data, 0, enums.NumberF64, value.Target)
+			const second = encodeVector(data, first, enums.Vector3F32, value.Position)
+			encodeBoolean(data, first + second, enums.Boolean, value.Alive)
+			return data
+		end,
+		Decode = function(data: buffer): unknown
+			const target, first = decodeNumber(data, 0, enums.NumberF64)
+			const position, second = decodeVector(data, first, enums.Vector3F32)
+			const alive = decodeBoolean(data, first + second, enums.Boolean)
+			return {Target = target, Position = position, Alive = alive}
+		end,
+	})
+end
+
 --- Compare owned payloads at identical numeric precision and size, never transport throughput.
 local function run(name: string, fixture: Instance?): boolean
-	const factory = if name == "Warp" then warp elseif name == "Satset" then satset else nil
+	const factory = if name == "Warp" then warp elseif name == "Satset" then satset elseif name == "QuickNet" then quickNet else nil
 	assert(factory)
 	const root = fixture or Storage
 	const internal = locate(root, "Networker"):FindFirstChild("Internal")

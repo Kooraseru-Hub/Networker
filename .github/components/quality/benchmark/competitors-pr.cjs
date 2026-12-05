@@ -1,9 +1,11 @@
 "use strict";
 
+const {randomBytes} = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const {fetchPinned,moduleTree} = require("../../../../tests/network/benchmarks/imports.cjs");
-const {competitors,parseCodec,engine} = require("../../../../tests/network/benchmarks/codec-results.cjs");
+const {prCompetitors: competitors,parseCodec,engine} = require("../../../../tests/network/benchmarks/codec-results.cjs");
+const ImportMatrix = require("../../../../tests/network/benchmarks/import-matrix.cjs");
 const {competitors: pins} = require("../../../../tests/network/benchmarks/competitors.json");
 const {chartSpec, prReport} = require("./competitor-report.cjs");
 const Badge = require("../reporting/badges.cjs");
@@ -14,6 +16,7 @@ const output = "build/pr-benchmark";
 const packages = path.resolve("build/ci-packages/packages");
 const benchmarkRoot = "tests/network/benchmarks";
 const sha = /^[a-f0-9]{40}$/;
+const pinnedImports = pins.filter(spec => spec.import);
 const node = (name, source, children = new Map()) => ({name,source,children});
 
 function packageNode(name, tree) {
@@ -36,8 +39,8 @@ function fixture(name, settings, head, { encode, readTree }, imported) {
 function prepare(settings, head) {
     const model = require(path.join(packages,"roblox/model.cjs"));
     fs.mkdirSync(build,{recursive:true});
-    for (const name of competitors) {
-        const spec = pins.find(x => x.name === name);
+    for (const spec of pinnedImports) {
+        const {name} = spec;
         const depot = path.join(build,"git-" + name);
         try {
             const imported = fetchPinned(spec,depot);
@@ -48,18 +51,41 @@ function prepare(settings, head) {
     }
 }
 
+const preamble = [
+    'local input = (...)',
+    'local roots = game:GetService("SerializationService"):DeserializeInstancesAsync(input.BinaryInput)',
+    'assert(#roots == 1 and roots[1].Name == "NetworkerCompetitorFixture")',
+    'local root = roots[1]',
+];
+
 function script(name) {
     if (!competitors.includes(name)) throw Error("Unknown competitor fixture");
     return [
-        'local input = (...)',
-        'local roots = game:GetService("SerializationService"):DeserializeInstancesAsync(input.BinaryInput)',
-        'assert(#roots == 1 and roots[1].Name == "NetworkerCompetitorFixture")',
-        'local root = roots[1]',
+        ...preamble,
         'root.Parent = game:GetService("ServerStorage")',
         'print("BENCHMARK_ENGINE " .. version())',
         'assert(require(root.CodecComparison).Run("' + name + '", root))',
         'root:Destroy()',
     ].join("\n");
+}
+
+async function measureImports(session, fixture, engineId) {
+    const rows = [];
+    for (let trial = 1; trial <= ImportMatrix.trials; trial++) {
+        const shift = (trial - 1) % pinnedImports.length;
+        for (const spec of [...pinnedImports.slice(shift), ...pinnedImports.slice(0, shift)]) {
+            const nonce = randomBytes(16).toString("hex");
+            const run = [...preamble,
+                'root.Parent = game:GetService("ReplicatedStorage")',
+                'print("BENCHMARK_ENGINE " .. version())',
+                ImportMatrix.script(spec.name, nonce, true),
+            ].join("\n");
+            const lines = await session.runTask(fixture(spec.name), run);
+            if (engine(lines) !== engineId) throw Error("Roblox engine changed before import measurement");
+            rows.push({name: spec.name, revision: spec.revision, trial, ...ImportMatrix.parse(lines, nonce)});
+        }
+    }
+    return rows;
 }
 
 async function measure(settings,env) {
@@ -70,19 +96,21 @@ async function measure(settings,env) {
         run !== env.GITHUB_RUN_ID || attempt !== env.GITHUB_RUN_ATTEMPT) throw Error("Unexpected paired receipt");
     const {openBinary} = require(path.join(packages,"benchmark/binary.cjs"));
     const session = await openBinary({env:{...env,GITHUB_EVENT_NAME:"workflow_dispatch"},
-        destination:settings.destination,version:settings.placeVersion,maxTasks:competitors.length,timeoutMs:20*60000});
+        destination:settings.destination,version:settings.placeVersion,maxTasks:competitors.length + pinnedImports.length * ImportMatrix.trials,timeoutMs:45*60000});
+    const readFixture = name => fs.readFileSync(path.join(build,name + ".rbxm"));
     const comparisons = [];
     for (const name of competitors) {
-        const lines = await session.runTask(fs.readFileSync(path.join(build,name + ".rbxm")),script(name));
+        const lines = await session.runTask(readFixture(name),script(name));
         if (engine(lines) !== paired.engine) throw Error("Roblox engine changed before competitor comparison");
         comparisons.push(parseCodec(lines,name));
     }
+    const imports = await measureImports(session, readFixture, paired.engine);
     const theme = await Badge.load(repository);
     const runUrl = "https://github.com/" + repository + "/actions/runs/" + run;
     const creditsUrl = "https://github.com/" + repository + "/blob/" + base + "/content/images/competitor-marks/README.md";
-    const contents = prReport(comparisons, {engine: paired.engine, theme, runUrl, creditsUrl});
+    const contents = prReport(comparisons, {engine: paired.engine, theme, runUrl, creditsUrl, imports});
     fs.writeFileSync(output + "/competitors.json",JSON.stringify({version:1,base,head,pr,repository,run,attempt,
-        engine:paired.engine,comparisons},null,2) + "\n",{flag:"wx"});
+        engine:paired.engine,comparisons,imports},null,2) + "\n",{flag:"wx"});
     fs.writeFileSync(output + "/comparison-extra.json",JSON.stringify(chartSpec(comparisons)) + "\n",{flag:"wx"});
     fs.writeFileSync(output + "/competitors.md","# Competitor Benchmarks\n\n" + contents + "\n",{flag:"wx"});
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY,"\n## Competitor Benchmarks\n\n" + contents + "\n");
