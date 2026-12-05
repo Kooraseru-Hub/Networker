@@ -69,7 +69,7 @@ function chartSpec(comparisons) {
     return {
         version: 1,
         categories: operations,
-        series: ["Networker", ...rows.map(row => row.rival)],
+        series: ["Networker", ...rows.map(row => display(row.rival))],
         seriesColors: [null, ...rows.map(row => roster.seriesColors[row.rival] ?? null)],
         panels: [{title: "Mixed payload / 2048 records", values: [
             [1, 1], ...rows.map(row => [ratio(row.encode), ratio(row.decode)]),
@@ -128,7 +128,7 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, credi
         [...(all ? ["Workload","Records"] : []), "Library", ...operations.map(op => op + " (ns/record)")],
         data.map(row => [
             ...(all ? [["left", esc(row.workload)], ["right", number(row.count)]] : []),
-            ["left", esc(row.rival)],
+            ["left", esc(display(row.rival))],
             ...[row.encode,row.decode].map(pair => ["right", pair.map(number).join(" / ") + " (" + ratio(pair).toFixed(2) + "×)"]),
         ])
     );

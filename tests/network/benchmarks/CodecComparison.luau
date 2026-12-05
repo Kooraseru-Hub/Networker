@@ -173,9 +173,46 @@ local function netRay(root: Instance): Serializer
 	})
 end
 
+--- Use ByteNet Max's struct schema and writer with private backing storage.
+local function byteNetMax(root: Instance): Serializer
+	const packageRoot = locate(root, "ByteNetMax")
+	const types = assert(packageRoot:FindFirstChild("dataTypes"))
+	const process = assert(packageRoot:FindFirstChild("process"))
+	type Channel = { buff: buffer, cursor: number, size: number, references: { unknown } }
+	const writer = loadModule(locate(process, "bufferWriter")) :: {
+		read load: (Channel) -> (),
+		read export: () -> Channel,
+	}
+	const struct = loadModule(locate(types, "struct")) :: ({ [string]: unknown }) -> {
+		read write: (Workloads.Payload) -> (),
+		read read: (buffer, number) -> (unknown, number),
+	}
+	const numberType = loadModule(locate(types, "float64")) :: () -> unknown
+	const vectorType = loadModule(locate(types, "vec3")) :: () -> unknown
+	const boolType = loadModule(locate(types, "bool")) :: () -> unknown
+	const schema = struct({Target = numberType(), Position = vectorType(), Alive = boolType()})
+	const channel: Channel = {buff = buffer.create(256), cursor = 0, size = 256, references = {}}
+	return table.freeze({
+		Encode = function(value: Workloads.Payload): buffer
+			channel.cursor = 0
+			writer.load(channel)
+			schema.write(value)
+			const written = writer.export()
+			const data = buffer.create(written.cursor)
+			buffer.copy(data, 0, written.buff, 0, written.cursor)
+			return data
+		end,
+		Decode = function(data: buffer): unknown
+			const value, size = schema.read(data, 0)
+			assert(size == buffer.len(data))
+			return value
+		end,
+	})
+end
+
 --- Compare owned payloads at identical numeric precision and size, never transport throughput.
 local function run(name: string, fixture: Instance?): boolean
-	const factory = if name == "Warp" then warp elseif name == "Satset" then satset elseif name == "QuickNet" then quickNet elseif name == "VirtualNet" then virtualNet elseif name == "NetRay" then netRay else nil
+	const factory = if name == "Warp" then warp elseif name == "Satset" then satset elseif name == "QuickNet" then quickNet elseif name == "VirtualNet" then virtualNet elseif name == "NetRay" then netRay elseif name == "ByteNetMax" then byteNetMax else nil
 	assert(factory)
 	const root = fixture or Storage
 	const internal = locate(root, "Networker"):FindFirstChild("Internal")
