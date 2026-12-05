@@ -49,16 +49,19 @@ test("added codec adapters and pinned import trials appear as separate evidence"
     const comparisons = prCompetitors.map(make);
     assert.deepEqual(chartSpec(comparisons).series, ["Networker",...prCompetitors.map(name => name === "ByteNetMax" ? "ByteNet Max" : name)]);
     const pins = require("../network/benchmarks/competitors.json").competitors.filter(spec => spec.import);
-    const imports = pins.flatMap(spec => Array.from({length:4}, (_, i) => ({
+    const imports = [{name:"Networker",revision:head}, ...pins].flatMap(spec => Array.from({length:4}, (_, i) => ({
         name: spec.name, revision: spec.revision, trial: i + 1,
         ...(spec.name === "Jolt" ? {status:"require-failed"} : {status:"measured",coldSeconds:0.001}),
     })));
-    const html = prReport(comparisons,{engine:engineId,theme,imports});
+    const html = prReport(comparisons,{engine:engineId,theme,imports,head});
+    assert.match(html, /Mixed payload<br>2,048 records<br>Roblox <code>0\.749\.0\.7491426<\/code><br>8 paired trials/);
+    assert.match(html, /Networker<\/td><td align="right">4 \/ 4/);
+    assert.match(html, /Relative to Networker/);
     assert.match(html,/ByteNet Max: Elitriare/);
     assert.match(html,/Root module imports/);
     assert.match(html,/Jolt<\/td><td align="right">0 \/ 4/);
     assert.equal((html.match(/alt="run: import only"/g) || []).length, pins.length - prCompetitors.length - 1);
-    assert.throws(() => prReport(comparisons,{engine:engineId,theme,imports:imports.slice(1)}),/Incomplete import/);
+    assert.throws(() => prReport(comparisons,{engine:engineId,theme,head,imports:imports.slice(1)}),/Incomplete import/);
 });
 
 test("fixture reads only the candidate module tree and embeds unmodified pinned package data", () => {

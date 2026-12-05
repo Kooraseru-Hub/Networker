@@ -68,3 +68,18 @@ test("accepted workflow rechecks the role and current pair before private measur
     assert.match(gates,/\.head\.repo\.full_name == \$repo/);
     assert.match(gates,/\.base\.sha == \$base and \.head\.sha == \$head/);
 });
+
+test("artifact retirement runs only after trusted closure resolution", () => {
+    const review = fs.readFileSync(".github/workflows/review.yml", "utf8");
+    const job = review.split("\n  retire-benchmark-artifacts:\n")[1].split(/\n  [a-z][a-z-]*:/)[0];
+    assert.equal(fs.existsSync(".github/workflows/retire-benchmark.yml"), false);
+    assert.doesNotMatch(review, /pull_request_target/);
+    assert.match(job, /needs: resolve-closure\s+if: needs\.resolve-closure\.outputs\.pr != ''/);
+    assert.match(job, /group: pr-benchmark-\$\{\{ needs\.resolve-closure\.outputs\.pr \}\}/);
+    assert.match(job, /actions: write/);
+    assert.match(job, /repository: Kooraseru-Hub\/Template\s+ref: [a-f0-9]{40}/);
+    assert.match(job, /BENCHMARK_PR: \$\{\{ needs\.resolve-closure\.outputs\.pr \}\}/);
+    assert.match(job, /benchmark\/retire\.cjs/);
+    assert.doesNotMatch(job, /secrets\.|head_sha|pull_request\.head/);
+    assert.match(review, /needs: \[[^\n]*retire-benchmark-artifacts\]/);
+});

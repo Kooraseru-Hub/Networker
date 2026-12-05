@@ -36,7 +36,9 @@
       "import": {
         "root": "src",
         "licensePath": "LICENSE",
-        "documentation": ["src/dataTypes/README.md"]
+        "documentation": [
+          "src/dataTypes/README.md"
+        ]
       }
     },
     {
@@ -159,6 +161,111 @@
           "NetRay/Documentation/NetRay.html",
           "NetRay/Documentation/README.txt"
         ]
+      }
+    },
+    {
+      "name": "Remo",
+      "repository": "littensy/remo",
+      "revision": "da8fe7469856169028df14c46b38b6edae084f3e",
+      "license": "MIT",
+      "kind": "runtime",
+      "status": "import-enabled",
+      "import": {
+        "root": "src",
+        "licensePath": "LICENSE.md",
+        "exclude": [
+          "src/client/createAsyncRemote.spec.luau",
+          "src/client/createRemote.spec.luau",
+          "src/container/init.meta.json",
+          "src/createRemotes.spec.luau",
+          "src/index.d.ts",
+          "src/init.spec.luau",
+          "src/middleware/throttleMiddleware.spec.luau",
+          "src/server/createAsyncRemote.spec.luau",
+          "src/server/createRemote.spec.luau",
+          "src/utils/compose.spec.luau",
+          "src/utils/mockRemotes.spec.luau"
+        ]
+      }
+    },
+    {
+      "name": "Comm",
+      "repository": "Sleitnick/RbxUtil",
+      "revision": "5437776752daaeb2f6e43b23c03be2ee5af71a56",
+      "license": "MIT",
+      "kind": "runtime",
+      "status": "import-enabled",
+      "import": {
+        "root": "modules/comm",
+        "licensePath": "LICENSE.md",
+        "exclude": [
+          "modules/comm/wally.toml"
+        ],
+        "dependencies": [
+          {
+            "name": "Signal",
+            "repository": "Sleitnick/RbxUtil",
+            "revision": "5437776752daaeb2f6e43b23c03be2ee5af71a56",
+            "license": "MIT",
+            "kind": "runtime",
+            "status": "import-enabled",
+            "import": {
+              "root": "modules/signal",
+              "licensePath": "LICENSE.md",
+              "exclude": [
+                "modules/signal/init.test.luau",
+                "modules/signal/wally.toml",
+                "modules/signal/index.d.ts",
+                "modules/signal/package.json"
+              ]
+            }
+          },
+          {
+            "name": "Option",
+            "repository": "Sleitnick/RbxUtil",
+            "revision": "5437776752daaeb2f6e43b23c03be2ee5af71a56",
+            "license": "MIT",
+            "kind": "runtime",
+            "status": "import-enabled",
+            "import": {
+              "root": "modules/option",
+              "licensePath": "LICENSE.md",
+              "exclude": [
+                "modules/option/init.test.luau",
+                "modules/option/index.d.ts",
+                "modules/option/wally.toml"
+              ]
+            }
+          },
+          {
+            "name": "Promise",
+            "repository": "evaera/roblox-lua-promise",
+            "revision": "031d429c82ee458a849e79fa523523bd349d7695",
+            "license": "MIT",
+            "kind": "runtime",
+            "status": "import-enabled",
+            "import": {
+              "root": "lib",
+              "licensePath": "LICENSE",
+              "exclude": [
+                "lib/init.spec.lua"
+              ]
+            }
+          }
+        ]
+      },
+      "source": "https://sleitnick.github.io/RbxUtil/api/Comm/"
+    },
+    {
+      "name": "RoExpress",
+      "repository": "unofficialrobloxtutor/RoExpress",
+      "revision": "e2480beef7e163ce542a2ea1af8d14bd8253b165",
+      "license": "MIT",
+      "kind": "runtime",
+      "status": "import-enabled",
+      "import": {
+        "root": "src",
+        "licensePath": "LICENSE"
       }
     },
     {

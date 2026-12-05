@@ -46,7 +46,7 @@ test("trusted inline reviews use scoped App authentication and the authenticated
 test("workflow entry points include scoped benchmark cleanup",()=>{
  const files=fs.readdirSync(path.join(root,".github/workflows")).filter(x=>x.endsWith(".yml"));
  const entrypoints=files.filter(x=>/^  (push|pull_request|pull_request_target|workflow_run|release|workflow_dispatch):/m.test(workflow(x.slice(0,-4))));
- assert.deepEqual(entrypoints,["ci.yml","manual.yml","retire-benchmark.yml","review.yml","source.yml"]);
+ assert.deepEqual(entrypoints,["ci.yml","manual.yml","review.yml","source.yml"]);
  for(const name of ["validate","build","github","maintenance","preview","publish","benchmark-access","pr-benchmark"]){
   assert.match(workflow(name),/^  workflow_call:/m);
  }
@@ -58,11 +58,13 @@ test("workflow entry points include scoped benchmark cleanup",()=>{
  assert.doesNotMatch(ci,/pull_request_target:|secrets\./);
  assert.match(review,/workflows: \[CI, PR-Update, Pull Request\]/);
  assert.match(review,/resolve\.cjs closed/);
+ assert.doesNotMatch(review,/pull_request_target:/);
+ assert.match(review,/retire-benchmark-artifacts:\s*\n[\s\S]*?needs: resolve-closure/);
  assert.match(review,/REQUEST_SHA: \$\{\{ needs\.resolve-closure\.outputs\.sha \}\}/);
  assert.match(review,/ref: \$\{\{ github\.sha \}\}/);
  assert.doesNotMatch(review,/ref: \$\{\{ github\.event\.pull_request\.head/);
  assert.match(manual,/^  workflow_dispatch:/m);
- for(const name of ["maintenance","preview","publish","review"])assert.ok(manual.includes("uses: ./.github/workflows/"+name+".yml"));
+ for(const name of ["maintenance","preview","publish","repair-feedback"])assert.ok(manual.includes("uses: ./.github/workflows/"+name+".yml"));
  assert.match(source,/^  push:\n    branches: \[source\]/m);
  assert.match(source,/needs: \[required, shared-app, destinations\]/);
  assert.match(source,/target: source[\s\S]*revision: \$\{\{ github\.sha \}\}/);
@@ -161,4 +163,16 @@ test("automatic benchmark credentials are confined to a protected accepted-sourc
  assert.match(reusable,/inputs\.confirm_private_destination/);
  assert.match(reusable,/if: steps\.cache\.outputs\.status == 'measure'/);
  assert.match(reusable,/persist-credentials: false/);
+});
+
+test("manual repair cannot inherit privileged automatic benchmark or retirement permissions",()=>{
+ const review=workflow("review"),repair=workflow("repair-feedback"),manual=workflow("manual");
+ assert.doesNotMatch(review,/^  workflow_call:/m);
+ assert.match(repair,/^  workflow_call:/m);
+ assert.match(repair,/recover-summary\.cjs/);
+ assert.match(repair,/code-review\/publish\.cjs/);
+ assert.doesNotMatch(repair,/actions: write|statuses: write|ROBLOX_API_KEY|CLOUDFLARE_PAGES_API_TOKEN|retire-benchmark-artifacts/);
+ const caller=manual.split("\n  repair:\n")[1].split(/\n  [a-z][a-z-]*:/)[0];
+ assert.match(caller,/uses: \.\/\.github\/workflows\/repair-feedback\.yml/);
+ assert.doesNotMatch(caller,/actions: write|statuses: write/);
 });

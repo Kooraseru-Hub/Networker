@@ -83,8 +83,8 @@ function projectIcon(name) {
     return "data:image/svg+xml;base64," + fs.readFileSync(file).toString("base64");
 }
 
-function summarizeImports(imports) {
-    const eligible = pins.filter(spec => spec.import);
+function summarizeImports(imports, head) {
+    const eligible = [{name:"Networker",revision:head}, ...pins.filter(spec => spec.import)];
     if (!Array.isArray(imports) || imports.length !== eligible.length * ImportMatrix.trials)
         throw Error("Incomplete import measurements");
     return eligible.map(spec => {
@@ -103,7 +103,7 @@ function summarizeImports(imports) {
 
 const display = name => roster.displayNames[name] ?? name;
 
-function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, creditsUrl, imports}) {
+function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, creditsUrl, imports, head}) {
     const rows = summarize(comparisons);
     if (!/^[0-9A-Za-z._-]{1,100}$/.test(engine || "")) throw Error("Invalid competitor engine");
     const projects = [...pins.filter(spec => spec.kind !== "engine"), ...roster.additional];
@@ -111,7 +111,8 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, credi
     const [librarySlot, importSlot, runSlot] = hasBenchmarkSlots ?
         ["benchmark.1", "benchmark.2", "benchmark.3"] : ["community.1", "workflow.3", "success.1"];
     const measured = new Set(rows.map(row => row.rival));
-    const importRows = imports ? summarizeImports(imports) : [];
+    const importRows = imports ? summarizeImports(imports, head) : [];
+    const baseline = importRows.find(row => row.name === "Networker");
     const imported = new Set(importRows.filter(row => row.successful > 0).map(row => row.name));
     const entries = projects.map(spec => {
         const repository = spec.repository && "https://github.com/" + spec.repository;
@@ -139,8 +140,8 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, credi
         ...(links.length ? [centered(links), ""] : []),
         ...(image ? ['<p align="center"><img width="100%" src="' + esc(image) +
             '" alt="Encode and decode time relative to each rival’s matched Networker sample"></p>', ""] : []),
-        '<p align="center">Mixed payload, 2,048 records | Roblox ' + esc(engine) + ' | 8 paired trials</p>',
-        '<p align="center">Networker / rival means (rival ÷ matched Networker). Lower is faster.</p>',
+        '<p align="center">Mixed payload<br>2,048 records<br>Roblox <code>' + esc(engine) + '</code><br>8 paired trials</p>',
+        '<p align="center">Networker / rival means (rival ÷ matched Networker).<br>Lower is faster.</p>',
         "",
         timings(overview(rows), false),
         "",
@@ -148,9 +149,10 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, credi
         timings(rows, true),
         "", "</details>", "",
         ...(importRows.length ? ["<details>", "<summary>Root module imports</summary>", "",
-            table(["Library", "Successful trials", "Mean cold require (µs)"], importRows.map(row => [
+            table(["Library", "Successful trials", "Mean cold require (µs)", "Relative to Networker"], importRows.map(row => [
                 ["left", esc(display(row.name))], ["right", row.successful + " / " + ImportMatrix.trials],
                 ["right", row.successful ? number(row.mean) : ""],
+                ["right", row.successful === ImportMatrix.trials && baseline?.successful === ImportMatrix.trials && baseline.mean > 0 ? (row.mean / baseline.mean).toFixed(2) + "×" : ""],
             ])), "", "</details>", ""] : []),
         "<details>", "<summary>Libraries</summary>", "",
         table(["Library", "Import", "Run"], entries),
