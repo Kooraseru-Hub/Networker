@@ -173,9 +173,9 @@ local function netRay(root: Instance): Serializer
 	})
 end
 
---- Use ByteNet Max's struct schema and writer with private backing storage.
-local function byteNetMax(root: Instance): Serializer
-	const packageRoot = locate(root, "ByteNetMax")
+--- Use the original ByteNet writer API with private backing storage.
+local function byteNet(root: Instance, name: string): Serializer
+	const packageRoot = locate(root, name)
 	const types = assert(packageRoot:FindFirstChild("dataTypes"))
 	const process = assert(packageRoot:FindFirstChild("process"))
 	type Channel = { buff: buffer, cursor: number, size: number, references: { unknown } }
@@ -212,15 +212,19 @@ end
 
 --- Compare owned payloads at identical numeric precision and size, never transport throughput.
 local function run(name: string, fixture: Instance?): boolean
-	const factory = if name == "Warp" then warp elseif name == "Satset" then satset elseif name == "QuickNet" then quickNet elseif name == "VirtualNet" then virtualNet elseif name == "NetRay" then netRay elseif name == "ByteNetMax" then byteNetMax else nil
-	assert(factory)
+	const factory = if name == "Warp" then warp
+		elseif name == "Satset" then satset
+		elseif name == "QuickNet" then quickNet
+		elseif name == "VirtualNet" then virtualNet
+		elseif name == "NetRay" then netRay
+		else nil
 	const root = fixture or Storage
 	const internal = locate(root, "Networker"):FindFirstChild("Internal")
 	assert(internal)
 	const codecs: Codecs = loadDynamic(locate(internal, "Codecs"))
 	const create: Factory = loadDynamic(locate(internal, "Serialization"))
 	const baseline = create(codecs, { Target = codecs.f64, Position = codecs.vector3, Alive = codecs.boolean })
-	const competitor = factory(root)
+	const competitor = if name == "ByteNet" or name == "ByteNetMax" then byteNet(root, name) else assert(factory)(root)
 	const modes: { [string]: Serializer } = { Networker = baseline, Rival = competitor }
 
 	for _, workloadName in Workloads.Names do

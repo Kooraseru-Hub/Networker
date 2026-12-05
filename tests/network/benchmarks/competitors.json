@@ -28,7 +28,8 @@
     {
       "name": "ByteNet",
       "repository": "ffrostfall/ByteNet",
-      "revision": "fbdb156b6dafdd9ba58741ded20610215de3a39e",
+      "revision": "d8262827b573efad10593c7d1dae451a78fe98b5",
+      "release": "v0.4.3",
       "license": "MIT",
       "kind": "runtime",
       "status": "import-enabled",
