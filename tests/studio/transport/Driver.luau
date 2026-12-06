@@ -4,7 +4,7 @@
 const HttpService = game:GetService("HttpService")
 const RunService = game:GetService("RunService")
 const Storage = game:GetService("ReplicatedStorage")
-const libraries = {"Networker", "Red", "Remo"}
+const libraries = {"Networker", "Red", "Remo", "Comm", "RoExpress"}
 
 type Wire = {
 	Send: (Player?, number) -> (),
@@ -58,6 +58,58 @@ local function open(name: string): Wire
 			Send = function(_, value) endpoint:fire(value) end,
 			Listen = function(callback)
 				endpoint:connect(function(value: number) callback(nil, value) end)
+			end,
+		}
+	end
+
+	if name == "Comm" then
+		const fixture = Storage.CommFixture
+		const Comm = require(fixture.Comm)
+		if RunService:IsServer() then
+			const comm = Comm.ServerComm.new(fixture, "TransportBenchmark")
+			const signal = comm:CreateSignal("Echo")
+			return {
+				Send = function(player, value) signal:Fire(assert(player), value) end,
+				Listen = function(callback) signal:Connect(callback) end,
+			}
+		end
+		const comm = Comm.ClientComm.new(fixture, false, "TransportBenchmark")
+		const signal = comm:GetSignal("Echo")
+		return {
+			Send = function(_, value) signal:Fire(value) end,
+			Listen = function(callback)
+				signal:Connect(function(value: number) callback(nil, value) end)
+			end,
+		}
+	end
+
+	if name == "RoExpress" then
+		const package = Storage.RoExpress
+		if RunService:IsServer() then
+			const reliable = Instance.new("RemoteEvent")
+			reliable.Name = "RoExpressRemote"
+			reliable.Parent = package
+			const unreliable = Instance.new("UnreliableRemoteEvent")
+			unreliable.Name = "RoExpressUnreliable"
+			unreliable.Parent = package
+		else
+			assert(package:WaitForChild("RoExpressRemote", 5))
+			assert(package:WaitForChild("RoExpressUnreliable", 5))
+		end
+		const RoExpress = require(package)
+		const stream = RoExpress("Stream")
+		const channel = stream.Channel("TransportBenchmark", stream.Schema.New({{"sequence", "u32"}}),
+			{reliable = true})
+		stream.Init()
+		return {
+			Send = function(player, value)
+				const payload = {sequence = value}
+				if player then channel:SendTo(player, payload) else channel:Send(payload) end
+			end,
+			Listen = function(callback)
+				channel:On(function(payload: {sequence: number}, player: Player?)
+					callback(player, payload.sequence)
+				end)
 			end,
 		}
 	end
@@ -133,6 +185,7 @@ local function measure(state: Receiver, trial: number): number
 	const samples: {number} = {}
 	for index = 1, 40 do
 		const sequence = trial * 100 + index
+		task.wait(1 / 25)
 		const started = os.clock()
 		state.wire.Send(nil, sequence)
 		while state.received ~= sequence do

@@ -21,7 +21,7 @@ function transport(output, fetch = fetchPackage) {
         const place = fs.readFileSync(path.join(temp, "Project.rbxlx"), "utf8");
         const marker = '<Item class="ReplicatedStorage"><Properties><string name="Name">ReplicatedStorage</string></Properties>';
         if (!place.includes(marker)) throw Error("Studio fixture is missing ReplicatedStorage");
-        const modules = ["Red", "Remo"].map(name => {
+        const modules = ["Red", "Remo", "Comm", "RoExpress"].map(name => {
             let imported;
             try {
                 imported = fetch(competitors.find(spec => spec.name === name), path.join(temp, name));

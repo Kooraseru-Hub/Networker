@@ -4,7 +4,7 @@ Run `node tests/studio/build.cjs` from the repository root. Open the generated `
 
 Generate the separate transport place with `node tests/studio/transport.cjs`. Open
 `build/artifacts/tests/studio/Transport.rbxlx` and start **Server & Clients** with
-one client. This fixture currently exercises Networker, Red, and Remo. In the
+one client. This fixture currently exercises Networker, Red, Remo, Comm, and RoExpress. In the
 client's output, each `NETWORKER_TRANSPORT` JSON row is either an observed
 median round-trip time in microseconds or a case error. The driver alternates
 library order across eight trials and measures 32 echoes after eight warmups

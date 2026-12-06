@@ -41,11 +41,12 @@ test("builds a transport place with distinct client and server entry points", ()
                 dependencies:[{name:"Dependency",sources:new Map([["init.luau","return {}"]]),license:"dependency notice"}]};
         });
         const xml = fs.readFileSync(output, "utf8");
-        assert.deepEqual(names, ["Red","Remo"]);
+        assert.deepEqual(names, ["Red","Remo","Comm","RoExpress"]);
         assert.match(xml, /class="ServerScriptService"[\s\S]*class="Script"[\s\S]*\.server\(\)/);
         assert.match(xml, /class="StarterPlayerScripts"[\s\S]*class="LocalScript"[\s\S]*\.client\(\)/);
         assert.match(xml, /RedFixture/);
         assert.match(xml, /RemoFixture/);
+        assert.match(xml, /CommFixture/);
         assert.match(xml, /dependency notice/);
     } finally {
         fs.rmSync(dir,{recursive:true,force:true});
