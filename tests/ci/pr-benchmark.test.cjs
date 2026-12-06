@@ -50,7 +50,7 @@ test("reject missing, duplicate, out-of-order, and cross-engine pairs", async ()
     assert.equal(tasks,2);
 });
 
-test("accepted workflow rechecks the role and current pair before private measurement", () => {
+test("accepted workflow rechecks the role and current pair before building the Studio fixture", () => {
     const bench=fs.readFileSync(".github/workflows/pr-benchmark.yml","utf8");
     const manual=fs.readFileSync(".github/workflows/manual.yml","utf8");
     const review=fs.readFileSync(".github/workflows/review.yml","utf8");
@@ -58,12 +58,12 @@ test("accepted workflow rechecks the role and current pair before private measur
     assert.match(review,/uses: \.\/\.github\/workflows\/benchmark-access\.yml/);
     assert.match(review,/if: needs\.benchmark-access\.outputs\.allowed == 'true'/);
     assert.doesNotMatch(review,/queue-benchmark|auto\.cjs dispatch/);
-    const measure=bench.split("\n  measure:")[1].split("\n  render:")[0];
+    const measure=bench.split("\n  fixture:")[1];
     assert.doesNotMatch(measure,/environment:|git (checkout|switch)|APP_PRIVATE_KEY/);
     assert.match(measure,/access\.cjs require[\s\S]*current\.sh[\s\S]*git fetch --no-tags origin "refs\/pull\/\$BENCHMARK_PR\/head"/);
-    assert.match(measure,/authorized\.outcome == 'success'[\s\S]*ROBLOX_TEST_API_KEY:/);
-    assert.match(bench,/uses: Kooraseru-Hub\/Template\/\.github\/workflows\/pr-benchmark\.yml@[a-f0-9]{40}/);
-    assert.match(review,/benchmark\/preview-image\.cjs[\s\S]*benchmark\/feedback\.cjs/);
+    assert.match(measure,/env -u GH_TOKEN node tests\/studio\/transport\.cjs/);
+    assert.doesNotMatch(bench+review,/ROBLOX(?:_TEST)?_API_KEY|RCLONE_OAUTH/);
+    assert.match(review,/STUDIO_FIXTURE_ARTIFACT: \$\{\{ needs\.pr-benchmark\.outputs\.fixture \}\}/);
     const gates=fs.readFileSync(".github/components/quality/benchmark/current.sh","utf8");
     assert.match(gates,/\.head\.repo\.full_name == \$repo/);
     assert.match(gates,/\.base\.sha == \$base and \.head\.sha == \$head/);
