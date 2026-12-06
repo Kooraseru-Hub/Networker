@@ -111,8 +111,7 @@ async function measure(settings,env) {
     const imports = await measureImports(session, readFixture, paired.engine, head);
     const theme = await Badge.load(repository);
     const runUrl = "https://github.com/" + repository + "/actions/runs/" + run;
-    const creditsUrl = "https://github.com/" + repository + "/blob/" + base + "/content/images/competitor-marks/README.md";
-    const contents = prReport(comparisons, {engine: paired.engine, theme, runUrl, creditsUrl, imports, importTrials, head});
+    const contents = prReport(comparisons, {engine: paired.engine, theme, runUrl, imports, importTrials, head});
     fs.writeFileSync(output + "/competitors.json",JSON.stringify({version:1,base,head,pr,repository,run,attempt,
         engine:paired.engine,comparisons,imports,importTrials},null,2) + "\n",{flag:"wx"});
     fs.writeFileSync(output + "/comparison-extra.json",JSON.stringify(chartSpec(comparisons)) + "\n",{flag:"wx"});

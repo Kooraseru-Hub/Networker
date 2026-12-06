@@ -54,7 +54,7 @@ async function measure(runTask, inventory) {
         const shift = (trial - 1) % names.length;
         for (const name of [...names.slice(shift), ...names.slice(0,shift)]) {
             const nonce = randomBytes(16).toString("hex");
-            const result = parse(await runTask(script(name, nonce)), nonce);
+            const result = parse(await runTask(script(name, nonce), name, trial), nonce);
             rows.push({ name, trial, ...result });
         }
     }

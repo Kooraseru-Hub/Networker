@@ -51,7 +51,7 @@ test("added codec adapters and pinned import trials appear as separate evidence"
     const pins = require("../network/benchmarks/competitors.json").competitors.filter(spec => spec.import);
     const imports = [{name:"Networker",revision:head}, ...pins].flatMap(spec => Array.from({length:4}, (_, i) => ({
         name: spec.name, revision: spec.revision, trial: i + 1,
-        ...(spec.name === "Jolt" ? {status:"require-failed"} : {status:"measured",coldSeconds:0.001}),
+        ...(["Jolt", "VirtualNet"].includes(spec.name) ? {status:"require-failed"} : {status:"measured",coldSeconds:0.001}),
     })));
     const html = prReport(comparisons,{engine:engineId,theme,imports,head});
     assert.match(html, /Mixed payload<br>2,048 records<br>Roblox <code>0\.749\.0\.7491426<\/code><br>8 paired trials/);
@@ -60,6 +60,8 @@ test("added codec adapters and pinned import trials appear as separate evidence"
     assert.match(html,/ByteNet Max: Elitriare/);
     assert.match(html,/Root module imports/);
     assert.match(html,/Jolt<\/td><td align="right">0 \/ 4/);
+    assert.match(html, /VirtualNet: Virtualdesign0[^\n]*<br>Import failed<\/td><td align="center">[^\n]*alt="run: measured"/);
+    assert.doesNotMatch(html, /Project mark credits/);
     assert.equal((html.match(/alt="run: import only"/g) || []).length, pins.length - prCompetitors.length - 1);
     assert.throws(() => prReport(comparisons,{engine:engineId,theme,head,imports:imports.slice(1)}),/Incomplete import/);
 });
