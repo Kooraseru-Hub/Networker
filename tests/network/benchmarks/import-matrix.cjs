@@ -11,13 +11,14 @@ const setup = {
 function script(name, nonce, fixture = false) {
     if (!/^[A-Za-z0-9_-]+$/.test(name) || !/^[a-f0-9]{32}$/.test(nonce)) throw Error("Invalid import identity");
     const parent = fixture ? "root" : 'game:GetService("ReplicatedStorage")';
-    return `local target = ${parent}:FindFirstChild("${name}")
+    return `local parent = ${parent}
+local target = (parent:FindFirstChild("${name}Fixture") or parent):FindFirstChild("${name}")
 assert(target and target:IsA("ModuleScript"))
 ${Object.hasOwn(setup, name) ? setup[name] : ""}
 local started = os.clock()
 local ok, value = pcall(require, target)
 local cold = os.clock() - started
-if not ok then print("IMPORT_${nonce} FAILED") return end
+if not ok then warn("Import failed: " .. tostring(value)) print("IMPORT_${nonce} FAILED") return end
 print(string.format("IMPORT_${nonce} COLD %.9f", cold))
 for _, count in { ${counts.join(", ")} } do
     local result
