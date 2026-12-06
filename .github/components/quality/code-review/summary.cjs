@@ -1,6 +1,5 @@
 "use strict";
 const { github } = require("../workflows/retry-read.cjs");
-const Competitors=require("../benchmark/competitor-feedback.cjs");
 const Studio=require("../benchmark/studio-feedback.cjs");
 const Badge=require("../reporting/badges.cjs");
 
@@ -62,7 +61,7 @@ function render({repository,pr,sha,status,run,preview,reviewResult,previewResult
  }
  return rows.join("\n").replace(/—/g,"–").replace(/·/g,",");
 }
-async function sync({repository,pr,sha,status,run,reviewResult,previewResult,theme,appSlug='',legacyToken,readToken,benchmarkComparison},request) {
+async function sync({repository,pr,sha,status,run,reviewResult,previewResult,theme,appSlug='',legacyToken,readToken,studioFixture},request) {
   if(!/^[\w.-]+\/[\w.-]+$/.test(repository)||!/^\d+$/.test(pr)||!SHA.test(sha)||
     !["pending","success","failure"].includes(status)||(run&&!/^\d+$/.test(run)))throw Error("Invalid PR summary context");
   const base="/repos/"+repository;
@@ -86,17 +85,16 @@ async function sync({repository,pr,sha,status,run,reviewResult,previewResult,the
     }catch{console.warn("::warning::Artifact inventory unavailable; summary retains validation status without artifact links");}
     for(const item of pages.flatMap(page=>page.jobs||[])){jobs.push(item);if(item.conclusion==="failure"&&typeof item.name==="string")failedJobs.push(item.name);}
   }
-  const generated=preserve?prior.body:render({repository,pr,sha,status,run,preview,reviewResult,previewResult,failedJobs,jobs,artifacts,theme:theme||await Badge.load(repository)});
+  const resolvedTheme=theme||await Badge.load(repository);
+  const generated=preserve?prior.body:render({repository,pr,sha,status,run,preview,reviewResult,previewResult,failedJobs,jobs,artifacts,theme:resolvedTheme});
   const active=await current();
   if(!active)return;
   const baseSha=active.base.sha;
-  const component = require("node:path").resolve("build/benchmark-template/.github/components/quality/benchmark/feedback.cjs");
-  const benchmark = require("node:fs").existsSync(component) ?
-    require(component).restore(generated,prior?.body,sha,baseSha) : generated;
-  const summary = benchmarkComparison ?
-    Competitors.restore(benchmark,prior?.body,sha,baseSha) :
-    Competitors.retainPrevious(generated,prior?.body);
-  const body = Studio.restore(summary,prior?.body,sha,baseSha);
+  const withoutCloud = generated.replace(/<!-- scaffold-pr-benchmark:v1 [^>]+ -->[\s\S]*?<!-- \/scaffold-pr-benchmark -->\s*/g,"")
+    .replace(/<!-- networker-competitors:v1 [^>]+ -->[\s\S]*?<!-- \/networker-competitors -->\s*/g,"");
+  const fixture = studioFixture && SHA.test(baseSha ?? "") && studioFixture.base === baseSha && studioFixture.head === sha ?
+    {...studioFixture,repository,theme:resolvedTheme} : undefined;
+  const body = Studio.restore(withoutCloud,prior?.body,sha,baseSha,fixture);
   if(previous){
     if(previous.body!==body)await request("PATCH",base+"/issues/comments/"+previous.id,{body});
   }else{
@@ -117,5 +115,5 @@ module.exports={sync,render,deployed,owned,api};
 if(require.main===module){
   const appSlug=process.env.SUMMARY_APP_SLUG;
   if(!appSlug){console.error("Missing authenticated feedback App identity");process.exitCode=1;}
-  else sync({repository:process.env.GITHUB_REPOSITORY,pr:process.env.PR_NUMBER,sha:process.env.REQUEST_SHA,status:process.env.CI_STATUS,run:process.env.CI_RUN_ID,reviewResult:process.env.REVIEW_RESULT,previewResult:process.env.PREVIEW_RESULT,appSlug,legacyToken:process.env.GH_LEGACY_TOKEN,readToken:process.env.GH_READ_TOKEN,benchmarkComparison:process.env.BENCHMARK_COMPARISON},api).catch(e=>{console.error(e.message);process.exitCode=1});
+  else sync({repository:process.env.GITHUB_REPOSITORY,pr:process.env.PR_NUMBER,sha:process.env.REQUEST_SHA,status:process.env.CI_STATUS,run:process.env.CI_RUN_ID,reviewResult:process.env.REVIEW_RESULT,previewResult:process.env.PREVIEW_RESULT,appSlug,legacyToken:process.env.GH_LEGACY_TOKEN,readToken:process.env.GH_READ_TOKEN,studioFixture:process.env.STUDIO_FIXTURE_ARTIFACT ? {base:process.env.GITHUB_SHA,head:process.env.REQUEST_SHA,run:Number(process.env.GITHUB_RUN_ID),artifact:Number(process.env.STUDIO_FIXTURE_ARTIFACT)} : undefined},api).catch(e=>{console.error(e.message);process.exitCode=1});
 }
