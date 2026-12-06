@@ -27,3 +27,27 @@ test("Roblox analyzer diagnostics retain physical source paths for changed-file 
     assert.equal(diagnosticSource(file + " [unrelated]"), file + " [unrelated]");
     assert.equal(new Set([file]).has(diagnosticSource(file + " [game/ReplicatedStorage/NetworkerTests/Matrix]")), true);
 });
+
+test("builds a transport place with distinct client and server entry points", () => {
+    const os = require("node:os");
+    const {transport} = require("./transport.cjs");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "networker-transport-test-"));
+    try {
+        const output = path.join(dir, "Transport.rbxlx");
+        const names = [];
+        transport(output, spec => {
+            names.push(spec.name);
+            return {sources:new Map([["init.luau","return {}"]]), license:"fixture notice",
+                dependencies:[{name:"Dependency",sources:new Map([["init.luau","return {}"]]),license:"dependency notice"}]};
+        });
+        const xml = fs.readFileSync(output, "utf8");
+        assert.deepEqual(names, ["Red","Remo"]);
+        assert.match(xml, /class="ServerScriptService"[\s\S]*class="Script"[\s\S]*\.server\(\)/);
+        assert.match(xml, /class="StarterPlayerScripts"[\s\S]*class="LocalScript"[\s\S]*\.client\(\)/);
+        assert.match(xml, /RedFixture/);
+        assert.match(xml, /RemoFixture/);
+        assert.match(xml, /dependency notice/);
+    } finally {
+        fs.rmSync(dir,{recursive:true,force:true});
+    }
+});
