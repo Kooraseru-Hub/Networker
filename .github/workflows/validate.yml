@@ -34,13 +34,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Temporary #46 diagnostic: emit the official lock without changing what CI verifies.
-          git diff --quiet -- .github/workflows
-          node dependencies/packages/core/dependencyLoader/index.ts --exec tools.actionsLock --no-narrow
-          printf '\nSTUDIO_LOCK_BEGIN\n'
-          cat .github/workflows/actions.lock
-          printf 'STUDIO_LOCK_END\n'
-          git restore -- .github/workflows
           node dependencies/packages/core/dependencyLoader/index.ts --exec tools.actionsLock --verify-local
           node dependencies/packages/core/dependencyLoader/index.ts --exec tools.actionsLock --verify
           node .github/components/quality/workflows/contracts.cjs
