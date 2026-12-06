@@ -31,3 +31,11 @@ Every listed library must have genuine measured evidence for an equivalent workl
 Red's dependencies are pinned to the upstream red-blox/Util monorepo: Future 1.0.1, Signal 2.0.2, Guard 1.0.1 and Spawn 1.0.0 (the exact version required by Future and Signal). Their source is loaded as sibling modules, isolated from Comm's separately pinned Signal.
 
 No checklist entry is complete merely because a fixture compiles or imports.
+
+## Pull request scope and runtime
+
+PR Follow-up starts after Pull Request CI completes. Benchmark admission still requires a current, non-draft same-repository PR on accepted source, with no protected CI or configuration edits. PRs that change the harness can check fixture preparation through ordinary CI. An eligible source-only PR can measure the updated harness after it lands.
+
+PR codec comparisons retain eight alternating pairs per workload and record size. Each imported library gets one independent Roblox task for root-module import diagnostics. Source import runs retain four independent trials. Keep dynamic results separate from the explicit-codec chart, and report each codec's own byte count.
+
+The current Open Cloud runner executes a server-side task. Finish transport coverage in a real Roblox client/server session before checking off a transport item.

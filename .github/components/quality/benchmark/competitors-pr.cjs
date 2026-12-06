@@ -4,7 +4,7 @@ const {randomBytes} = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const {fetchPackage,moduleTree} = require("../../../../tests/network/benchmarks/imports.cjs");
-const {prCompetitors: competitors,parseCodec,engine} = require("../../../../tests/network/benchmarks/codec-results.cjs");
+const {comparisonCompetitors: competitors,parseCodec,engine} = require("../../../../tests/network/benchmarks/codec-results.cjs");
 const ImportMatrix = require("../../../../tests/network/benchmarks/import-matrix.cjs");
 const {competitors: pins} = require("../../../../tests/network/benchmarks/competitors.json");
 const {chartSpec, prReport} = require("./competitor-report.cjs");
@@ -16,6 +16,7 @@ const output = "build/pr-benchmark";
 const packages = path.resolve("build/ci-packages/packages");
 const benchmarkRoot = "tests/network/benchmarks";
 const sha = /^[a-f0-9]{40}$/;
+const importTrials = 1;
 const pinnedImports = pins.filter(spec => spec.import);
 const node = (name, source, children = new Map()) => ({name,source,children});
 
@@ -76,19 +77,17 @@ function script(name) {
 async function measureImports(session, fixture, engineId, head) {
     const rows = [];
     const imports = [{name:"Networker",revision:head}, ...pinnedImports];
-    for (let trial = 1; trial <= ImportMatrix.trials; trial++) {
-        const shift = (trial - 1) % imports.length;
-        for (const spec of [...imports.slice(shift), ...imports.slice(0, shift)]) {
-            const nonce = randomBytes(16).toString("hex");
-            const run = [...preamble,
-                'root.Parent = game:GetService("ReplicatedStorage")',
-                'print("BENCHMARK_ENGINE " .. version())',
-                ImportMatrix.script(spec.name, nonce, true),
-            ].join("\n");
-            const lines = await session.runTask(fixture(spec.name), run);
-            if (engine(lines) !== engineId) throw Error("Roblox engine changed before import measurement");
-            rows.push({name: spec.name, revision: spec.revision, trial, ...ImportMatrix.parse(lines, nonce)});
-        }
+    // Each package still gets its own clean Roblox task. Source runs retain four trials.
+    for (const spec of imports) {
+        const nonce = randomBytes(16).toString("hex");
+        const run = [...preamble,
+            'root.Parent = game:GetService("ReplicatedStorage")',
+            'print("BENCHMARK_ENGINE " .. version())',
+            ImportMatrix.script(spec.name, nonce, true),
+        ].join("\n");
+        const lines = await session.runTask(fixture(spec.name), run);
+        if (engine(lines) !== engineId) throw Error("Roblox engine changed before import measurement");
+        rows.push({name: spec.name, revision: spec.revision, trial: 1, ...ImportMatrix.parse(lines, nonce)});
     }
     return rows;
 }
@@ -101,7 +100,7 @@ async function measure(settings,env) {
         run !== env.GITHUB_RUN_ID || attempt !== env.GITHUB_RUN_ATTEMPT) throw Error("Unexpected paired receipt");
     const {openBinary} = require(path.join(packages,"benchmark/binary.cjs"));
     const session = await openBinary({env:{...env,GITHUB_EVENT_NAME:"workflow_dispatch"},
-        destination:settings.destination,version:settings.placeVersion,maxTasks:competitors.length + (pinnedImports.length + 1) * ImportMatrix.trials,timeoutMs:45*60000});
+        destination:settings.destination,version:settings.placeVersion,maxTasks:competitors.length + (pinnedImports.length + 1) * importTrials,timeoutMs:45*60000});
     const readFixture = name => fs.readFileSync(path.join(build,name + ".rbxm"));
     const comparisons = [];
     for (const name of competitors) {
@@ -113,9 +112,9 @@ async function measure(settings,env) {
     const theme = await Badge.load(repository);
     const runUrl = "https://github.com/" + repository + "/actions/runs/" + run;
     const creditsUrl = "https://github.com/" + repository + "/blob/" + base + "/content/images/competitor-marks/README.md";
-    const contents = prReport(comparisons, {engine: paired.engine, theme, runUrl, creditsUrl, imports, head});
+    const contents = prReport(comparisons, {engine: paired.engine, theme, runUrl, creditsUrl, imports, importTrials, head});
     fs.writeFileSync(output + "/competitors.json",JSON.stringify({version:1,base,head,pr,repository,run,attempt,
-        engine:paired.engine,comparisons,imports},null,2) + "\n",{flag:"wx"});
+        engine:paired.engine,comparisons,imports,importTrials},null,2) + "\n",{flag:"wx"});
     fs.writeFileSync(output + "/comparison-extra.json",JSON.stringify(chartSpec(comparisons)) + "\n",{flag:"wx"});
     fs.writeFileSync(output + "/competitors.md","# Competitor Benchmarks\n\n" + contents + "\n",{flag:"wx"});
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY,"\n## Competitor Benchmarks\n\n" + contents + "\n");

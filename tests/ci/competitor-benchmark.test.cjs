@@ -105,3 +105,20 @@ test("competitor feedback is separate, idempotent, and bound to the exact paired
     assert.equal(writes.length,1);
     await assert.rejects(publish(meta,{...extra,engine:"another-engine"},env,api,()=>true,theme),/does not match/);
 });
+
+test("PR import evidence accepts one fresh task per pin and keeps dynamic codec bytes separate", () => {
+    const comparisons = [...competitors, "Jolt"].map(make);
+    const jolt = comparisons.find(result => result.competitor === "Jolt");
+    for (const row of jolt.rows)
+        row.bytes = row.count * (row.name === "Jolt" ? 45 : 55);
+    const pins = require("../network/benchmarks/competitors.json").competitors.filter(spec => spec.import);
+    const imports = [{name:"Networker",revision:head}, ...pins].map(spec => ({
+        name:spec.name, revision:spec.revision, trial:1, status:"measured", coldSeconds:0.001,
+    }));
+    const html = prReport(comparisons, {engine:engineId, theme, imports, importTrials:1, head});
+    assert.match(html, /One fresh Roblox task per library on PRs/);
+    assert.match(html, /Dynamic codec measurements/);
+    assert.match(html, /55 \/ 45/);
+    assert.ok(!chartSpec(comparisons).series.includes("Jolt"));
+    assert.throws(() => prReport(comparisons, {engine:engineId, theme, imports, head}), /Incomplete import/);
+});

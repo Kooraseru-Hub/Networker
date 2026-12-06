@@ -1,7 +1,13 @@
 --!strict
 
 export type Payload = { read [string | number]: number | Vector3 | boolean }
-export type Serializer = { read Encode: (Payload) -> buffer, read Decode: (buffer) -> unknown }
+type SingleBuffer = { read Encode: (Payload) -> buffer, read Decode: (buffer) -> unknown, read HasSideChannel: nil }
+type SideChannel = {
+	read Encode: (Payload) -> (buffer, buffer?),
+	read Decode: (buffer, buffer?) -> unknown,
+	read HasSideChannel: true,
+}
+export type Serializer = SingleBuffer | SideChannel
 
 const counts: { number } = { 256, 2048, 8192 }
 const trials = 8
@@ -26,17 +32,30 @@ end
 --- Times encode and decode independently, then validates every decoded field.
 local function measure(serializer: Serializer, inputs: { Payload }): (number, number, number)
 	const encoded: { buffer } = table.create(#inputs, buffer.create(0))
+	const sideChannels: { buffer? } = {}
 	const decoded: { unknown } = table.create(#inputs, false :: unknown)
 
 	const encodeStart = os.clock()
-	for index, payload in inputs do
-		encoded[index] = serializer.Encode(payload)
+	if serializer.HasSideChannel then
+		for index, payload in inputs do
+			encoded[index], sideChannels[index] = serializer.Encode(payload)
+		end
+	else
+		for index, payload in inputs do
+			encoded[index] = serializer.Encode(payload)
+		end
 	end
 	const encodeSeconds = os.clock() - encodeStart
 
 	const decodeStart = os.clock()
-	for index, data in encoded do
-		decoded[index] = serializer.Decode(data)
+	if serializer.HasSideChannel then
+		for index, data in encoded do
+			decoded[index] = serializer.Decode(data, sideChannels[index])
+		end
+	else
+		for index, data in encoded do
+			decoded[index] = serializer.Decode(data)
+		end
 	end
 	const decodeSeconds = os.clock() - decodeStart
 
@@ -50,6 +69,8 @@ local function measure(serializer: Serializer, inputs: { Payload }): (number, nu
 		assert(fields.Position == original.Position)
 		assert(fields.Alive == original.Alive)
 		bytes += buffer.len(encoded[index])
+		const side = sideChannels[index]
+		if side then bytes += buffer.len(side) end
 	end
 
 	return encodeSeconds, decodeSeconds, bytes
