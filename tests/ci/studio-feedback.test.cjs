@@ -114,3 +114,29 @@ test("rejects stale pairs, mismatched receipts, unowned comments, and out-of-ord
     assert.equal(await publish(receipt(), env, g.api, owned, {}, helpers), "superseded");
     assert.equal(g.patches.length, 0);
 });
+
+test("grouped RTT chart is relative to the matched source and excludes missing cases",()=>{
+    const {chartSpec}=require("../../.github/components/quality/benchmark/studio-chart.cjs");
+    const r=receipt();
+    const data=chartSpec(r);
+    assert.deepEqual(data.categories,["Median RTT","P95 RTT"]);
+    assert.deepEqual(data.series,["Networker (candidate)","Networker (source)","Roblox RemoteEvent"]);
+    assert.deepEqual(data.panels[0].values,[[0.7,0.75],[1,1],[0.6,8/12]]);
+    r.complete=false;
+    r.cases[2].status="failed";
+    r.cases[2].trials=[{trial:1,error:"case failed"}];
+    assert.equal(chartSpec(r).series.length,2);
+    r.cases[0].status="failed";
+    r.cases[0].trials=[{trial:1,error:"source missing"}];
+    assert.equal(chartSpec(r),null);
+});
+
+test("chart-first rendering uses an exact hosted chart and bundle link only",()=>{
+    const r=receipt();
+    const image="https://r88-bench-pr-29.example.pages.dev/"+repository+"/"+head+"/1234-2/comparison.svg";
+    const body=render(r,{},helpers,{image,repositoryId:"88",artifact:508});
+    assert.ok(body.indexOf('<img width="100%"')<body.indexOf("Case | Samples"));
+    assert.match(body,/artifacts\/508/);
+    assert.match(body,/Studio median and P95 round-trip time/);
+    assert.doesNotMatch(render(r,{},helpers,{image,repositoryId:"89"}),/<img width=/);
+});

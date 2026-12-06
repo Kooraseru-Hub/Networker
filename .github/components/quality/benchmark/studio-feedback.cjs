@@ -85,7 +85,16 @@ function validCase(row) {
                     trial.values.every(n => typeof n === "number" && Number.isFinite(n) && n > 0)));
 }
 
-function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")) {
+function chartAddress(url,receipt,repositoryId) {
+    if (typeof url!=="string" || !/^[1-9]\d{0,19}$/.test(repositoryId || "")) return null;
+    const {repository,pr,head,submission}=receipt;
+    const prefix="https://r"+repositoryId+"-bench-pr-"+pr+".";
+    const suffix=".pages.dev/"+repository+"/"+head+"/"+submission.run+"-"+submission.attempt+"/comparison.svg";
+    return url.startsWith(prefix) && url.endsWith(suffix) &&
+        /^[a-z0-9-]+$/.test(url.slice(prefix.length,-suffix.length)) ? url : null;
+}
+
+function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs"), delivery = {}) {
     verifyReceipt(receipt);
     const {base, head, repository, engine, complete, cases, submission} = receipt;
     const {badge, centered, esc, table} = helpers;
@@ -105,11 +114,23 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
     const original = cases.find(row => row.id === "NetworkerBase" && row.status === "measured");
     const proposed = cases.find(row => row.id === "NetworkerCandidate" && row.status === "measured");
     const ratio = original && proposed ? stats(proposed.trials).median / stats(original.trials).median : null;
+    const asset=validId(delivery.artifact) ? "https://github.com/"+repository+"/actions/runs/"+
+        submission.run+"/artifacts/"+delivery.artifact : null;
+    const image=chartAddress(delivery.image,receipt,delivery.repositoryId);
+    const actions=[
+        badge(theme,"actions","benchmark run","workflow.1","githubactions",runUrl),
+        ...(asset?[badge(theme,"download","benchmarks","workflow.2","lu:Package",asset)]:[]),
+    ];
     const contents = [
+        centered(actions),
+        "",
+        ...(image ? ['<p align="center"><img width="100%" src="'+esc(image)+
+            '" alt="Studio median and P95 round-trip time relative to Networker source"></p>',"",
+            '<p align="center">Reliable client-server round trip<br>Roblox Studio <code>'+esc(engine)+
+            '</code><br>Ratios relative to Networker source. Lower is faster.</p>',""] : []),
         centered([
             badge(theme, "studio", complete ? "submitted" : "partial", complete ? "success.1" : "warning.1",
                 complete ? "lu:Check" : "lu:Clock", runUrl),
-            badge(theme, "evidence", "submission run", "workflow.2", "githubactions", runUrl),
         ]),
         "",
         "Roblox Studio " + engine + " | Reliable client-server round trip | Submitted by `" + submission.actor + "`",
@@ -140,7 +161,8 @@ async function publish(receipt, env, api, owned, theme, helpers) {
             p.head.repo?.full_name === repository;
     };
     if (!await current()) return "stale";
-    const section = render(receipt, theme ?? await require("../reporting/badges.cjs").load(repository), helpers);
+    const section = render(receipt, theme ?? await require("../reporting/badges.cjs").load(repository), helpers,
+        {image:env.STUDIO_CHART_IMAGE,repositoryId:env.GITHUB_REPOSITORY_ID,artifact:Number(env.STUDIO_EVIDENCE_ARTIFACT)});
     const comments = await api("GET", prefix + "/issues/" + pr + "/comments?per_page=100",
         undefined, true, env.GH_READ_TOKEN);
     const exact = "/commit/" + head + ")";
@@ -159,7 +181,7 @@ async function publish(receipt, env, api, owned, theme, helpers) {
     return "published";
 }
 
-module.exports = {publish, render, restore, stats, pending};
+module.exports = {publish, render, restore, stats, pending, verifyReceipt, labels, chartAddress};
 if (require.main === module) {
     Promise.resolve().then(() => {
         const file = process.argv[2];

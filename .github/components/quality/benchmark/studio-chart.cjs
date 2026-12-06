@@ -1,0 +1,69 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const {execFileSync}=require("node:child_process");
+const {stats,verifyReceipt,labels:reportLabels}=require("./studio-feedback.cjs");
+const template=path.resolve("build/studio-template/.github/components/quality/benchmark");
+const directory="build/studio-submission";
+const svgName="comparison-extra.svg";
+const specName="comparison-extra.json";
+
+function chartSpec(receipt) {
+    verifyReceipt(receipt);
+    const measured=receipt.cases.filter(row=>row.status==="measured");
+    const base=measured.find(row=>row.id==="NetworkerBase");
+    if (!base || measured.length<2 || measured.length>32) return null;
+    const candidate=measured.find(row=>row.id==="NetworkerCandidate");
+    const ordered=[...(candidate ? [candidate] : []),base,...measured.filter(row=>row!==base&&row!==candidate)];
+    const reference=stats(base.trials);
+    const names=ordered.map(row=>Object.hasOwn(reportLabels,row.id)?reportLabels[row.id]:row.id);
+    const values=ordered.map(row=>{
+        const observation=stats(row.trials);
+        return [observation.median/reference.median,observation.p95/reference.p95];
+    });
+    return {version:1,categories:["Median RTT","P95 RTT"],series:names,
+        panels:[{title:"Studio round trip / Networker source",values}]};
+}
+
+function render(receipt,env) {
+    const spec=chartSpec(receipt);
+    if (!spec) return;
+    fs.writeFileSync(path.join(directory,specName),JSON.stringify(spec)+"\n",{flag:"wx"});
+    execFileSync("bash",[path.join(template,"render.sh"),directory,"extra"],{stdio:"inherit"});
+    fs.appendFileSync(env.GITHUB_OUTPUT,"has_chart=true\n");
+}
+
+async function publish(receipt,env) {
+    verifyReceipt(receipt);
+    const {repository,pr,head,base,submission}=receipt;
+    if (env.GITHUB_ACTIONS!=="true" || env.GITHUB_EVENT_NAME!=="issue_comment" ||
+        !env.CI_DEFAULT_BRANCH || env.GITHUB_REF!=="refs/heads/"+env.CI_DEFAULT_BRANCH ||
+        env.GITHUB_SHA!==base || env.GITHUB_REPOSITORY!==repository ||
+        env.BENCHMARK_HEAD!==head || env.BENCHMARK_PR!==String(pr) ||
+        env.GITHUB_RUN_ID!==String(submission.run) || env.GITHUB_RUN_ATTEMPT!==String(submission.attempt))
+        throw Error("Unexpected Studio chart publication context");
+    const endpoint="repos/"+repository+"/pulls/"+pr;
+    const current=JSON.parse(execFileSync("gh",["api",endpoint],{encoding:"utf8"}));
+    if (current?.state!=="open" || current.draft || current.head?.sha!==head ||
+        current.base?.sha!==base || current.base?.ref!==env.CI_DEFAULT_BRANCH ||
+        current.base?.repo?.full_name!==repository || current.head?.repo?.full_name!==repository) return;
+    const settings=require(path.resolve("build/studio-ci/packages/documentation/config.cjs")).settings;
+    const {cloudflareDeploy}=require(path.resolve("build/studio-ci/packages/documentation/publish.cjs"));
+    const {publishValidated}=require(path.join(template,"preview-image.cjs"));
+    const settingsData=settings("config/benchmark-previews.toml",env);
+    if (!settingsData.enabled || !settingsData.shared) throw Error("Expected the existing shared benchmark preview");
+    const svg=fs.readFileSync(path.join(directory,svgName),"utf8");
+    const url=await publishValidated({repository,repositoryId:env.GITHUB_REPOSITORY_ID,pr:String(pr),head,
+        run:String(submission.run),attempt:String(submission.attempt)},{"comparison.svg":svg},
+        (alias,staging)=>cloudflareDeploy(settingsData,{alias,sha:head},{...env,GITHUB_OUTPUT:"",PREVIEW_DIRECTORY:staging}));
+    fs.appendFileSync(env.GITHUB_OUTPUT,"image="+url+"\n");
+}
+
+module.exports={chartSpec};
+if(require.main===module) Promise.resolve().then(()=>{
+    const receipt=JSON.parse(fs.readFileSync(path.join(directory,"receipt.json"),"utf8"));
+    if(process.argv[2]==="render") return render(receipt,process.env);
+    if(process.argv[2]==="publish") return publish(receipt,process.env);
+    throw Error("Expected render or publish");
+}).catch(e=>{console.error(e.message);process.exitCode=1;});
