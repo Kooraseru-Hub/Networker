@@ -4,6 +4,8 @@ const fs = require("node:fs");
 const Badge = require("../reporting/badges.cjs");
 const {prReport} = require("./competitor-report.cjs");
 const mark = /<!-- networker-competitors:v1 ([a-f0-9]{40}) ([a-f0-9]{40}) ([1-9]\d*) -->[\s\S]*?<!-- \/networker-competitors -->/;
+const pairedMark = /<!-- scaffold-pr-benchmark:v1 ([a-f0-9]{40}) ([a-f0-9]{40}) ([1-9][0-9]*) -->[\s\S]*?<!-- \/scaffold-pr-benchmark -->/;
+const previousNotice = "**Previous verified result.** This chart is from an earlier measurement. See Validation for the current checks.";
 const sha = /^[a-f0-9]{40}$/;
 const id = /^[1-9]\d*$/;
 
@@ -17,6 +19,18 @@ function restore(body, old, head, base) {
     const current = mark.exec(old || "");
     const paired = current && body.includes("<!-- scaffold-pr-benchmark:v1 " + head + " " + base + " " + current[3] + " -->");
     return insert(body,paired && current[1] === head && current[2] === base && current[0].length <= 38000 ? current[0] : "");
+}
+
+function retainPrevious(body, prior) {
+    const old = pairedMark.exec(prior || "");
+    if (!old || old[0].length > 16000) return body;
+    const paired = old[0].replace(previousNotice + "\n\n", "").replace(
+        "### Benchmark Results\n\n", "### Benchmark Results\n\n" + previousNotice + "\n\n");
+    const clean = insert(body.replace(new RegExp(pairedMark.source + "\n{0,2}"), ""),"");
+    const boundary = /^### Validation$/m.exec(clean);
+    if (!boundary) return body;
+    const withPaired = [clean.slice(0,boundary.index).trimEnd(),paired,clean.slice(boundary.index)].filter(Boolean).join("\n\n");
+    return restore(withPaired, prior, old[1], old[2]);
 }
 
 async function publish(primary, extra, env, api, owned, theme) {
@@ -40,7 +54,15 @@ async function publish(primary, extra, env, api, owned, theme) {
     const match = comments.find(c => owned(c,env.BENCHMARK_APP) && c.body.includes(pairedMarker));
     if (!match || !await current()) return;
     const section = extra ? await renderSection(extra, env, theme) : "";
-    const body = insert(match.body,section);
+    const origin = primary.reusedFrom;
+    const validOrigin = origin && id.test(origin.run || "") && id.test(origin.attempt || "") &&
+        sha.test(origin.base || "") && sha.test(origin.head || "") && origin.engine === engine;
+    const latest = validOrigin ? match.body.replace("### Benchmark Results\n\n",
+        "### Benchmark Results\n\n**Reused verified result.** [Run " + origin.run + ", attempt " + origin.attempt +
+        "](https://github.com/" + repository + "/actions/runs/" + origin.run + "/attempts/" + origin.attempt +
+        ") measured base `" + origin.base.slice(0,12) + "` and candidate `" + origin.head.slice(0,12) +
+        "` with identical benchmark inputs.\n\n") : match.body;
+    const body = insert(latest,section);
     if (body !== match.body) await api("PATCH",prefix + "/issues/comments/" + match.id,{body});
 }
 
@@ -60,7 +82,7 @@ async function renderSection(extra, env, theme) {
         "### Competitor Benchmarks", "", body, "", "<!-- /networker-competitors -->"].join("\n");
 }
 
-module.exports = {restore,publish,renderSection};
+module.exports = {restore,retainPrevious,publish,renderSection};
 if (require.main === module) {
     const {api,owned} = require("../code-review/summary.cjs");
     const read = name => JSON.parse(fs.readFileSync("build/pr-benchmark/" + name + ".json","utf8"));

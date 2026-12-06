@@ -124,3 +124,50 @@ test("PR import evidence accepts one fresh task per pin and keeps dynamic codec 
     assert.ok(!chartSpec(comparisons).series.includes("Jolt"));
     assert.throws(() => prReport(comparisons, {engine:engineId, theme, imports, head}), /Incomplete import/);
 });
+
+test("PR cache distinguishes fixture and engine changes from unchanged revisions", () => {
+    const {identity,reissue} = require("../../.github/components/quality/benchmark/pr-cache.cjs");
+    const {caseKey} = require("../../.github/components/quality/benchmark/competitors-pr.cjs");
+    const settings = {source:"source/Networker",harness:"tests/Pair.luau",placeVersion:"5",destination:{placeId:"1",universeId:"2"}};
+    const transport = "e".repeat(40), sameTree = () => "a".repeat(40);
+    const newer = "d".repeat(40);
+    const key = identity(base,head,settings,sameTree,transport);
+    assert.equal(identity(base,newer,settings,sameTree,transport),key);
+    assert.notEqual(identity(base,newer,settings,(commit,file) =>
+        file.endsWith("competitors.json") ? "c".repeat(40) : sameTree(),transport),key);
+    const bytes = Buffer.from("package and runtime dependencies");
+    const fixture = caseKey("import",bytes,"require",engineId,settings,transport);
+    assert.notEqual(caseKey("import",bytes,"require","0.750",settings,transport),fixture);
+    assert.notEqual(caseKey("import",Buffer.from("new pin"),"require",engineId,settings,transport),fixture);
+    assert.notEqual(caseKey("import",bytes,"require",engineId,settings,transport,{revision:"old"}),
+        caseKey("import",bytes,"require",engineId,settings,transport,{revision:"new"}));
+
+    const {comparisonCompetitors} = require("../network/benchmarks/codec-results.cjs");
+    const started = "2026-12-06T04:00:00Z";
+    const result = {version:1,scope:"pr",base,head,pr,repository,run,attempt,engine:engineId,started};
+    const extra = {...result,comparisons:comparisonCompetitors.map(make),imports:[{name:"Networker",revision:head}]};
+    const current = {base,head:newer,pr,repository,run:"999",attempt:"1"};
+    const cached = reissue({key,result,competitors:extra},current,key,Date.parse(started)+1000);
+    assert.equal(cached.result.head,newer);
+    assert.equal(cached.result.reusedFrom.head,head);
+    assert.equal(cached.result.reusedFrom.run,run);
+    assert.equal(cached.competitors.imports[0].revision,newer);
+    assert.equal(reissue({key,result,competitors:extra},current,key,Date.parse(started)+86400001),null);
+    assert.throws(() => reissue({key,result,competitors:extra},{...current,pr:"999"},key),/mismatched/);
+});
+
+test("failed or missing measurements retain a labelled previous chart", () => {
+    const {retainPrevious} = require("../../.github/components/quality/benchmark/competitor-feedback.cjs");
+    const old = [
+        "<!-- scaffold-pr-benchmark:v1 " + head + " " + base + " " + run + " -->",
+        "### Benchmark Results", "", "<img src=\"https://example.test/chart.svg\">",
+        "<!-- /scaffold-pr-benchmark -->",
+        "<!-- networker-competitors:v1 " + head + " " + base + " " + run + " -->",
+        "### Competitor Benchmarks", "<!-- /networker-competitors -->",
+    ].join("\n");
+    const failure = "### Validation\n\nFailed";
+    const retained = retainPrevious(failure,old);
+    assert.match(retained,/Previous verified result[\s\S]*chart\.svg[\s\S]*Competitor Benchmarks[\s\S]*Validation\n\nFailed/);
+    assert.equal(retainPrevious(retained,retained),retained);
+    assert.equal(retainPrevious(failure,""),failure);
+});

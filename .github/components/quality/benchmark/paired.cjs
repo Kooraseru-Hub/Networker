@@ -146,7 +146,7 @@ function status(env) {
     execFileSync("gh",["api","--method","POST","repos/"+repo+"/statuses/"+head,"--input","-"], {
         input: JSON.stringify({state:measured?"success":"failure",context:"Paired Benchmark",
             target_url:"https://github.com/"+repo+"/actions/runs/"+run,
-            description:measured?"Roblox measurement complete":"No verified Roblox measurement"}),
+            description:measured?(receipt.reusedFrom?"Verified Roblox measurement reused":"Roblox measurement complete"):"No verified Roblox measurement"}),
         encoding:"utf8",timeout:45000,maxBuffer:1024*1024,
     });
 }

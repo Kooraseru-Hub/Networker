@@ -150,6 +150,8 @@ jobs:
       head: ${{ needs.benchmark-access.outputs.head }}
     secrets:
       ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+      RCLONE_OAUTH: ${{ secrets.RCLONE_OAUTH }}
+      RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
   preview-pr-summary:
     name: Preview PR summary without posting
     if: inputs.target == 'preview-pr-summary'
