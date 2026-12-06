@@ -143,10 +143,14 @@ function status(env) {
     const receipt = fs.existsSync(OUTPUT+"/result.json") ? JSON.parse(fs.readFileSync(OUTPUT+"/result.json","utf8")) : null;
     const measured = receipt?.version === 1 && receipt.scope === "pr" && receipt.repository === repo &&
         receipt.run === run && receipt.attempt === attempt && receipt.head === head && receipt.base === base && receipt.pr === pr;
+    const extraFile = OUTPUT+"/competitors.json";
+    const extra = measured && fs.existsSync(extraFile) ? JSON.parse(fs.readFileSync(extraFile,"utf8")) : null;
+    const caseFailures = extra?.run === run && extra?.attempt === attempt && extra?.head === head &&
+        extra?.base === base && Array.isArray(extra.failures) && extra.failures.length > 0;
     execFileSync("gh",["api","--method","POST","repos/"+repo+"/statuses/"+head,"--input","-"], {
-        input: JSON.stringify({state:measured?"success":"failure",context:"Paired Benchmark",
+        input: JSON.stringify({state:measured&&!caseFailures?"success":"failure",context:"Paired Benchmark",
             target_url:"https://github.com/"+repo+"/actions/runs/"+run,
-            description:measured?(receipt.reusedFrom?"Verified Roblox measurement reused":"Roblox measurement complete"):"No verified Roblox measurement"}),
+            description:caseFailures?"Some benchmark cases failed; partial results available":measured?(receipt.reusedFrom?"Verified Roblox measurement reused":"Roblox measurement complete"):"No verified Roblox measurement"}),
         encoding:"utf8",timeout:45000,maxBuffer:1024*1024,
     });
 }
