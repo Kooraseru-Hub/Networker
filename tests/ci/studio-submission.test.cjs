@@ -1,0 +1,52 @@
+"use strict";
+
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const {request,authorize,bindArtifact,fixtureName}=require("../../.github/components/quality/benchmark/studio-submission.cjs");
+
+const repository="Kooraseru-Hub/Networker";
+const base="a".repeat(40), head="b".repeat(40);
+const user={type:"User",id:17,login:"reviewer"};
+const env={GITHUB_REPOSITORY:repository,GITHUB_EVENT_NAME:"issue_comment",GITHUB_REF:"refs/heads/source",
+    GITHUB_SHA:base,GITHUB_RUN_ID:"200",GITHUB_RUN_ATTEMPT:"1",GITHUB_ACTOR:user.login,
+    GITHUB_TRIGGERING_ACTOR:user.login,CI_DEFAULT_BRANCH:"source"};
+const root="repos/"+repository, actions=root+"/actions";
+const body="/benchmark studio submit 100 300\n\n```text\nRAW STUDIO LOG\n```";
+const comment={id:99,user,issue_url:"https://api.github.com/"+root+"/issues/29",body,updated_at:"date"};
+const event={action:"created",issue:{number:29,pull_request:{}},comment};
+const repo={full_name:repository};
+const facts={
+    [root+"/issues/comments/99"]:comment,
+    [root+"/collaborators/reviewer/permission"]:{role_name:"triage",user},
+    [root+"/pulls/29"]:{number:29,state:"open",draft:false,base:{sha:base,repo,ref:"source"},head:{sha:head,repo}},
+    [root+"/git/ref/heads/source"]:{object:{sha:base}},
+    [actions+"/runs/100"]:{id:100,event:"issue_comment",path:".github/workflows/studio-benchmark.yml",
+        head_branch:"source",head_sha:base,head_repository:repo,status:"completed",conclusion:"success",run_attempt:1},
+    [actions+"/artifacts/300"]:{id:300,workflow_run:{id:100,head_sha:base},expired:false,
+        name:fixtureName(29,head,1),size_in_bytes:1024,digest:"sha256:"+"c".repeat(64)},
+};
+const read=(changed={})=>key=>Object.hasOwn(changed,key)?changed[key]:facts[key];
+
+test("accepts only one bounded prepare or submit command",()=>{
+    assert.deepEqual(request("/benchmark studio prepare"),{mode:"prepare"});
+    assert.deepEqual(request(body),{mode:"submit",run:100,artifact:300,raw:"RAW STUDIO LOG"});
+    for(const input of ["hello","/benchmark studio submit 1 2\nraw",body+"\nextra",
+        body.replace("100","9007199254740999"),body.replace("RAW","x".repeat(62100))]) assert.throws(()=>request(input));
+});
+
+test("authenticates triage, the original PR comment and its exact pair",()=>{
+    const a=authorize(env,event,read());
+    assert.deepEqual([a.repository,a.pr,a.base,a.head,a.actor,a.permission],[repository,29,base,head,"reviewer","triage"]);
+    assert.throws(()=>authorize(env,event,read({[root+"/collaborators/reviewer/permission"]:{role_name:"read",user}})),/Triage/);
+    assert.throws(()=>authorize({...env,GITHUB_TRIGGERING_ACTOR:"someone-else"},event,read()),/actor/);
+    assert.throws(()=>authorize(env,event,read({[root+"/issues/comments/99"]:{...comment,updated_at:"later"}})),/changed/);
+    assert.throws(()=>authorize(env,event,read({[root+"/git/ref/heads/source"]:{object:{sha:head}}})),/accepted source/);
+});
+
+test("binds an immutable artifact to the successful trusted workflow and PR pair",()=>{
+    const a=authorize(env,event,read());
+    assert.deepEqual(bindArtifact(a,"source",read()),{run:100,artifact:300});
+    for(const patch of [{expired:true},{name:fixtureName(30,head,1)},{digest:""},{workflow_run:{id:102,head_sha:base}}])
+        assert.throws(()=>bindArtifact(a,"source",read({[actions+"/artifacts/300"]:{...facts[actions+"/artifacts/300"],...patch}})),/exact PR/);
+    assert.throws(()=>bindArtifact(a,"source",read({[actions+"/runs/100"]:{...facts[actions+"/runs/100"],event:"pull_request"}})),/Untrusted/);
+});
