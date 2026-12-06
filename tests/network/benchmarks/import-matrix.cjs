@@ -18,7 +18,11 @@ ${Object.hasOwn(setup, name) ? setup[name] : ""}
 local started = os.clock()
 local ok, value = pcall(require, target)
 local cold = os.clock() - started
-if not ok then warn("Import failed: " .. tostring(value)) print("IMPORT_${nonce} FAILED") return end
+if not ok then
+    local detail = string.sub(string.gsub(tostring(value), "%c", " "), 1, 500)
+    print("IMPORT_${nonce} FAILED " .. detail)
+    return
+end
 print(string.format("IMPORT_${nonce} COLD %.9f", cold))
 for _, count in { ${counts.join(", ")} } do
     local result
@@ -34,6 +38,11 @@ function parse(lines, nonce) {
     const prefix = "IMPORT_" + nonce + " ";
     const values = lines.filter(line => line.startsWith(prefix)).map(line => line.slice(prefix.length));
     if (values.length === 1 && values[0] === "FAILED") return { status: "require-failed" };
+    if (values.length === 1 && values[0].startsWith("FAILED ")) {
+        const detail = values[0].slice("FAILED ".length);
+        if (detail.length > 500 || /[\x00-\x1f\x7f]/.test(detail)) throw Error("Invalid import diagnostic");
+        return { status: "require-failed", detail };
+    }
     if (values.length !== counts.length + 2 || values.at(-1) !== "COMPLETE") throw Error("Incomplete import trial");
     const read = value => {
         if (!/^\d+\.\d+$/.test(value) || !Number.isFinite(Number(value))) throw Error("Invalid import timing");

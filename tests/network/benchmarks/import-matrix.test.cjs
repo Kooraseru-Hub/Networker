@@ -7,6 +7,7 @@ test("import timings require cold, all warm counts and completion; failures are 
     const rows = ["COLD 0.001", ...[1,16,256,4096].map(n => "WARM " + n + " 0.002"), "COMPLETE"].map(x => prefix + x);
     assert.equal(parse(rows, nonce).warm.length, 4);
     assert.deepEqual(parse([prefix + "FAILED"], nonce), {status:"require-failed"});
+    assert.deepEqual(parse([prefix + "FAILED missing fixture"], nonce), {status:"require-failed",detail:"missing fixture"});
     assert.throws(() => parse(rows.slice(1), nonce));
     assert.throws(() => parse([...rows, rows[0]], nonce));
     assert.throws(() => script("bad name", nonce));
@@ -20,7 +21,7 @@ test("source fixtures resolve dependency-scoped packages without changing PR fix
     assert.match(script("Red", nonce), /local parent = game:GetService\("ReplicatedStorage"\)/);
     assert.match(script("Red", nonce), /parent:FindFirstChild\("RedFixture"\) or parent/);
     assert.match(script("Red", nonce, true), /local parent = root/);
-    assert.match(script("Remo", nonce), /warn\("Import failed: " \.\. tostring\(value\)\)/);
+    assert.match(script("Remo", nonce), /print\("IMPORT_[a-f0-9]{32} FAILED " \.\. detail\)/);
 });
 
 test("source measurement retries an engine mismatch and rejects mismatched data", async () => {
