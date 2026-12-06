@@ -14,3 +14,11 @@ test("import timings require cold, all warm counts and completion; failures are 
     assert.match(script("RoExpress", nonce, true), /RoExpressRemote[\s\S]*RoExpressUnreliable[\s\S]*local started/);
     assert.doesNotMatch(script("Networker", nonce), /Instance.new/);
 });
+
+test("source fixtures resolve dependency-scoped packages without changing PR fixtures", () => {
+    const nonce = "a".repeat(32);
+    assert.match(script("Red", nonce), /local parent = game:GetService\("ReplicatedStorage"\)/);
+    assert.match(script("Red", nonce), /parent:FindFirstChild\("RedFixture"\) or parent/);
+    assert.match(script("Red", nonce, true), /local parent = root/);
+    assert.match(script("Remo", nonce), /warn\("Import failed: " \.\. tostring\(value\)\)/);
+});
