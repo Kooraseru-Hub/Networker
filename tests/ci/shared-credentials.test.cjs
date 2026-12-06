@@ -101,7 +101,17 @@ test("persistent storage is an explicit accepted-branch operation, not a prerequ
  assert.match(storage,/RCLONE_OAUTH: \$\{\{ secrets\.RCLONE_OAUTH \}\}/);
  assert.match(storage,/name: persistent-storage-receipt/);
  assert.doesNotMatch(storage,/rclone (?:sync|purge|delete)|GITHUB_STEP_SUMMARY/);
- for(const name of ["ci","build","validate","review","preview"])assert.doesNotMatch(workflow(name),/RCLONE_OAUTH|RCLONE_CLIENT_SECRET/);
+ for(const name of ["ci","build","validate","preview"])assert.doesNotMatch(workflow(name),/RCLONE_OAUTH|RCLONE_CLIENT_SECRET/);
+ const review=workflow("review"),benchmark=review.split("\n  pr-benchmark:\n")[1].split("\n  preview:\n")[0];
+ assert.doesNotMatch(review.replace(benchmark,""),/RCLONE_OAUTH|RCLONE_CLIENT_SECRET/);
+ assert.match(benchmark,/needs: \[resolve, benchmark-access\][\s\S]*allowed == 'true'/);
+ const runner=workflow("pr-benchmark");
+ assert.match(runner,/if: github\.ref_name == github\.event\.repository\.default_branch/);
+ const secretSteps=runner.split("\n      - ").slice(1).filter(step=>/secrets\.RCLONE_/.test(step));
+ assert.equal(secretSteps.length,2);
+ assert.match(secretSteps[0],/id: cache[\s\S]*steps\.inputs\.outputs\.relevant == 'true'[\s\S]*pr-cache\.cjs load/);
+ assert.match(secretSteps[1],/steps\.measure-competitors\.outcome == 'success'[\s\S]*pr-cache\.cjs save/);
+ assert.doesNotMatch(runner,/secrets: inherit|ref: \$\{\{ inputs\.head/);
 });
 
 
