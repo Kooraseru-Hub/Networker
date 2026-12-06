@@ -139,6 +139,8 @@ test("PR cache distinguishes fixture and engine changes from unchanged revisions
     const fixture = caseKey("import",bytes,"require",engineId,settings,transport);
     assert.notEqual(caseKey("import",bytes,"require","0.750",settings,transport),fixture);
     assert.notEqual(caseKey("import",Buffer.from("new pin"),"require",engineId,settings,transport),fixture);
+    assert.notEqual(caseKey("import",bytes,"require",engineId,settings,transport,{revision:"old"}),
+        caseKey("import",bytes,"require",engineId,settings,transport,{revision:"new"}));
 
     const {comparisonCompetitors} = require("../network/benchmarks/codec-results.cjs");
     const started = "2026-12-06T04:00:00Z";

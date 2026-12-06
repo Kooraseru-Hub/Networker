@@ -79,9 +79,9 @@ function script(name) {
     ].join("\n");
 }
 
-function caseKey(kind, fixtureBytes, script, engineId, settings, transport) {
+function caseKey(kind, fixtureBytes, script, engineId, settings, transport, pin) {
     return createHash("sha256")
-        .update(JSON.stringify({kind,script,engineId,destination:settings.destination,version:settings.placeVersion,transport}))
+        .update(JSON.stringify({kind,script,engineId,destination:settings.destination,version:settings.placeVersion,transport,pin}))
         .update(fixtureBytes).digest("hex");
 }
 
@@ -89,12 +89,21 @@ function caseOrigin(previous, row) {
     return row.reusedFrom ?? {base:previous.base,head:previous.head,run:previous.run,attempt:previous.attempt,engine:previous.engine};
 }
 
+function importScript(name, nonce) {
+    return [...preamble,
+        'root.Parent = game:GetService("ReplicatedStorage")',
+        'print("BENCHMARK_ENGINE " .. version())',
+        ImportMatrix.script(name, nonce, true),
+    ].join("\n");
+}
+
 async function measureImports(session, readFixture, engineId, head, settings, transport, previous) {
     const rows = [];
     const imports = [{name:"Networker",revision:head}, ...pinnedImports];
     for (const spec of imports) {
         const bytes = readFixture(spec.name === "Networker" ? spec.name : spec.name + "-import");
-        const fingerprint = caseKey("import",bytes,ImportMatrix.script(spec.name,"0".repeat(32),true),engineId,settings,transport);
+        const pin = spec.name === "Networker" ? undefined : spec;
+        const fingerprint = caseKey("import",bytes,importScript(spec.name,"0".repeat(32)),engineId,settings,transport,pin);
         const prior = previous?.imports?.find(row => row.name === spec.name && row.fingerprint === fingerprint &&
             row.status === "measured" && Number.isFinite(row.coldSeconds) && row.coldSeconds >= 0);
         if (prior) {
@@ -102,12 +111,7 @@ async function measureImports(session, readFixture, engineId, head, settings, tr
             continue;
         }
         const nonce = randomBytes(16).toString("hex");
-        const run = [...preamble,
-            'root.Parent = game:GetService("ReplicatedStorage")',
-            'print("BENCHMARK_ENGINE " .. version())',
-            ImportMatrix.script(spec.name, nonce, true),
-        ].join("\n");
-        const lines = await session.runTask(bytes, run);
+        const lines = await session.runTask(bytes, importScript(spec.name, nonce));
         if (engine(lines) !== engineId) throw Error("Roblox engine changed before import measurement");
         rows.push({name: spec.name, revision: spec.revision, trial: 1, fingerprint, ...ImportMatrix.parse(lines, nonce)});
     }
@@ -131,7 +135,7 @@ async function measure(settings,env) {
     for (const name of competitors) {
         const bytes = readFixture(name);
         const runScript = script(name);
-        const fingerprint = caseKey("codec",bytes,runScript,paired.engine,settings,transport);
+        const fingerprint = caseKey("codec",bytes,runScript,paired.engine,settings,transport,pinnedImports.find(spec => spec.name === name));
         const prior = previous?.comparisons?.find(row => row.competitor === name && row.fingerprint === fingerprint);
         if (prior) {
             comparisons.push({...prior,reusedFrom:caseOrigin(previous,prior)});
