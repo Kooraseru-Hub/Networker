@@ -61,7 +61,7 @@ function render({repository,pr,sha,status,run,preview,reviewResult,previewResult
  }
  return rows.join("\n").replace(/—/g,"–").replace(/·/g,",");
 }
-async function sync({repository,pr,sha,status,run,reviewResult,previewResult,theme,appSlug='',legacyToken,readToken},request) {
+async function sync({repository,pr,sha,status,run,reviewResult,previewResult,theme,appSlug='',legacyToken,readToken,benchmarkComparison},request) {
   if(!/^[\w.-]+\/[\w.-]+$/.test(repository)||!/^\d+$/.test(pr)||!SHA.test(sha)||
     !["pending","success","failure"].includes(status)||(run&&!/^\d+$/.test(run)))throw Error("Invalid PR summary context");
   const base="/repos/"+repository;
@@ -92,7 +92,9 @@ async function sync({repository,pr,sha,status,run,reviewResult,previewResult,the
   const component = require("node:path").resolve("build/benchmark-template/.github/components/quality/benchmark/feedback.cjs");
   const benchmark = require("node:fs").existsSync(component) ?
     require(component).restore(generated,prior?.body,sha,baseSha) : generated;
-  const body = Competitors.restore(benchmark,prior?.body,sha,baseSha);
+  const body = benchmarkComparison ?
+    Competitors.restore(benchmark,prior?.body,sha,baseSha) :
+    Competitors.retainPrevious(generated,prior?.body);
   if(previous){
     if(previous.body!==body)await request("PATCH",base+"/issues/comments/"+previous.id,{body});
   }else{
@@ -113,5 +115,5 @@ module.exports={sync,render,deployed,owned,api};
 if(require.main===module){
   const appSlug=process.env.SUMMARY_APP_SLUG;
   if(!appSlug){console.error("Missing authenticated feedback App identity");process.exitCode=1;}
-  else sync({repository:process.env.GITHUB_REPOSITORY,pr:process.env.PR_NUMBER,sha:process.env.REQUEST_SHA,status:process.env.CI_STATUS,run:process.env.CI_RUN_ID,reviewResult:process.env.REVIEW_RESULT,previewResult:process.env.PREVIEW_RESULT,appSlug,legacyToken:process.env.GH_LEGACY_TOKEN,readToken:process.env.GH_READ_TOKEN},api).catch(e=>{console.error(e.message);process.exitCode=1});
+  else sync({repository:process.env.GITHUB_REPOSITORY,pr:process.env.PR_NUMBER,sha:process.env.REQUEST_SHA,status:process.env.CI_STATUS,run:process.env.CI_RUN_ID,reviewResult:process.env.REVIEW_RESULT,previewResult:process.env.PREVIEW_RESULT,appSlug,legacyToken:process.env.GH_LEGACY_TOKEN,readToken:process.env.GH_READ_TOKEN,benchmarkComparison:process.env.BENCHMARK_COMPARISON},api).catch(e=>{console.error(e.message);process.exitCode=1});
 }

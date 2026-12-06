@@ -1,7 +1,8 @@
 "use strict";
 
-const {randomBytes} = require("node:crypto");
+const {createHash,randomBytes} = require("node:crypto");
 const fs = require("node:fs");
+const {execFileSync} = require("node:child_process");
 const path = require("node:path");
 const {fetchPackage,moduleTree} = require("../../../../tests/network/benchmarks/imports.cjs");
 const {comparisonCompetitors: competitors,parseCodec,engine} = require("../../../../tests/network/benchmarks/codec-results.cjs");
@@ -25,16 +26,18 @@ function packageNode(name, tree) {
     return node(name,tree.head === null ? undefined : tree.head,children);
 }
 
-function fixture(name, settings, head, { encode, readTree }, imported) {
+function fixture(name, settings, head, { encode, readTree }, imported, importOnly = false) {
     const trusted = module => fs.readFileSync(path.join(benchmarkRoot,module + ".luau"));
     const children = [
-        ["Networker",readTree(head,settings.source,"Networker")],
         [name,packageNode(name,moduleTree(imported.sources))],
-        ["CodecComparison",node("CodecComparison",trusted("CodecComparison"))],
-        ["Workloads",node("Workloads",trusted("Workloads"))],
         ["License",node("License","return " + JSON.stringify([imported.license,...(imported.dependencies ?? []).map(dep => dep.license)].join("\n\n")))],
         ...(imported.dependencies ?? []).map(dep => [dep.name,packageNode(dep.name,moduleTree(dep.sources))]),
     ];
+    if (!importOnly) children.push(
+        ["Networker",readTree(head,settings.source,"Networker")],
+        ["CodecComparison",node("CodecComparison",trusted("CodecComparison"))],
+        ["Workloads",node("Workloads",trusted("Workloads"))]
+    );
     return encode(node("NetworkerCompetitorFixture",undefined,new Map(children)));
 }
 
@@ -49,7 +52,9 @@ function prepare(settings, head) {
         const depot = path.join(build,"git-" + name);
         try {
             const imported = fetchPackage(spec,depot);
-            fs.writeFileSync(path.join(build,name + ".rbxm"),fixture(name,settings,head,model,imported),{flag:"wx"});
+            fs.writeFileSync(path.join(build,name + "-import.rbxm"),fixture(name,settings,head,model,imported,true),{flag:"wx"});
+            if (competitors.includes(name))
+                fs.writeFileSync(path.join(build,name + ".rbxm"),fixture(name,settings,head,model,imported),{flag:"wx"});
         } finally {
             fs.rmSync(depot,{recursive:true,force:true});
         }
@@ -74,20 +79,41 @@ function script(name) {
     ].join("\n");
 }
 
-async function measureImports(session, fixture, engineId, head) {
+function caseKey(kind, fixtureBytes, script, engineId, settings, transport, pin) {
+    return createHash("sha256")
+        .update(JSON.stringify({kind,script,engineId,destination:settings.destination,version:settings.placeVersion,transport,pin}))
+        .update(fixtureBytes).digest("hex");
+}
+
+function caseOrigin(previous, row) {
+    return row.reusedFrom ?? {base:previous.base,head:previous.head,run:previous.run,attempt:previous.attempt,engine:previous.engine};
+}
+
+function importScript(name, nonce) {
+    return [...preamble,
+        'root.Parent = game:GetService("ReplicatedStorage")',
+        'print("BENCHMARK_ENGINE " .. version())',
+        ImportMatrix.script(name, nonce, true),
+    ].join("\n");
+}
+
+async function measureImports(session, readFixture, engineId, head, settings, transport, previous) {
     const rows = [];
     const imports = [{name:"Networker",revision:head}, ...pinnedImports];
-    // Each package still gets its own clean Roblox task. Source runs retain four trials.
     for (const spec of imports) {
+        const bytes = readFixture(spec.name === "Networker" ? spec.name : spec.name + "-import");
+        const pin = spec.name === "Networker" ? undefined : spec;
+        const fingerprint = caseKey("import",bytes,importScript(spec.name,"0".repeat(32)),engineId,settings,transport,pin);
+        const prior = previous?.imports?.find(row => row.name === spec.name && row.fingerprint === fingerprint &&
+            row.status === "measured" && Number.isFinite(row.coldSeconds) && row.coldSeconds >= 0);
+        if (prior) {
+            rows.push({...prior,revision:spec.revision,reusedFrom:caseOrigin(previous,prior)});
+            continue;
+        }
         const nonce = randomBytes(16).toString("hex");
-        const run = [...preamble,
-            'root.Parent = game:GetService("ReplicatedStorage")',
-            'print("BENCHMARK_ENGINE " .. version())',
-            ImportMatrix.script(spec.name, nonce, true),
-        ].join("\n");
-        const lines = await session.runTask(fixture(spec.name), run);
+        const lines = await session.runTask(bytes, importScript(spec.name, nonce));
         if (engine(lines) !== engineId) throw Error("Roblox engine changed before import measurement");
-        rows.push({name: spec.name, revision: spec.revision, trial: 1, ...ImportMatrix.parse(lines, nonce)});
+        rows.push({name: spec.name, revision: spec.revision, trial: 1, fingerprint, ...ImportMatrix.parse(lines, nonce)});
     }
     return rows;
 }
@@ -102,17 +128,29 @@ async function measure(settings,env) {
     const session = await openBinary({env:{...env,GITHUB_EVENT_NAME:"workflow_dispatch"},
         destination:settings.destination,version:settings.placeVersion,maxTasks:competitors.length + (pinnedImports.length + 1) * importTrials,timeoutMs:45*60000});
     const readFixture = name => fs.readFileSync(path.join(build,name + ".rbxm"));
+    const priorFile = "build/previous-pr-competitors.json";
+    const previous = fs.existsSync(priorFile) ? JSON.parse(fs.readFileSync(priorFile,"utf8")) : undefined;
+    const transport = execFileSync("git",["-C","build/ci-packages","rev-parse","HEAD"],{encoding:"utf8"}).trim();
     const comparisons = [];
     for (const name of competitors) {
-        const lines = await session.runTask(readFixture(name),script(name));
+        const bytes = readFixture(name);
+        const runScript = script(name);
+        const fingerprint = caseKey("codec",bytes,runScript,paired.engine,settings,transport,pinnedImports.find(spec => spec.name === name));
+        const prior = previous?.comparisons?.find(row => row.competitor === name && row.fingerprint === fingerprint);
+        if (prior) {
+            comparisons.push({...prior,reusedFrom:caseOrigin(previous,prior)});
+            continue;
+        }
+        const lines = await session.runTask(bytes,runScript);
         if (engine(lines) !== paired.engine) throw Error("Roblox engine changed before competitor comparison");
-        comparisons.push(parseCodec(lines,name));
+        comparisons.push({...parseCodec(lines,name),fingerprint});
     }
-    const imports = await measureImports(session, readFixture, paired.engine, head);
+    const imports = await measureImports(session, readFixture, paired.engine, head, settings, transport, previous);
+    console.log("Reused competitor comparisons: " + comparisons.filter(row => row.reusedFrom).length + "/" + comparisons.length +
+        "; reused imports: " + imports.filter(row => row.reusedFrom).length + "/" + imports.length);
     const theme = await Badge.load(repository);
     const runUrl = "https://github.com/" + repository + "/actions/runs/" + run;
-    const creditsUrl = "https://github.com/" + repository + "/blob/" + base + "/content/images/competitor-marks/README.md";
-    const contents = prReport(comparisons, {engine: paired.engine, theme, runUrl, creditsUrl, imports, importTrials, head});
+    const contents = prReport(comparisons, {engine: paired.engine, theme, runUrl, imports, importTrials, head});
     fs.writeFileSync(output + "/competitors.json",JSON.stringify({version:1,base,head,pr,repository,run,attempt,
         engine:paired.engine,comparisons,imports,importTrials},null,2) + "\n",{flag:"wx"});
     fs.writeFileSync(output + "/comparison-extra.json",JSON.stringify(chartSpec(comparisons)) + "\n",{flag:"wx"});
@@ -132,5 +170,5 @@ async function main(env) {
     else throw Error("Expected prepare or measure");
 }
 
-module.exports = {fixture,packageNode,script,engine};
+module.exports = {fixture,packageNode,script,engine,caseKey};
 if (require.main === module) main(process.env).catch(error => { console.error(error.message); process.exitCode = 1; });

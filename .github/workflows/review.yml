@@ -65,6 +65,8 @@ jobs:
       ci_run: ${{ needs.resolve.outputs.run }}
     secrets:
       ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+      RCLONE_OAUTH: ${{ secrets.RCLONE_OAUTH }}
+      RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
   preview:
     name: deploy preview
     needs: resolve
@@ -238,6 +240,7 @@ jobs:
           REQUEST_SHA: ${{ needs.resolve.outputs.sha }}
           CI_STATUS: ${{ needs.resolve.outputs.status }}
           CI_RUN_ID: ${{ needs.resolve.outputs.run }}
+          BENCHMARK_COMPARISON: ${{ needs.pr-benchmark.outputs.comparison }}
           PREVIEW_RESULT: ${{ needs.resolve.outputs.status != 'pending' && needs.preview.result || '' }}
         run: node .github/components/quality/code-review/summary.cjs
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

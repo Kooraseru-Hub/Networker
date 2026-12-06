@@ -107,6 +107,40 @@ function attemptPrefix(commit, attempt) {
     return "benchmarks/attempts/" + commit + "/" + attempt;
 }
 
+const importCachePrefix = "benchmarks/import-cache";
+const importCacheFile = "build/benchmark-import-cache/cached-imports.json";
+const importCacheLimit = 4 * 1024 * 1024;
+
+async function restoreImports(store) {
+    const prefix = importCachePrefix + "/";
+    const candidates = (await store.list(importCachePrefix)).flatMap(item => {
+        const match = /^([1-9][0-9]{0,19})-([1-9][0-9]{0,8})\/([a-f0-9]{64})\/imports\.json$/.exec(item.key.slice(prefix.length));
+        return item.key.startsWith(prefix) && match && item.bytes > 0 && item.bytes <= importCacheLimit ?
+            [{key:item.key, run:BigInt(match[1]), attempt:Number(match[2]), digest:match[3]}] : [];
+    }).sort((a,b) => a.run === b.run ? b.attempt - a.attempt : a.run > b.run ? -1 : 1);
+    const latest = candidates[0];
+    if (!latest) return;
+    await temporary(async file => {
+        await store.get(latest.key, file, latest.digest);
+        const raw = JSON.parse(await fs.readFile(file, "utf8"));
+        if (!Array.isArray(raw)) throw Error("Invalid stored root-import cache");
+        await fs.mkdir(path.dirname(importCacheFile), {recursive:true});
+        await fs.writeFile(importCacheFile, JSON.stringify(raw), {flag:"wx"});
+    });
+}
+
+async function saveImports(store, directory, attempt) {
+    const imports = JSON.parse(await fs.readFile(path.join(directory, "imports.json"), "utf8"));
+    if (!Array.isArray(imports.cache) || !imports.cache.length) return;
+    const bytes = Buffer.from(JSON.stringify(imports.cache) + "\n");
+    if (bytes.length > importCacheLimit) throw Error("Root-import cache exceeds maximum size");
+    await temporary(async file => {
+        const bundle = path.join(path.dirname(file), "imports.json");
+        await fs.writeFile(bundle, bytes);
+        await store.put(importCachePrefix + "/" + attempt, bundle);
+    });
+}
+
 async function main() {
     const env = process.env, mode = process.argv[2];
     if (!trusted(env)) throw Error("Trusted default-branch benchmark event required");
@@ -120,6 +154,8 @@ async function main() {
         if (mode === "load") {
             const reuse = env.BENCHMARK_FRESH !== "true";
             const status = reuse && await load(store,current,directory,identify) ? "cached" : "measure";
+            if (reuse && status === "measure" && current.outputs.includes("imports.json"))
+                await restoreImports(store);
             console.log("Benchmark decision: " + status + " (" + current.key + ")");
             await fs.appendFile(env.GITHUB_OUTPUT,"status=" + status + "\n");
         } else if (mode === "save") {
@@ -128,6 +164,7 @@ async function main() {
             const attempt = env.GITHUB_RUN_ID + "-" + env.GITHUB_RUN_ATTEMPT;
             const receipt = await save(store,current,directory,identify,attemptPrefix(env.GITHUB_SHA,attempt));
             console.log("Verified benchmark attempt: " + receipt.key);
+            if (current.outputs.includes("imports.json")) await saveImports(store, directory, attempt);
             // The legacy source cache remains the first measurement for these inputs.
             if (env.GITHUB_EVENT_NAME === "push" && !(await store.list(prefix(current))).length)
                 await save(store,current,directory,identify);

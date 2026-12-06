@@ -1,5 +1,5 @@
 "use strict";
-const { randomBytes } = require("node:crypto");
+const { createHash, randomBytes } = require("node:crypto");
 
 const counts = [1, 16, 256, 4096];
 const trials = 4;
@@ -46,18 +46,54 @@ function parse(lines, nonce) {
         return { count, seconds: read(values[i+1].slice(marker.length)) };
     }) };
 }
-async function measure(runTask, inventory) {
+// A fixture revision includes its selected root and independently pinned dependencies.
+function fingerprint({ engine, methodology, fixture, target, spec }) {
+    return createHash("sha256").update(JSON.stringify({ engine, methodology, fixture, target, spec })).digest("hex");
+}
+
+function reusable(rows) {
+    return Array.isArray(rows) && rows.length === trials && rows.every((row, index) =>
+        row.trial === index + 1 && row.status === "measured" &&
+        Number.isFinite(row.coldSeconds) && row.coldSeconds >= 0 &&
+        Array.isArray(row.warm) && row.warm.length === counts.length &&
+        row.warm.every(({count, seconds}, i) => count === counts[i] && Number.isFinite(seconds) && seconds >= 0));
+}
+
+async function measure(runTask, inventory, { keys = {}, previous = [], origin } = {}) {
     const names = ["Networker", ...inventory.filter(x => x.status === "prepared").map(x => x.name)];
     const rows = [];
+    const cached = new Map();
+    for (const name of names) {
+        if (!keys[name]) continue;
+        const record = previous.find(entry => entry.name === name && entry.key === keys[name] &&
+            /^[a-f0-9]{40}$/.test(entry.origin?.commit) && /^[1-9][0-9]*-[1-9][0-9]*$/.test(entry.origin?.attempt) &&
+            reusable(entry.rows));
+        if (record) cached.set(name, record);
+    }
+    const measured = new Map();
     // Independent task per package/trial; rotate order to reduce time bias.
     for (let trial = 1; trial <= trials; trial++) {
         const shift = (trial - 1) % names.length;
         for (const name of [...names.slice(shift), ...names.slice(0,shift)]) {
+            const earlier = cached.get(name);
+            if (earlier) {
+                rows.push({ ...earlier.rows[trial - 1], reusedFrom: earlier.origin });
+                continue;
+            }
             const nonce = randomBytes(16).toString("hex");
-            const result = parse(await runTask(script(name, nonce)), nonce);
-            rows.push({ name, trial, ...result });
+            const result = parse(await runTask(script(name, nonce), name, trial), nonce);
+            const row = { name, trial, ...result };
+            rows.push(row);
+            if (!measured.has(name)) measured.set(name, []);
+            measured.get(name).push(row);
         }
     }
-    return { counts, trials, scope: "server-root-module-require-only", inventory, rows };
+    const cache = names.flatMap(name => {
+        const fresh = measured.get(name);
+        if (origin && keys[name] && reusable(fresh)) return [{ name, key: keys[name], origin, rows: fresh }];
+        const earlier = cached.get(name);
+        return earlier ? [earlier] : [];
+    });
+    return { counts, trials, scope: "server-root-module-require-only", inventory, rows, cache };
 }
-module.exports = { script, parse, measure, counts, trials };
+module.exports = { script, parse, measure, fingerprint, counts, trials };

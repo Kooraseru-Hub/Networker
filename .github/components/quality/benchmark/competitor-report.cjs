@@ -106,7 +106,7 @@ function summarizeImports(imports, head, trials) {
 
 const display = name => roster.displayNames[name] ?? name;
 
-function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, creditsUrl, imports, importTrials = ImportMatrix.trials, head}) {
+function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, imports, importTrials = ImportMatrix.trials, head}) {
     const rows = summarize(comparisons);
     if (!/^[0-9A-Za-z._-]{1,100}$/.test(engine || "")) throw Error("Invalid competitor engine");
     const projects = [...pins.filter(spec => spec.kind !== "engine"), ...roster.additional];
@@ -128,12 +128,12 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, credi
         const repository = spec.repository && "https://github.com/" + spec.repository;
         const owner = spec.maintainer || roster.maintainers[spec.name] || spec.repository.split("/")[0];
         const url = spec.import && repository + "/tree/" + spec.revision + "/" + spec.import.root.split("/").map(encodeURIComponent).join("/");
+        const importFixture = url ? badge(theme, spec.import.root, spec.release ?? spec.revision.slice(0, 8), importSlot, "lu:FolderOpen", url) : (blocked[spec.status] || "Fixture pending");
         return [
             ["left", badge(theme, display(spec.name), owner, librarySlot, projectIcon(spec.name), spec.source || repository)],
-            ["center", url ? badge(theme, spec.import.root, spec.release ?? spec.revision.slice(0, 8), importSlot, "lu:FolderOpen", url) : (blocked[spec.status] || "Fixture pending")],
+            ["center", importFixture + (attemptedImports.get(spec.name) === 0 ? "<br>Import failed" : "")],
             ["center", measured.has(spec.name) ? badge(theme, "run", "measured", runSlot, "lu:Check", artifactUrl || runUrl) :
-                attemptedImports.get(spec.name) > 0 ? badge(theme, "run", "import only", runSlot, "lu:Timer", artifactUrl || runUrl) :
-                    attemptedImports.has(spec.name) ? "Import failed" : "Not measured"],
+                attemptedImports.get(spec.name) > 0 ? badge(theme, "run", "import only", runSlot, "lu:Timer", artifactUrl || runUrl) : "Not measured"],
         ];
     });
     const timings = (data, all, sizes = false) => table(
@@ -155,6 +155,9 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, credi
         '<p align="center">Mixed payload<br>2,048 records<br>Roblox <code>' + esc(engine) + '</code><br>8 paired trials</p>',
         '<p align="center">Networker / rival means (rival ÷ matched Networker).<br>Lower is faster.</p>',
         "",
+        ...((comparisons.some(row => row.reusedFrom) || imports?.some(row => row.reusedFrom)) ? [
+            "Verified earlier measurements were reused where the workload, package fixture and Roblox engine matched. The raw data records each original run.", "",
+        ] : []),
         timings(overview(explicit), false),
         "",
         "<details>", "<summary>All measured workloads</summary>", "",
@@ -172,7 +175,7 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, credi
             ])), "", "</details>", ""] : []),
         "<details>", "<summary>Libraries</summary>", "",
         table(["Library", "Import", "Run"], entries),
-        "", ...(creditsUrl ? ["[Project mark credits](" + creditsUrl + ")", ""] : []),
+        "",
         "</details>",
     ].join("\n");
 }
