@@ -41,7 +41,8 @@ test("builds a transport place with distinct client and server entry points", ()
                 dependencies:[{name:"Dependency",sources:new Map([["init.luau","return {}"]]),license:"dependency notice"}]};
         });
         const xml = fs.readFileSync(output, "utf8");
-        assert.deepEqual(names, ["Red","Remo","Comm","RoExpress"]);
+        assert.deepEqual(names.sort(), ["Comm","Red","Remo","RoExpress"]);
+        assert.match(JSON.parse(fs.readFileSync(output + ".json", "utf8")).fixture, /^[a-f0-9]{64}$/);
         assert.match(xml, /class="ServerScriptService"[\s\S]*class="Script"[\s\S]*\.server\(\)/);
         assert.match(xml, /class="StarterPlayerScripts"[\s\S]*class="LocalScript"[\s\S]*\.client\(\)/);
         assert.match(xml, /RedFixture/);
@@ -51,4 +52,17 @@ test("builds a transport place with distinct client and server entry points", ()
     } finally {
         fs.rmSync(dir,{recursive:true,force:true});
     }
+});
+
+test("transport results retain completed libraries beside failures and reject mixed sessions", () => {
+    const {parse} = require("./transport-results.cjs");
+    const manifest = {version:1, fixture:"a".repeat(64), revision:"b".repeat(40), libraries:["Networker","Red","Remo"]};
+    const meta = {fixture:manifest.fixture, session:"00000000-0000-0000-0000-000000000001", engine:"0.749"};
+    const rows = Array.from({length:8}, (_, i) => ({...meta, library:"Networker", trial:i + 1, samples:32, roundTripUs:100 + i}));
+    rows.push({...meta,library:"Red",trial:1,error:"echo timed out"});
+    const log = values => values.map(row => "NETWORKER_TRANSPORT " + JSON.stringify(row) + "  -  Client - Driver:1").join("\n");
+    assert.deepEqual(parse(log(rows), manifest).libraries.map(row => [row.name,row.status]),
+        [["Networker","measured"],["Red","failed"],["Remo","incomplete"]]);
+    assert.throws(() => parse(log([...rows,{...meta,library:"Remo",trial:1,error:"bad",engine:"0.750"}]),manifest), /mixes playtests/);
+    assert.throws(() => parse(log([{...rows[0],fixture:"c".repeat(64)}]),manifest), /does not match/);
 });

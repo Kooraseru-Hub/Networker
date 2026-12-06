@@ -1,9 +1,14 @@
 -- tests/studio/transport/Driver.luau
 --!strict
+--!nolint DeprecatedApi
+
+-- version() identifies the engine build used to collect the measurements.
 
 const HttpService = game:GetService("HttpService")
 const RunService = game:GetService("RunService")
 const Storage = game:GetService("ReplicatedStorage")
+const Networker = require(game.ReplicatedStorage.Networker)
+const load: (ModuleScript) -> any = require
 const libraries = {"Networker", "Red", "Remo", "Comm", "RoExpress"}
 
 type Wire = {
@@ -15,11 +20,10 @@ type Wire = {
 local function open(name: string): Wire
 	const missing = Storage:FindFirstChild(name .. "FixtureError")
 	if missing and missing:IsA("ModuleScript") then
-		error(require(missing))
+		error(load(missing))
 	end
 
 	if name == "Networker" then
-		const Networker = require(Storage.Networker)
 		const endpoint = Networker.Event("TransportBenchmark")
 		return {
 			Send = function(player, value)
@@ -27,8 +31,8 @@ local function open(name: string): Wire
 			end,
 			Listen = function(callback)
 				endpoint:Connect(function(first, second)
-					if typeof(first) == "Instance" and first:IsA("Player") and type(second) == "number" then
-						callback(first, second)
+					if typeof(first) == "Instance" and (first :: Instance):IsA("Player") and type(second) == "number" then
+						callback(first :: Player, second)
 					elseif type(first) == "number" then
 						callback(nil, first)
 					end
@@ -38,7 +42,8 @@ local function open(name: string): Wire
 	end
 
 	if name == "Remo" then
-		const package = Storage.RemoFixture.Remo
+		const group = assert(Storage:FindFirstChild("RemoFixture"))
+		const package = assert(group:FindFirstChild("Remo")) :: ModuleScript
 		if RunService:IsServer() then
 			const container = Instance.new("Configuration")
 			container.Name = "container"
@@ -46,7 +51,7 @@ local function open(name: string): Wire
 		else
 			assert(package:WaitForChild("container", 5), "Remo container did not replicate")
 		end
-		const Remo = require(package)
+		const Remo = load(package)
 		const endpoint = Remo.createRemotes({TransportBenchmark = Remo.remote()}).TransportBenchmark
 		if RunService:IsServer() then
 			return {
@@ -63,8 +68,8 @@ local function open(name: string): Wire
 	end
 
 	if name == "Comm" then
-		const fixture = Storage.CommFixture
-		const Comm = require(fixture.Comm)
+		const fixture = assert(Storage:FindFirstChild("CommFixture"))
+		const Comm = load(assert(fixture:FindFirstChild("Comm")) :: ModuleScript)
 		if RunService:IsServer() then
 			const comm = Comm.ServerComm.new(fixture, "TransportBenchmark")
 			const signal = comm:CreateSignal("Echo")
@@ -84,7 +89,7 @@ local function open(name: string): Wire
 	end
 
 	if name == "RoExpress" then
-		const package = Storage.RoExpress
+		const package = assert(Storage:FindFirstChild("RoExpress")) :: ModuleScript
 		if RunService:IsServer() then
 			const reliable = Instance.new("RemoteEvent")
 			reliable.Name = "RoExpressRemote"
@@ -96,7 +101,7 @@ local function open(name: string): Wire
 			assert(package:WaitForChild("RoExpressRemote", 5))
 			assert(package:WaitForChild("RoExpressUnreliable", 5))
 		end
-		const RoExpress = require(package)
+		const RoExpress = load(package)
 		const stream = RoExpress("Stream")
 		const channel = stream.Channel("TransportBenchmark", stream.Schema.New({{"sequence", "u32"}}),
 			{reliable = true})
@@ -115,7 +120,8 @@ local function open(name: string): Wire
 	end
 
 	-- Red's public Event API carries the same numeric payload as Networker.
-	const Red = require(Storage.RedFixture.Red)
+	const group = assert(Storage:FindFirstChild("RedFixture"))
+	const Red = load(assert(group:FindFirstChild("Red")) :: ModuleScript)
 	const event = Red.Event("TransportBenchmark", function(value: unknown): number
 		assert(type(value) == "number")
 		return value
@@ -181,7 +187,6 @@ end
 
 --- Send one value at a time and record the median end-to-end round-trip time.
 local function measure(state: Receiver, trial: number): number
-
 	const samples: {number} = {}
 	for index = 1, 40 do
 		const sequence = trial * 100 + index
@@ -201,6 +206,9 @@ end
 
 --- Alternate order and keep failures independent of the other adapter.
 local function client()
+	const fixture = load(assert(Storage:FindFirstChild("TransportFixtureIdentity")) :: ModuleScript)
+	const session = HttpService:GenerateGUID(false)
+	const engine = version()
 	const failed: { [string]: boolean } = {}
 	const connections: { [string]: Receiver } = {}
 	for trial = 1, 8 do
@@ -213,10 +221,10 @@ local function client()
 				return measure(state, trial)
 			end)
 			if ok then
-				emit({library = name, trial = trial, engine = version(), roundTripUs = result, samples = 32})
+				emit({library = name, trial = trial, fixture = fixture, session = session, engine = engine, roundTripUs = result, samples = 32})
 			else
 				failed[name] = true
-				emit({library = name, trial = trial, engine = version(), error = tostring(result)})
+				emit({library = name, trial = trial, fixture = fixture, session = session, engine = engine, error = tostring(result)})
 			end
 		end
 	end
