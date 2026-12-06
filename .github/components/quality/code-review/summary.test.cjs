@@ -4,10 +4,10 @@ const {sync:send}=require("./summary.cjs");
 const theme=require("../../../../tests/ci/fixtures/badge-theme.json");
 const sync=(context,request)=>send({...context,theme},request);
 const repository="owner/repo",sha="a".repeat(40),pr="42",marker="<!-- template-ci:documentation-preview:v1 -->";
-function fixture(){
+function fixture(baseSha){
  const comments=[],writes=[];
  const request=async(method,url,body)=>{
-  if(method==="GET"&&url.includes("/pulls/"))return {state:"open",head:{sha},base:{repo:{full_name:repository}}};
+  if(method==="GET"&&url.includes("/pulls/"))return {state:"open",head:{sha},base:{sha:baseSha,repo:{full_name:repository}}};
   if(method==="GET"&&url.includes("/artifacts"))return [{artifacts:[{id:31,name:"documentation",expired:false,size_in_bytes:3200}]}];
   if(method==="GET"&&url.includes("/actions/runs/"))return [{jobs:[{name:"documentation",conclusion:"failure"},{name:"validate",conclusion:"success"}]}];
   if(method==="GET")return comments;
@@ -94,4 +94,15 @@ test("validation keeps all check rows, real theme badges and only applicable sec
  assert.match(body,/alt="status: skipped"[^>]+e1b95a/);
  assert.match(body,/Record pull request closure/);
  assert.doesNotMatch(body,/Documentation preview|<details>|#artifacts/);
+});
+
+test("exact-pair Studio instructions replace historical Open Cloud markup in the same summary",async()=>{
+ const baseSha="b".repeat(40);
+ const f=fixture(baseSha);
+ f.comments.push({id:2,user:{id:41898282},body:marker+"\n<!-- **CI:** Passed -->\n(/commit/"+sha+")\n\n<!-- networker-competitors:v1 "+sha+" "+baseSha+" 10 -->\nold Cloud chart\n<!-- /networker-competitors -->\n\n### Validation"});
+ await sync({repository,sha,pr,status:"pending",studioFixture:{base:baseSha,head:sha,run:47,artifact:59}},f.request);
+ assert.equal(f.comments.length,1);
+ assert.match(f.comments[0].body,/BENCHMARK NOT YET RUN/);
+ assert.match(f.comments[0].body,/\/actions\/runs\/47\/artifacts\/59/);
+ assert.doesNotMatch(f.comments[0].body,/old Cloud chart/);
 });
