@@ -1,7 +1,5 @@
 "use strict";
 
-const fs = require("node:fs");
-const path = require("node:path");
 const {competitors,comparisonCompetitors,scope} = require("../../../../tests/network/benchmarks/codec-results.cjs");
 const {competitors: pins} = require("../../../../tests/network/benchmarks/competitors.json");
 const ImportMatrix = require("../../../../tests/network/benchmarks/import-matrix.cjs");
@@ -80,12 +78,6 @@ function chartSpec(comparisons, options) {
     };
 }
 
-function projectIcon(name) {
-    if (!roster.marks.includes(name)) return "false";
-    const file = path.join(__dirname, "../../../../content/images/competitor-marks", name + ".svg");
-    return "data:image/svg+xml;base64," + fs.readFileSync(file).toString("base64");
-}
-
 function summarizeImports(imports, head, trials) {
     if (![1, ImportMatrix.trials].includes(trials)) throw Error("Invalid import trial count");
     const eligible = [{name:"Networker",revision:head}, ...pins.filter(spec => spec.import)];
@@ -105,38 +97,17 @@ function summarizeImports(imports, head, trials) {
     });
 }
 
-const display = name => roster.displayNames[name] ?? name;
+const {display, libraryListing} = require("./library-listing.cjs");
 
 function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, imports, importTrials = ImportMatrix.trials, head, failures = []}) {
     const rows = summarize(comparisons, {partial:failures.length > 0});
     if (!/^[0-9A-Za-z._-]{1,100}$/.test(engine || "")) throw Error("Invalid competitor engine");
-    const projects = [...pins.filter(spec => spec.kind !== "engine"), ...roster.additional];
-    const hasBenchmarkSlots = theme.theme.groups?.benchmark !== undefined;
-    const [librarySlot, importSlot, runSlot] = hasBenchmarkSlots ?
-        ["benchmark.1", "benchmark.2", "benchmark.3"] : ["community.1", "workflow.3", "success.1"];
     const measured = new Set(rows.map(row => row.rival));
     const importRows = imports ? summarizeImports(imports, head, importTrials) : [];
     const explicit = rows.filter(row => row.scope === "explicit-valid-payload-codec");
     const dynamic = rows.filter(row => row.scope === "dynamic-valid-payload-codec");
     const baseline = importRows.find(row => row.name === "Networker");
     const attemptedImports = new Map(importRows.map(row => [row.name, row.successful]));
-    const blocked = {
-        "transitive-dependencies-pending": "Dependencies pending",
-        "compiler-and-schema-pending": "Compiler pending",
-        "authoritative-version-and-license-pending": "Provenance pending",
-    };
-    const entries = projects.map(spec => {
-        const repository = spec.repository && "https://github.com/" + spec.repository;
-        const owner = spec.maintainer || roster.maintainers[spec.name] || spec.repository.split("/")[0];
-        const url = spec.import && repository + "/tree/" + spec.revision + "/" + spec.import.root.split("/").map(encodeURIComponent).join("/");
-        const importFixture = url ? badge(theme, spec.import.root, spec.release ?? spec.revision.slice(0, 8), importSlot, "lu:FolderOpen", url) : (blocked[spec.status] || "Fixture pending");
-        return [
-            ["left", badge(theme, display(spec.name), owner, librarySlot, projectIcon(spec.name), spec.source || repository)],
-            ["center", importFixture + (attemptedImports.get(spec.name) === 0 ? "<br>Import failed" : "")],
-            ["center", measured.has(spec.name) ? badge(theme, "run", "measured", runSlot, "lu:Check", artifactUrl || runUrl) :
-                attemptedImports.get(spec.name) > 0 ? badge(theme, "run", "import only", runSlot, "lu:Timer", artifactUrl || runUrl) : "Not measured"],
-        ];
-    });
     const timings = (data, all, sizes = false) => table(
         [...(all ? ["Workload","Records"] : []), "Library", ...operations.map(op => op + " (ns/record)"), ...(sizes ? ["Bytes/record"] : [])],
         data.map(row => [
@@ -176,10 +147,7 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, impor
                 ["right", row.successful ? number(row.mean) : ""],
                 ["right", row.successful === importTrials && baseline?.successful === importTrials && baseline.mean > 0 ? (row.mean / baseline.mean).toFixed(2) + "×" : ""],
             ])), "", "</details>", ""] : []),
-        "<details>", "<summary>Libraries</summary>", "",
-        table(["Library", "Import", "Run"], entries),
-        "",
-        "</details>",
+        libraryListing(theme, {badge,table}, {measured, attemptedImports, resultUrl:artifactUrl || runUrl}),
     ].join("\n");
 }
 

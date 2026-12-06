@@ -1,6 +1,8 @@
 "use strict";
 
 const fs = require("node:fs");
+const {display, libraryListing} = require("./library-listing.cjs");
+const maxSectionLength = 38000;
 
 const sha = /^[a-f0-9]{40}$/;
 const digest = /^[a-f0-9]{64}$/;
@@ -41,7 +43,7 @@ function pending(info, helpers) {
 function restore(body, old, head, base, info, helpers) {
     if (!sha.test(head || "") || !sha.test(base || "")) return insert(body, "");
     const current = mark.exec(old || "");
-    const same = current && current[1] === head && current[2] === base && current[0].length <= 14000;
+    const same = current && current[1] === head && current[2] === base && current[0].length <= maxSectionLength;
     return insert(body, same && (current[3] !== "0" || !info) ? current[0] :
         block(head, base, 0, 0, pending(info,helpers)));
 }
@@ -104,7 +106,7 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
     const rows = cases.map(row => {
         const result = stats(row.trials);
         return [
-            ["left", esc(Object.hasOwn(labels, row.id) ? labels[row.id] : row.id)],
+            ["left", esc(Object.hasOwn(labels, row.id) ? labels[row.id] : display(row.id))],
             ["right", result ? format(result.count) : ""],
             ["right", result ? format(result.median) : ""],
             ["right", result ? format(result.p95) : ""],
@@ -126,23 +128,32 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
         "",
         ...(image ? ['<p align="center"><img width="100%" src="'+esc(image)+
             '" alt="Studio median and P95 round-trip time relative to Networker source"></p>',"",
-            '<p align="center">Reliable client-server round trip<br>Roblox Studio <code>'+esc(engine)+
-            '</code><br>Ratios relative to Networker source. Lower is faster.</p>',""] : []),
+        ] : []),
+        '<p align="center">Reliable client-server round trip<br>Roblox Studio <code>'+esc(engine)+
+            '</code></p>',
+        ...(image ? ['<p align="center">Ratios relative to Networker source. Lower is faster.</p>'] : []),
+        "",
         centered([
             badge(theme, "studio", complete ? "submitted" : "partial", complete ? "success.1" : "warning.1",
                 complete ? "lu:Check" : "lu:Clock", runUrl),
         ]),
         "",
-        "Roblox Studio " + engine + " | Reliable client-server round trip | Submitted by `" + submission.actor + "`",
-        "",
+        "<details>", "<summary>All measured workloads</summary>", "",
         ...(complete ? [] : ["Partial evidence. Timings from failed cases cover completed trials only.", ""]),
         table(["Case", "Samples", "Median (µs)", "P95 (µs)", "Result"], rows),
         ...(ratio && Number.isFinite(ratio) ? ["", "Candidate / source median: **" + format(ratio) + "×**. Lower is faster."] : []),
         "",
-        "Reviewer-submitted results, not independently executed by CI.",
+        "Submitted by `" + submission.actor + "`. Not independently executed by CI.",
+        "", "</details>", "",
+        libraryListing(theme, helpers, {
+            measured: new Set(cases.filter(row => row.status === "measured").map(row => row.id)),
+            failed: new Set(cases.filter(row => row.status === "failed").map(row => row.id)),
+            resultUrl: asset || runUrl,
+            studio: true,
+        }),
     ].join("\n");
     const section = block(head, base, submission.run, submission.attempt, contents);
-    if (section.length > 14000) throw Error("Studio benchmark section is too large");
+    if (section.length > maxSectionLength) throw Error("Studio benchmark section is too large");
     return section;
 }
 
