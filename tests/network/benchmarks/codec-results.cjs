@@ -1,7 +1,7 @@
 "use strict";
 
 const competitors = ["Warp", "Satset"];
-const prCompetitors = [...competitors, "QuickNet", "VirtualNet", "NetRay", "ByteNet", "ByteNetMax", "BitNet"];
+const prCompetitors = [...competitors, "QuickNet", "VirtualNet", "NetRay", "ByteNet", "ByteNetMax", "BitNet", "RoExpress"];
 const dynamicCompetitors = ["Jolt"];
 const comparisonCompetitors = [...prCompetitors, ...dynamicCompetitors];
 function scope(name) {

@@ -47,6 +47,7 @@ jobs:
           node --test .github/components/quality/rules-audit/audit.test.cjs .github/components/quality/code-review/review.test.cjs .github/components/quality/workflows/hosts.test.cjs .github/components/quality/workflows/contracts.test.cjs
           node dependencies/packages/checks/testSuites/run.cjs
           node --test tests/ci/shared-credentials.test.cjs .github/components/distribution/external/external.test.cjs
+          node --test tests/ci/studio-submission.test.cjs tests/ci/studio-feedback.test.cjs tests/studio/fixture.test.cjs
           node --test .github/components/quality/setup/readiness.test.cjs .github/components/quality/template-updates/version.test.cjs
       - name: independent hostless consumer smoke test
         run: node .github/components/quality/workflows/consumer-smoke.cjs

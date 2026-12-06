@@ -1,0 +1,141 @@
+name: Studio benchmark evidence
+run-name: Studio benchmark · PR #${{ github.event.issue.number }}
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+
+jobs:
+  evidence:
+    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/benchmark studio ') && github.event.comment.user.type == 'User'
+    name: Prepare fixture or accept reviewer evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: ci-pr-${{ github.event.issue.number }}
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      issues: read
+    env:
+      CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - name: Verify reviewer, exact PR revisions, and fixture origin
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/components/quality/benchmark/studio-submission.cjs resolve
+      - name: Build one Studio place from trusted definitions and exact Git objects
+        if: steps.request.outputs.mode == 'prepare'
+        env:
+          BENCHMARK_REPOSITORY: ${{ github.repository }}
+          BENCHMARK_PR: ${{ steps.request.outputs.pr }}
+          BENCHMARK_BASE: ${{ steps.request.outputs.base }}
+          BENCHMARK_HEAD: ${{ steps.request.outputs.head }}
+          BENCHMARK_BUILDER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/pull/$BENCHMARK_PR/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$BENCHMARK_HEAD"
+          node tests/studio/transport.cjs build/studio-fixture/Transport.rbxlx
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: fixture
+        if: steps.request.outputs.mode == 'prepare'
+        with:
+          name: ${{ steps.request.outputs.fixture }}
+          path: build/studio-fixture/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Link the exact fixture and submission command
+        if: steps.request.outputs.mode == 'prepare'
+        env:
+          FIXTURE_URL: ${{ steps.fixture.outputs.artifact-url }}
+          FIXTURE_ARTIFACT: ${{ steps.fixture.outputs.artifact-id }}
+        run: |
+          {
+            printf '[Download the Studio fixture](%s)\n\n' "$FIXTURE_URL"
+            printf 'Open Transport.rbxlx in Studio and use Test → Server & Clients with one client. Copy its Studio benchmark output into one fenced block after this PR comment command:\n\n'
+            printf '`/benchmark studio submit %s %s`\n' "$GITHUB_RUN_ID" "$FIXTURE_ARTIFACT"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: steps.request.outputs.mode == 'submit'
+        with:
+          repository: Kooraseru-Hub/CI-Packages
+          ref: 4e3aac6fcee52f91dd9bbb1145da0a95f39af6e6
+          path: build/studio-ci
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: steps.request.outputs.mode == 'submit'
+        with:
+          run-id: ${{ steps.request.outputs.run }}
+          artifact-ids: ${{ steps.request.outputs.artifact }}
+          github-token: ${{ github.token }}
+          path: build/studio-fixture
+          digest-mismatch: error
+      - name: Validate raw Studio rows against the authorized fixture
+        if: steps.request.outputs.mode == 'submit'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/components/quality/benchmark/studio-submission.cjs validate
+      - name: Install the existing storage transport
+        if: steps.request.outputs.mode == 'submit'
+        run: |
+          if ! command -v rclone >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends rclone
+          fi
+      - name: Persist and verify immutable raw evidence
+        if: steps.request.outputs.mode == 'submit'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RCLONE_OAUTH: ${{ secrets.RCLONE_OAUTH }}
+          RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
+          RCLONE_CLIENT_ID: ${{ vars.RCLONE_CLIENT_ID }}
+        run: node .github/components/quality/benchmark/studio-submission.cjs persist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.request.outputs.mode == 'submit'
+        with:
+          name: studio-evidence-pr-${{ steps.request.outputs.pr }}-${{ github.run_attempt }}
+          path: build/studio-submission/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Load shared reporting tools
+        if: steps.request.outputs.mode == 'submit'
+        run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.reporting
+      - name: Inspect the existing feedback App
+        id: installation
+        if: steps.request.outputs.mode == 'submit'
+        env:
+          APP_IDENTITY: ${{ vars.APP_CLIENT_ID || vars.APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+        run: node .github/components/quality/code-review/app-installation.cjs
+      - name: Require feedback permission
+        if: steps.request.outputs.mode == 'submit' && steps.installation.outputs.can-review != 'true'
+        run: exit 1
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        if: steps.request.outputs.mode == 'submit'
+        with:
+          client-id: ${{ steps.installation.outputs.client-id }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - name: Publish accepted Studio evidence in the existing PR summary
+        if: steps.request.outputs.mode == 'submit'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_READ_TOKEN: ${{ github.token }}
+          BENCHMARK_APP: ${{ steps.installation.outputs.slug }}
+          BENCHMARK_PR: ${{ steps.request.outputs.pr }}
+          BENCHMARK_BASE: ${{ steps.request.outputs.base }}
+          BENCHMARK_HEAD: ${{ steps.request.outputs.head }}
+        run: node .github/components/quality/benchmark/studio-feedback.cjs build/studio-submission/receipt.json

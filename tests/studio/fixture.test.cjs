@@ -27,3 +27,86 @@ test("Roblox analyzer diagnostics retain physical source paths for changed-file 
     assert.equal(diagnosticSource(file + " [unrelated]"), file + " [unrelated]");
     assert.equal(new Set([file]).has(diagnosticSource(file + " [game/ReplicatedStorage/NetworkerTests/Matrix]")), true);
 });
+
+test("builds an exact pair with raw case contracts and distinct Roblox entry points", () => {
+    const os = require("node:os");
+    const {execFileSync} = require("node:child_process");
+    const {createHash} = require("node:crypto");
+    const {transport} = require("./transport.cjs");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "networker-transport-test-"));
+    const git = (...args) => execFileSync("git",args,{cwd:dir,encoding:"utf8"}).trim();
+    try {
+        git("init","-q");
+        git("config","user.name","Fixture Test");
+        git("config","user.email","fixture@example.invalid");
+        git("config","commit.gpgsign","false");
+        const root = path.join(dir,"source/Networker");
+        fs.mkdirSync(root,{recursive:true});
+        fs.writeFileSync(path.join(root,"init.luau"),"return 'BASE_PINNED_SOURCE'");
+        git("add",".");
+        git("commit","-qm","base");
+        const base = git("rev-parse","HEAD");
+        fs.writeFileSync(path.join(root,"init.luau"),"return 'CANDIDATE_PINNED_SOURCE'");
+        git("commit","-qam","head");
+        const head = git("rev-parse","HEAD");
+        fs.writeFileSync(path.join(root,"init.luau"),"error('UNCOMMITTED_SOURCE')");
+        const output = path.join(dir,"Transport.rbxlx");
+        const names = [];
+        const env = {BENCHMARK_REPOSITORY:"Kooraseru-Hub/Networker",BENCHMARK_PR:"29",BENCHMARK_BASE:base,
+            BENCHMARK_HEAD:head,BENCHMARK_BUILDER:head};
+        const mock = spec => {
+            names.push(spec.name);
+            return {sources:new Map([["init.luau","return {}"]]),license:"fixture notice",
+                dependencies:[{name:"Dependency",sources:new Map([["init.luau","return {}"]]),license:"dependency notice"}]};
+        };
+        const manifest = transport(output,mock,env,dir);
+        const xml = fs.readFileSync(output,"utf8");
+        assert.deepEqual(names.sort(),["Comm","Red","Remo","RoExpress"]);
+        assert.equal(manifest.base,base);
+        assert.equal(manifest.head,head);
+        assert.equal(manifest.placeSha256,createHash("sha256").update(xml).digest("hex"));
+        assert.deepEqual(manifest.cases.slice(0,3).map(spec => spec.id),["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"]);
+        assert.match(manifest.fixture,/^[a-f0-9]{64}$/);
+        assert.match(xml,new RegExp(manifest.fixture));
+        assert.match(xml,/NetworkerBase[\s\S]*BASE_PINNED_SOURCE[\s\S]*NetworkerCandidate[\s\S]*CANDIDATE_PINNED_SOURCE/);
+        assert.doesNotMatch(xml,/UNCOMMITTED_SOURCE/);
+        assert.match(xml,/class="ServerScriptService"[\s\S]*class="Script"[\s\S]*\.server\(\)/);
+        assert.match(xml,/class="StarterPlayerScripts"[\s\S]*class="LocalScript"[\s\S]*\.client\(\)/);
+        assert.match(xml,/RedFixture/);
+        assert.match(xml,/RemoFixture/);
+        assert.match(xml,/CommFixture/);
+        assert.match(xml,/dependency notice/);
+        assert.deepEqual(transport(output,mock,env,dir),manifest);
+        const partial = transport(output,spec => {
+            if (spec.name === "Red") throw Error("test failed import");
+            return mock(spec);
+        },env,dir);
+        assert.notEqual(partial.fixture,manifest.fixture);
+        assert.match(fs.readFileSync(output,"utf8"),/RedFixtureError/);
+        assert.throws(() => transport(output,mock,{...env,BENCHMARK_BUILDER:base},dir),/trusted builder/);
+        assert.throws(() => transport(output,mock,{...env,BENCHMARK_HEAD:"c".repeat(40)},dir),/bad object|Needed a single revision/i);
+    } finally {
+        fs.rmSync(dir,{recursive:true,force:true});
+    }
+});
+
+test("transport result parser retains raw observations and explicit failures, not missing cases", () => {
+    const {parse} = require("./transport-results.cjs");
+    const manifest = {version:1,schemaVersion:1,fixtureVersion:1,scope:"studio-reliable-round-trip",
+        fixture:"a".repeat(64),cases:["NetworkerBase","RobloxRemoteEvent"].map(id => ({id,trials:8,samples:32,unit:"us"}))};
+    const meta = {fixture:manifest.fixture,session:"00000000-0000-0000-0000-000000000001",engine:"0.749.0.7491426"};
+    const rows = Array.from({length:8},(_,i) => ({...meta,id:"NetworkerBase",trial:i+1,
+        values:Array.from({length:32},(_,j) => 200+i*32-j)}));
+    const failed = {...meta,id:"RobloxRemoteEvent",trial:1,error:"echo timed out"};
+    const log = values => values.map(row => "19:20:03 NETWORKER_TRANSPORT " + JSON.stringify(row) + "  -  Client - Driver:1").join("\n");
+    const parsed = parse(log([...rows,failed]),manifest);
+    assert.deepEqual(parsed.cases.map(row => row.id),["NetworkerBase","RobloxRemoteEvent"]);
+    assert.deepEqual(parsed.cases[0].trials[0].values,rows[0].values);
+    assert.equal(parsed.cases[1].trials[0].error,failed.error);
+    assert.throws(() => parse(log(rows),manifest),/Incomplete transport case/);
+    assert.throws(() => parse(log([...rows.slice(0,-1),failed]),manifest),/Incomplete transport case/);
+    assert.throws(() => parse(log([...rows,{...failed,engine:"0.750.0.7500000"}]),manifest),/mixes playtests/);
+    assert.throws(() => parse(log([{...rows[0],fixture:"c".repeat(64)}]),manifest),/does not match/);
+    assert.throws(() => parse(log([{...rows[0],values:Array(31).fill(1)}]),manifest),/Invalid transport trial/);
+    assert.throws(() => parse(log([...rows,failed,{...failed,trial:2}]),manifest),/Invalid transport trial/);
+});
