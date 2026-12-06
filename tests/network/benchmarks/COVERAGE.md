@@ -15,9 +15,9 @@ This is a draft integration milestone. PR #29 must not be synchronized with this
 - [ ] BitNet – codec and transport.
 - [ ] QuickNet – retain codec and add transport.
 - [ ] Packet – verify upstream provenance and distribution license before importing.
-- [ ] VirtualNet – repair root import, retain codec and add transport.
+- [ ] VirtualNet – capture the root import error, retain codec and add transport.
 - [ ] NetRay – retain codec and add transport.
-- [ ] Remo – diagnose root import and add transport.
+- [ ] Remo – verify root import with the upstream Promise 4.0.0 dependency and add transport.
 - [ ] Comm – verify import and add transport.
 - [ ] RoExpress – verify import and add transport.
 - [ ] RbxNet – pinned compiled distribution and transport.

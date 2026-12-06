@@ -22,3 +22,14 @@ test("packages with same-named dependencies remain isolated in the source fixtur
     assert.match(red, /<string name="Name">RedFixture<\/string>[\s\S]*<string name="Name">Red<\/string>[\s\S]*<string name="Name">Signal<\/string>/);
     assert.match(comm, /<string name="Name">CommFixture<\/string>[\s\S]*<string name="Name">Comm<\/string>[\s\S]*<string name="Name">Signal<\/string>/);
 });
+
+test("Remo keeps its upstream Promise dependency beside the package wrapper", () => {
+    const { competitors } = require("./competitors.json");
+    const remo = competitors.find(spec => spec.name === "Remo");
+    const [dependency] = remo.import.dependencies;
+    assert.equal(dependency.name, "Promise");
+    assert.equal(dependency.revision, "2c6f433903275e689ba1d48402d4a9d6fdc605a5");
+    const sources = new Map([["init.luau", "return require(script.Promise)"], ["Promise.luau", "return require(script.Parent.Parent.Promise)"]]);
+    const fixture = packageInstances("Remo", {sources,dependencies:[{name:dependency.name,sources:new Map([["init.lua","return {}"]])}]});
+    assert.match(fixture, /RemoFixture[\s\S]*Name">Remo<[\s\S]*Name">Promise<[\s\S]*Name">Promise</);
+});
