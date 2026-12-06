@@ -11,6 +11,16 @@ const imports = require("./imports.cjs");
 const importMatrix = require("./import-matrix.cjs");
 const { competitors, parseCodec, engine } = require("./codec-results.cjs");
 
+async function measureOnEngine(run, expected, stage) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+        const lines = await run();
+        const actual = engine(lines);
+        if (actual === expected) return lines;
+        console.log(stage + ": discarded Roblox engine " + actual + "; expected " + expected + " (attempt " + attempt + "/3)");
+    }
+    throw new Error(stage + ": Roblox did not return to expected engine " + expected);
+}
+
 async function main() {
     const { ROBLOX_TEST_API_KEY: key, ROBLOX_TEST_UNIVERSE_ID: universe, ROBLOX_TEST_PLACE_ID: place, GITHUB_SHA: commit } = process.env;
     if (!key || ![universe, place].every(id => /^[1-9]\d*$/.test(id || "")) || !/^[a-f0-9]{40}$/.test(commit || "")) {
@@ -62,14 +72,12 @@ async function main() {
     await runTask(version, fixtureScript + 'assert(require(tests.Serialization)())', "serialization correctness");
     const measuredFixture = fixtureScript + 'print("BENCHMARK_ENGINE " .. version())\n';
     const vectorLines = await runTask(version, measuredFixture + 'assert(require(tests.Matrix).Run())', "native vector matrix");
-    const serializationLines = await runTask(version, measuredFixture + 'assert(require(tests.SerializationMatrix).Run())', "serialization matrix");
+    const matrixEngine = engine(vectorLines);
+    const serializationLines = await measureOnEngine(
+        () => runTask(version, measuredFixture + 'assert(require(tests.SerializationMatrix).Run())', "serialization matrix"),
+        matrixEngine, "serialization matrix"
+    );
     const lines = [...vectorLines, ...serializationLines];
-    const engines = [vectorLines, serializationLines].map(task => {
-        const versions = task.map(line => /^BENCHMARK_ENGINE ([0-9A-Za-z._-]{1,100})$/.exec(line)).filter(Boolean);
-        if (versions.length !== 1) throw Error("Missing Roblox engine version in benchmark task");
-        return versions[0][1];
-    });
-    if (engines[0] !== engines[1]) throw Error("Roblox engine changed during matrix measurement");
     const records = lines.filter(line => line.startsWith("NETWORKER_"));
     const results = parse(records);
     const output = "build/artifacts/benchmarks/cloud/network";
@@ -80,13 +88,17 @@ async function main() {
     const importVersion = await upload(path.join(imports.output, "Imports.rbxlx"));
     const codecComparisons = [];
     for (const name of competitors) {
-        const logs = await runTask(importVersion, measuredFixture + 'assert(require(tests.CodecComparison).Run("' + name + '"))', "codec comparison " + name);
-        if (engine(logs) !== engines[0]) throw Error("Roblox engine changed during competitor measurement");
+        const stage = "codec comparison " + name;
+        const logs = await measureOnEngine(
+            () => runTask(importVersion, measuredFixture + 'assert(require(tests.CodecComparison).Run("' + name + '"))', stage),
+            matrixEngine, stage
+        );
         codecComparisons.push(parseCodec(logs, name));
     }
     fs.writeFileSync(path.join(output, "codec-comparisons.json"), JSON.stringify(codecComparisons, null, 2) + "\n");
-    const importResults = await importMatrix.measure(script => runTask(importVersion, script, "package import trial"), inventory);
+    const importResults = await importMatrix.measure((script, name, trial) => runTask(importVersion, script, "package import " + name + ", trial " + trial), inventory);
     fs.writeFileSync(path.join(output, "imports.json"), JSON.stringify(importResults, null, 2) + "\n");
-    fs.writeFileSync(path.join(output, "measurement.json"), JSON.stringify({ commit, version, importVersion, runtime: "Roblox Open Cloud", engine: engines[0], vectorStatus: results.vectorStatus, started, benchmarkUniverseId: universe, benchmarkPlaceId: place }) + "\n");
+    fs.writeFileSync(path.join(output, "measurement.json"), JSON.stringify({ commit, version, importVersion, runtime: "Roblox Open Cloud", engine: matrixEngine, vectorStatus: results.vectorStatus, started, benchmarkUniverseId: universe, benchmarkPlaceId: place }) + "\n");
 }
-main().catch(error => { console.error(error.message); process.exitCode = 1; });
+module.exports = { measureOnEngine };
+if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
