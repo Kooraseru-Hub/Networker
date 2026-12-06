@@ -109,4 +109,6 @@ test("transport result parser retains raw observations and explicit failures, no
     assert.throws(() => parse(log([{...rows[0],fixture:"c".repeat(64)}]),manifest),/does not match/);
     assert.throws(() => parse(log([{...rows[0],values:Array(31).fill(1)}]),manifest),/Invalid transport trial/);
     assert.throws(() => parse(log([...rows,failed,{...failed,trial:2}]),manifest),/Invalid transport trial/);
+    assert.throws(() => parse(log([{...rows[0],trial:2}]),manifest),/Invalid transport trial/);
+    assert.throws(() => parse(log([...rows,{...failed,session:"00000000-0000-0000-0000-000000000002"}]),manifest),/mixes playtests/);
 });
