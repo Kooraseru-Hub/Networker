@@ -210,20 +210,99 @@ local function byteNet(root: Instance, name: string): Serializer
 	})
 end
 
---- Compare owned payloads at identical numeric precision and size, never transport throughput.
+--- Use Jolt's dynamic buffer API, including its writer and reader pools.
+local function jolt(root: Instance): Serializer
+	const packageRoot = locate(root, "Jolt")
+	const utils = assert(packageRoot:FindFirstChild("Utils"))
+	const buffers = loadModule(locate(utils, "Buffers")) :: {
+		read CreateWriter: () -> unknown,
+		read WriteAny: (unknown, Workloads.Payload) -> (),
+		read Finalize: (unknown) -> (buffer, { Instance }?),
+		read FreeWriter: (unknown) -> (),
+		read CreateReader: (buffer) -> unknown,
+		read ReadAny: (unknown) -> unknown,
+		read FreeReader: (unknown) -> (),
+	}
+
+	return table.freeze({
+		Encode = function(value: Workloads.Payload): buffer
+			const writer = buffers.CreateWriter()
+			buffers.WriteAny(writer, value)
+			const data, references = buffers.Finalize(writer)
+			buffers.FreeWriter(writer)
+			assert(references == nil)
+			return data
+		end,
+		Decode = function(data: buffer): unknown
+			const reader = buffers.CreateReader(data)
+			const value = buffers.ReadAny(reader)
+			buffers.FreeReader(reader)
+			return value
+		end,
+	})
+end
+
+--- Measure BitNet’s struct codec with its original packed boolean side channel.
+local function bitNet(root: Instance): Serializer
+	const packageRoot = locate(root, "BitNet")
+	type WriteContext = { buffer: buffer, cursor: number, refCount: number }
+	type ReadContext = { bools: buffer, amount: number, value: number }
+	const bin = loadModule(locate(packageRoot, "bin")) :: {
+		read new: () -> WriteContext,
+		read flushBools: (WriteContext) -> (),
+		read snapshot: (WriteContext) -> buffer,
+		read snapshotBools: (WriteContext) -> buffer?,
+		read flush: (WriteContext) -> (),
+	}
+	const codec = loadModule(locate(packageRoot, "codec")) :: { read types: {
+		read f64: unknown, read vec3: unknown, read bool: unknown,
+		read struct: ({ [string]: unknown }) -> {
+			read size: number,
+			read write: (buffer, number, Workloads.Payload, WriteContext) -> number,
+			read read: (buffer, number, ReadContext) -> (unknown, number),
+		},
+	} }
+	const types = codec.types
+	const schema = types.struct({ Target = types.f64, Position = types.vec3, Alive = types.bool })
+	const writer = bin.new()
+
+	return table.freeze({
+		HasSideChannel = true :: true,
+		Encode = function(value: Workloads.Payload): (buffer, buffer?)
+			writer.cursor = schema.write(writer.buffer, 0, value, writer)
+			assert(writer.cursor == schema.size and writer.refCount == 0)
+			bin.flushBools(writer)
+			const data, bools = bin.snapshot(writer), bin.snapshotBools(writer)
+			bin.flush(writer)
+			return data, bools
+		end,
+		Decode = function(data: buffer, bools: buffer?): unknown
+			const side = assert(bools)
+			const context: ReadContext = {bools = side, amount = 0, value = 256}
+			const value, offset = schema.read(data, 0, context)
+			assert(offset == buffer.len(data) and context.amount == buffer.len(side))
+			return value
+		end,
+	})
+end
+
+--- Compare exact decoded values and record the total bytes for each codec.
 local function run(name: string, fixture: Instance?): boolean
 	const factory = if name == "Warp" then warp
 		elseif name == "Satset" then satset
 		elseif name == "QuickNet" then quickNet
 		elseif name == "VirtualNet" then virtualNet
 		elseif name == "NetRay" then netRay
+		elseif name == "Jolt" then jolt
+		elseif name == "BitNet" then bitNet
 		else nil
 	const root = fixture or Storage
 	const internal = locate(root, "Networker"):FindFirstChild("Internal")
 	assert(internal)
 	const codecs: Codecs = loadDynamic(locate(internal, "Codecs"))
 	const create: Factory = loadDynamic(locate(internal, "Serialization"))
-	const baseline = create(codecs, { Target = codecs.f64, Position = codecs.vector3, Alive = codecs.boolean })
+	const dynamic = name == "Jolt"
+	const baseline = create(codecs, if dynamic then nil else { Target = codecs.f64, Position = codecs.vector3, Alive = codecs.boolean })
 	const competitor = if name == "ByteNet" or name == "ByteNetMax" then byteNet(root, name) else assert(factory)(root)
 	const modes: { [string]: Serializer } = { Networker = baseline, Rival = competitor }
 
@@ -237,7 +316,7 @@ local function run(name: string, fixture: Instance?): boolean
 				const order: { string } = if trial % 2 == 0 then { "Rival", "Networker" } else { "Networker", "Rival" }
 				for _, mode in order do
 					const encodeSeconds, decodeSeconds, bytes = Workloads.Measure(modes[mode], inputs)
-					assert(bytes == count * 21)
+					assert(dynamic or bytes == count * 21)
 					print(string.format("NETWORKER_CODEC %s %s %d %d %s %.9f %.9f %d", name, workloadName, count, trial, mode, encodeSeconds, decodeSeconds, bytes))
 				end
 				task.wait()

@@ -27,6 +27,9 @@ function fetchPinned(spec, directory) {
     if (!identity.test(spec.name) || !/^[\w.-]+\/[\w.-]+$/.test(spec.repository) ||
         !/^[a-f0-9]{40}$/.test(spec.revision) || spec.license !== "MIT" ||
         !validPath(spec.import.root) || !validPath(spec.import.licensePath)) throw Error("Invalid competitor pin");
+    const single = spec.import.singleModule === true;
+    if (single && !/\.lua[u]?$/.test(spec.import.root)) throw Error("Invalid single-module pin");
+    if (single && ((spec.import.exclude ?? []).length || (spec.import.documentation ?? []).length)) throw Error("Single-module pin cannot exclude files");
     const documentation = spec.import.documentation ?? [];
     if (!Array.isArray(documentation) || documentation.some(file => !validPath(file) ||
         !file.startsWith(spec.import.root + "/") || !/\.(?:html|md|txt)$/.test(file)))
@@ -55,11 +58,12 @@ function fetchPinned(spec, directory) {
     let total = 0;
     for (const [file, bytes] of blobs) {
         if (file === spec.import.licensePath) continue;
-        if (!file.startsWith(spec.import.root + "/") || !/\.lua[u]?$/.test(file) || /\.(server|client)\.lua[u]?$/.test(file)) throw Error("Unsupported upstream module layout: " + spec.name + "/" + file);
+        if ((single ? file !== spec.import.root : !file.startsWith(spec.import.root + "/")) || !/\.lua[u]?$/.test(file) || /\.(server|client)\.lua[u]?$/.test(file)) throw Error("Unsupported upstream module layout: " + spec.name + "/" + file);
         total += bytes.length;
         if (total > 8 * 1024 * 1024) throw Error("Upstream import too large");
-        sources.set(file.slice(spec.import.root.length + 1), bytes.toString("utf8"));
+        sources.set(single ? "init.luau" : file.slice(spec.import.root.length + 1), bytes.toString("utf8"));
     }
+    if (!sources.size) throw Error("Pinned package has no runtime modules: " + spec.name);
     return { sources, license: license.toString("utf8"), licenseSha256: digest(license) };
 }
 
@@ -108,6 +112,15 @@ function instance(name, node) {
     return '<Item class="' + kind + '"><Properties><string name="Name">' + escape(name) + "</string>" + source +
         "</Properties>" + [...node.children].sort(([a],[b]) => a.localeCompare(b)).map(([child, value]) => instance(child, value)).join("") + "</Item>";
 }
+// Keep dependencies scoped to their original package. Red and Comm both
+// depend on modules named Signal, but they are not interchangeable.
+function packageInstances(name, imported) {
+    const modules = instance(name, moduleTree(imported.sources)) +
+        imported.dependencies.map(dep => instance(dep.name, moduleTree(dep.sources))).join("");
+    return imported.dependencies.length ?
+        '<Item class="Folder"><Properties><string name="Name">' + escape(name + "Fixture") +
+        '</string></Properties>' + modules + '</Item>' : modules;
+}
 function ownSources(directory) {
     const sources = new Map();
     function walk(dir, prefix = "") {
@@ -139,9 +152,8 @@ function prepare() {
         }
         const directory = path.join(output, "git-" + spec.name);
         const imported = fetchPackage(spec, directory);
-        instances.push(instance(spec.name, moduleTree(imported.sources)));
+        instances.push(packageInstances(spec.name, imported));
         for (const dependency of imported.dependencies) {
-            instances.push(instance(dependency.name, moduleTree(dependency.sources)));
             const name = spec.name + "-" + dependency.name;
             fs.writeFileSync(path.join(output, name + ".LICENSE"), dependency.license);
             notices.push('<Item class="StringValue"><Properties><string name="Name">' + escape(name) + '</string><string name="Value">' + escape(dependency.license) + "</string></Properties></Item>");
@@ -157,7 +169,7 @@ function prepare() {
     fs.writeFileSync(path.join(output, "inventory.json"), JSON.stringify(records, null, 2) + "\n");
     return records;
 }
-module.exports = { fetchPinned, fetchPackage, moduleTree, instance, prepare, output };
+module.exports = { fetchPinned, fetchPackage, moduleTree, instance, packageInstances, prepare, output };
 if (require.main === module) {
     try { console.log(JSON.stringify(prepare(), null, 2)); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

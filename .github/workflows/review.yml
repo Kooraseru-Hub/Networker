@@ -3,14 +3,14 @@ run-name: "PR feedback · ${{ github.event.workflow_run.display_title }}"
 on:
   workflow_run:
     workflows: [CI, PR-Update, Pull Request]
-    types: [in_progress, completed]
+    types: [completed]
 permissions: {}
 env:
   CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
 jobs:
   resolve:
     name: resolve pull request
-    if: github.ref_name == github.event.repository.default_branch && github.event.workflow_run.event == 'pull_request' && !endsWith(github.event.workflow_run.display_title, ' · closed') && (github.event.action != 'completed' || contains(fromJSON('["success","failure"]'), github.event.workflow_run.conclusion))
+    if: github.ref_name == github.event.repository.default_branch && github.event.workflow_run.event == 'pull_request' && !endsWith(github.event.workflow_run.display_title, ' · closed') && contains(fromJSON('["success","failure"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

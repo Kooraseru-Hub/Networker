@@ -79,7 +79,65 @@
       "revision": "9ceac4c3f08cf3efba74ddd4f2c527a71f3003a0",
       "license": "MIT",
       "kind": "runtime",
-      "status": "transitive-dependencies-pending"
+      "status": "import-enabled",
+      "import": {
+        "root": "lib",
+        "licensePath": "LICENSE",
+        "dependencies": [
+          {
+            "name": "Future",
+            "repository": "red-blox/Util",
+            "revision": "1722554b810c39b0a8dffe83243893d342ce40f9",
+            "license": "MIT",
+            "kind": "runtime",
+            "status": "import-enabled",
+            "import": {
+              "root": "libs/Future/Future.luau",
+              "licensePath": "libs/Future/LICENSE",
+              "singleModule": true
+            }
+          },
+          {
+            "name": "Signal",
+            "repository": "red-blox/Util",
+            "revision": "1722554b810c39b0a8dffe83243893d342ce40f9",
+            "license": "MIT",
+            "kind": "runtime",
+            "status": "import-enabled",
+            "import": {
+              "root": "libs/Signal/Signal.luau",
+              "licensePath": "libs/Signal/LICENSE",
+              "singleModule": true
+            }
+          },
+          {
+            "name": "Spawn",
+            "repository": "red-blox/Util",
+            "revision": "00f0eec9723314afc2c3384e63e2a5cee5d6ab33",
+            "license": "MIT",
+            "kind": "runtime",
+            "status": "import-enabled",
+            "import": {
+              "root": "libs/Spawn/Spawn.luau",
+              "licensePath": "libs/Spawn/LICENSE",
+              "singleModule": true
+            }
+          },
+          {
+            "name": "Guard",
+            "repository": "red-blox/Util",
+            "revision": "1722554b810c39b0a8dffe83243893d342ce40f9",
+            "license": "MIT",
+            "kind": "runtime",
+            "status": "import-enabled",
+            "import": {
+              "root": "libs/Guard/Guard.luau",
+              "licensePath": "libs/Guard/LICENSE",
+              "singleModule": true
+            }
+          }
+        ]
+      }
     },
     {
       "name": "Zap",
