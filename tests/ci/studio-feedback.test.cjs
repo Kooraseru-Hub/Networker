@@ -65,7 +65,7 @@ test("computes median and nearest-rank p95 from raw observations", () => {
     assert.match(body, /Networker \(source\) \| 5 \| 10 \| 12 \| Measured/);
     assert.match(body, /Networker \(candidate\) \| 5 \| 7 \| 9 \| Measured/);
     assert.match(body, /Candidate \/ source median: \*\*0\.7×\*\*/);
-    assert.match(body, /Reviewed|Reviewer-submitted/);
+    assert.match(body, /Not independently executed by CI/);
 });
 
 test("retains successful trials in partial evidence, without exposing reviewer-supplied failure strings", () => {
@@ -139,4 +139,22 @@ test("chart-first rendering uses an exact hosted chart and bundle link only",()=
     assert.match(body,/artifacts\/508/);
     assert.match(body,/Studio median and P95 round-trip time/);
     assert.doesNotMatch(render(r,{},helpers,{image,repositoryId:"89"}),/<img width=/);
+});
+
+test("restores the shared Libraries dropdown without claiming unrun Studio competitors", () => {
+    const r = receipt();
+    for (const id of ["Red", "Remo", "Comm", "RoExpress"])
+        r.cases.push({id, unit:"us", status:"measured", trials:samples([9, 10])});
+    const theme = require("./fixtures/badge-theme.json");
+    const body = render(r, theme);
+    assert.ok(body.indexOf("<summary>All measured workloads</summary>") < body.indexOf("<summary>Libraries</summary>"));
+    const libraries = body.split("<summary>Libraries</summary>")[1].split("</details>")[0];
+    assert.equal((libraries.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0].match(/<tr>/g) || []).length, 21);
+    assert.equal((libraries.match(/alt="run: measured"/g) || []).length, 4);
+    assert.equal((libraries.match(/Not measured in Studio/g) || []).length, 17);
+    assert.match(libraries, /<a href="https:\/\/github\.com\/ToriumSlurs\/Jolt"><img alt="Jolt:/);
+    assert.match(libraries, /data%3Aimage%2Fsvg%2Bxml%3Bbase64/);
+    assert.doesNotMatch(body, / \| |Dynamic codec measurements|Root module imports/);
+    assert.match(body, /Submitted by `reviewer`/);
+    assert.equal(restore(summary, body, head, base), summary.replace("### Validation", body + "\n\n### Validation"));
 });
