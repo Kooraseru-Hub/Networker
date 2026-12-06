@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { build } = require("../../studio/build.cjs");
@@ -96,7 +97,24 @@ async function main() {
         codecComparisons.push(parseCodec(logs, name));
     }
     fs.writeFileSync(path.join(output, "codec-comparisons.json"), JSON.stringify(codecComparisons, null, 2) + "\n");
-    const importResults = await importMatrix.measure((script, name, trial) => runTask(importVersion, script, "package import " + name + ", trial " + trial), inventory);
+    const settings = require("../../../config/benchmarks.json");
+    const pins = require("./competitors.json").competitors.filter(spec => spec.import);
+    const fixtureIdentity = execFileSync("git", ["ls-tree", commit, "--",
+        "tests/network/benchmarks/import-matrix.cjs", "tests/network/benchmarks/imports.cjs"], {encoding:"utf8"});
+    const networker = execFileSync("git", ["rev-parse", commit + ":source/Networker"], {encoding:"utf8"}).trim();
+    const keys = Object.fromEntries([{name:"Networker", revision:networker}, ...pins].map(spec => [spec.name,
+        importMatrix.fingerprint({engine:matrixEngine, methodology:settings.methodology, fixture:fixtureIdentity,
+            target:settings.destination, spec})]));
+    const cached = "build/benchmark-import-cache/cached-imports.json";
+    const previous = fs.existsSync(cached) ? JSON.parse(fs.readFileSync(cached, "utf8")) : [];
+    const origin = {commit,attempt:process.env.GITHUB_RUN_ID + "-" + process.env.GITHUB_RUN_ATTEMPT};
+    const importResults = await importMatrix.measure((script, name, trial) => {
+        const stage = "package import " + name + ", trial " + trial;
+        return measureOnEngine(() => runTask(importVersion, 'print("BENCHMARK_ENGINE " .. version())\n' + script, stage),
+            matrixEngine, stage);
+    }, inventory, {keys,previous,origin});
+    console.log("Reused root import trials: " + importResults.rows.filter(row => row.reusedFrom).length +
+        "/" + importResults.rows.length);
     fs.writeFileSync(path.join(output, "imports.json"), JSON.stringify(importResults, null, 2) + "\n");
     fs.writeFileSync(path.join(output, "measurement.json"), JSON.stringify({ commit, version, importVersion, runtime: "Roblox Open Cloud", engine: matrixEngine, vectorStatus: results.vectorStatus, started, benchmarkUniverseId: universe, benchmarkPlaceId: place }) + "\n");
 }
