@@ -8,18 +8,18 @@ Roblox 0.749.0.7491426 · mean ns/record over eight paired trials per cell · 21
 <table align="center">
 <thead><tr><th>Competitor</th><th>Workload</th><th>Records</th><th>Encode: Networker / competitor</th><th>Decode: Networker / competitor</th></tr></thead>
 <tbody>
-<tr><td align="left">Warp</td><td align="left">repetitive</td><td align="right">256</td><td align="right">500.6 / 350.1</td><td align="right">376.4 / 238</td></tr>
-<tr><td align="left">Warp</td><td align="left">repetitive</td><td align="right">2,048</td><td align="right">438.4 / 289.7</td><td align="right">361.6 / 261.4</td></tr>
-<tr><td align="left">Warp</td><td align="left">repetitive</td><td align="right">8,192</td><td align="right">454.7 / 262.6</td><td align="right">360.3 / 234.2</td></tr>
-<tr><td align="left">Warp</td><td align="left">mixed</td><td align="right">256</td><td align="right">440.6 / 294.2</td><td align="right">319.2 / 201.8</td></tr>
-<tr><td align="left">Warp</td><td align="left">mixed</td><td align="right">2,048</td><td align="right">415.5 / 233.3</td><td align="right">328 / 225.2</td></tr>
-<tr><td align="left">Warp</td><td align="left">mixed</td><td align="right">8,192</td><td align="right">441.8 / 261.4</td><td align="right">374.1 / 230.5</td></tr>
-<tr><td align="left">Satset</td><td align="left">repetitive</td><td align="right">256</td><td align="right">664.3 / 337.2</td><td align="right">466.7 / 429.5</td></tr>
-<tr><td align="left">Satset</td><td align="left">repetitive</td><td align="right">2,048</td><td align="right">674.2 / 319.6</td><td align="right">457.8 / 441.1</td></tr>
-<tr><td align="left">Satset</td><td align="left">repetitive</td><td align="right">8,192</td><td align="right">652.1 / 313.5</td><td align="right">477.6 / 429.3</td></tr>
-<tr><td align="left">Satset</td><td align="left">mixed</td><td align="right">256</td><td align="right">691.5 / 356.7</td><td align="right">472.9 / 395.4</td></tr>
-<tr><td align="left">Satset</td><td align="left">mixed</td><td align="right">2,048</td><td align="right">664.7 / 324.9</td><td align="right">468.5 / 393.4</td></tr>
-<tr><td align="left">Satset</td><td align="left">mixed</td><td align="right">8,192</td><td align="right">654.4 / 311.9</td><td align="right">483.3 / 411.1</td></tr>
+<tr><td align="left">Warp</td><td align="left">repetitive</td><td align="right">256</td><td align="right">423.5 / 297</td><td align="right">319.3 / 228</td></tr>
+<tr><td align="left">Warp</td><td align="left">repetitive</td><td align="right">2,048</td><td align="right">398.9 / 285</td><td align="right">378.2 / 213.8</td></tr>
+<tr><td align="left">Warp</td><td align="left">repetitive</td><td align="right">8,192</td><td align="right">402.3 / 257.6</td><td align="right">331.9 / 214.9</td></tr>
+<tr><td align="left">Warp</td><td align="left">mixed</td><td align="right">256</td><td align="right">423.7 / 284.3</td><td align="right">300.1 / 233.5</td></tr>
+<tr><td align="left">Warp</td><td align="left">mixed</td><td align="right">2,048</td><td align="right">396.7 / 238.4</td><td align="right">317.7 / 212.9</td></tr>
+<tr><td align="left">Warp</td><td align="left">mixed</td><td align="right">8,192</td><td align="right">431.2 / 254.3</td><td align="right">335 / 230.5</td></tr>
+<tr><td align="left">Satset</td><td align="left">repetitive</td><td align="right">256</td><td align="right">459.8 / 246.7</td><td align="right">384.5 / 274.5</td></tr>
+<tr><td align="left">Satset</td><td align="left">repetitive</td><td align="right">2,048</td><td align="right">419.7 / 217.7</td><td align="right">375.8 / 373.6</td></tr>
+<tr><td align="left">Satset</td><td align="left">repetitive</td><td align="right">8,192</td><td align="right">424.2 / 215.7</td><td align="right">330.3 / 276.5</td></tr>
+<tr><td align="left">Satset</td><td align="left">mixed</td><td align="right">256</td><td align="right">442.9 / 223.4</td><td align="right">300.5 / 251.8</td></tr>
+<tr><td align="left">Satset</td><td align="left">mixed</td><td align="right">2,048</td><td align="right">414.5 / 213</td><td align="right">311.9 / 252.1</td></tr>
+<tr><td align="left">Satset</td><td align="left">mixed</td><td align="right">8,192</td><td align="right">415.3 / 220</td><td align="right">331 / 278.8</td></tr>
 </tbody>
 </table>
 </div>
