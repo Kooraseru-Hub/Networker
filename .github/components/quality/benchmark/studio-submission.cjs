@@ -1,0 +1,141 @@
+"use strict";
+
+const fs = require("node:fs/promises");
+const {execFileSync} = require("node:child_process");
+const path = require("node:path");
+
+const workflow = ".github/workflows/studio-benchmark.yml";
+const fixtureDirectory = "build/studio-fixture";
+const submissionDirectory = "build/studio-submission";
+const placeName = "Transport.rbxlx";
+const manifestName = placeName + ".json";
+const scope = "studio-reliable-round-trip";
+const sha = /^[a-f0-9]{40}$/;
+const validId = /^[1-9]\d{0,15}$/;
+const roles = new Set(["triage","write","maintain","admin"]);
+const check = (result, message) => { if (!result) throw Error(message); };
+const fixtureName = (pr, head, attempt) => ["studio-fixture","pr",pr,head,attempt].join("-");
+
+function request(body) {
+    if (typeof body !== "string" || Buffer.byteLength(body) > 62000) throw Error("Studio command is too large");
+    const text = body.replaceAll("\r\n","\n").trim();
+    if (text === "/benchmark studio prepare") return {mode:"prepare"};
+    const match = /^\/benchmark studio submit ([1-9]\d{0,15}) ([1-9]\d{0,15})\n+```(?:text)?\n([\s\S]+)\n```$/.exec(text);
+    check(match && !match[3].includes("```") && [match[1],match[2]].every(x=>Number.isSafeInteger(Number(x))),
+        "Use /benchmark studio submit RUN_ID ARTIFACT_ID followed by one fenced Studio output block");
+    return {mode:"submit",run:Number(match[1]),artifact:Number(match[2]),raw:match[3]};
+}
+
+function gh(endpoint) {
+    return JSON.parse(execFileSync("gh",["api",endpoint],{encoding:"utf8",timeout:45000,
+        maxBuffer:8*1024*1024,stdio:["ignore","pipe","pipe"]}));
+}
+
+function authorize(env, event, read) {
+    const {GITHUB_REPOSITORY:repository,GITHUB_EVENT_NAME:eventName,GITHUB_REF:ref,GITHUB_SHA:base,
+        GITHUB_RUN_ID:run,GITHUB_RUN_ATTEMPT:attempt,GITHUB_ACTOR:actor,GITHUB_TRIGGERING_ACTOR:trigger,
+        CI_DEFAULT_BRANCH:branch} = env;
+    check(eventName==="issue_comment" && branch && ref==="refs/heads/"+branch &&
+        /^[\w.-]+\/[\w.-]+$/.test(repository||"") && sha.test(base||"") &&
+        [run,attempt].every(x=>validId.test(x||"")&&Number.isSafeInteger(Number(x))),"Untrusted workflow context");
+    const pr = event.issue?.number;
+    const commentId = event.comment?.id;
+    const user = event.comment?.user;
+    check(event.action==="created" && event.issue?.pull_request && Number.isSafeInteger(pr) && pr > 0 &&
+        Number.isSafeInteger(commentId) && commentId > 0 && user?.type==="User" &&
+        Number.isSafeInteger(user.id) && /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(user.login||"") &&
+        actor?.toLowerCase()===user.login.toLowerCase() && (!trigger || trigger.toLowerCase()===actor.toLowerCase()),
+        "Expected a new PR comment by the authenticated workflow actor");
+    const root = "repos/"+repository;
+    const comment = read(root+"/issues/comments/"+commentId);
+    check(comment?.id===commentId && comment.user?.id===user.id &&
+        comment.issue_url==="https://api.github.com/"+root+"/issues/"+pr && comment.body===event.comment.body &&
+        comment.updated_at===event.comment.updated_at,"The original PR comment was removed or changed");
+    const role = read(root+"/collaborators/"+encodeURIComponent(user.login)+"/permission");
+    check(role?.user?.id===user.id && roles.has(role.role_name),"Studio benchmarks require Triage or higher");
+    const pull = read(root+"/pulls/"+pr);
+    check(pull?.number===pr && pull.state==="open" && !pull.draft && pull.base?.ref===branch &&
+        pull.base?.repo?.full_name===repository && pull.head?.repo?.full_name===repository &&
+        pull.base?.sha===base && sha.test(pull.head?.sha||"") && pull.head.sha!==base &&
+        read(root+"/git/ref/heads/"+encodeURIComponent(branch))?.object?.sha===base,
+        "Expected the current same-repository pull request and accepted source");
+    return {repository,pr,base,head:pull.head.sha,run:Number(run),attempt:Number(attempt),
+        actor:user.login,permission:role.role_name,request:request(comment.body)};
+}
+
+function bindArtifact(auth, branch, read) {
+    const {repository,pr,head,base,request:{run,artifact}}=auth;
+    const root="repos/"+repository+"/actions";
+    const fixtureRun=read(root+"/runs/"+run);
+    const artifactData=read(root+"/artifacts/"+artifact);
+    check(fixtureRun?.id===run && fixtureRun.event==="issue_comment" && fixtureRun.path===workflow &&
+        fixtureRun.head_branch===branch && fixtureRun.head_sha===base &&
+        fixtureRun.head_repository?.full_name===repository && fixtureRun.status==="completed" &&
+        fixtureRun.conclusion==="success" && Number.isSafeInteger(fixtureRun.run_attempt), "Untrusted fixture workflow");
+    check(artifactData?.id===artifact && artifactData.workflow_run?.id===run &&
+        artifactData.workflow_run?.head_sha===base && !artifactData.expired &&
+        artifactData.name===fixtureName(pr,head,fixtureRun.run_attempt) && artifactData.size_in_bytes>0 &&
+        artifactData.size_in_bytes<=32*1024*1024 && /^sha256:[a-f0-9]{64}$/.test(artifactData.digest||""),
+        "Fixture artifact does not match the exact PR and builder");
+    return {run,artifact};
+}
+
+async function live(env) {
+    return authorize(env,JSON.parse(await fs.readFile(env.GITHUB_EVENT_PATH,"utf8")),gh);
+}
+
+function accept({auth,artifact,manifestBytes,placeBytes,rawBytes,parse,validateSubmission,hash}) {
+    const {repository,pr,base,head,actor,permission,run,attempt}=auth;
+    return validateSubmission({manifestBytes,placeBytes,rawBytes,parse,
+        context:{repository,pr,base,head,builder:base,schemaVersion:1,fixtureVersion:1,scope,...artifact,
+            manifestSha256:hash(manifestBytes)},
+        provenance:{actor,permission,run,attempt,repository,workflowSha:base}});
+}
+
+async function validate(auth, env) {
+    const artifact=bindArtifact(auth,env.CI_DEFAULT_BRANCH,gh);
+    const {validateSubmission,hash}=require(path.resolve("build/studio-ci/packages/benchmark/submission.cjs"));
+    const {parse}=require("../../../../tests/studio/transport-results.cjs");
+    const manifestBytes=await fs.readFile(path.join(fixtureDirectory,manifestName));
+    const placeBytes=await fs.readFile(path.join(fixtureDirectory,placeName));
+    const rawBytes=Buffer.from(auth.request.raw,"utf8");
+    const receipt=accept({auth,artifact,manifestBytes,placeBytes,rawBytes,parse,validateSubmission,hash});
+    await fs.mkdir(submissionDirectory,{recursive:true});
+    await fs.writeFile(path.join(submissionDirectory,"studio-evidence.json"),
+        JSON.stringify({receipt,manifest:JSON.parse(manifestBytes),raw:auth.request.raw})+"\n",{flag:"wx"});
+}
+
+async function persist(auth,env) {
+    const file=path.join(submissionDirectory,"studio-evidence.json");
+    const {receipt}=JSON.parse(await fs.readFile(file,"utf8"));
+    const {repository,pr,head,base,actor,run,attempt}=auth;
+    check(receipt.repository===repository && receipt.pr===pr && receipt.base===base &&
+        receipt.head===head && receipt.submission?.actor===actor && receipt.submission.run===run &&
+        receipt.submission.attempt===attempt && /^[a-f0-9]{64}$/.test(receipt.submission.rawSha256),
+        "Validated evidence does not match this submission");
+    const storage=require(path.resolve("build/studio-ci/packages/storage/storage.cjs"));
+    await storage.withDrive(await storage.load(repository),repository,async store=>{
+        const prefix=["benchmarks","studio","pr",pr,base,head,run+"-"+attempt].join("/");
+        const saved=await store.put(prefix,file);
+        console.log("Verified Studio evidence archive: "+saved.key);
+    },env);
+    await fs.writeFile(path.join(submissionDirectory,"receipt.json"),JSON.stringify(receipt)+"\n",{flag:"wx"});
+}
+
+async function main(env, mode) {
+    const auth=await live(env);
+    if (mode==="resolve") {
+        if (auth.request.mode==="submit") bindArtifact(auth,env.CI_DEFAULT_BRANCH,gh);
+        const values={mode:auth.request.mode,pr:auth.pr,base:auth.base,head:auth.head,
+            run:auth.request.run??"",artifact:auth.request.artifact??"",
+            fixture:fixtureName(auth.pr,auth.head,auth.attempt)};
+        await fs.appendFile(env.GITHUB_OUTPUT,Object.entries(values).map(([key,value])=>key+"="+value+"\n").join(""));
+    } else if (auth.request.mode==="submit" && mode==="validate") await validate(auth,env);
+    else if (auth.request.mode==="submit" && mode==="persist") await persist(auth,env);
+    else throw Error("Unexpected Studio operation");
+}
+
+module.exports={request,authorize,bindArtifact,fixtureName,accept};
+if (require.main===module) main(process.env,process.argv[2]).catch(e=>{
+    console.error(e.message); process.exitCode=1;
+});

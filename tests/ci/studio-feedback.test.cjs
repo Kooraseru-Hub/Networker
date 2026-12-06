@@ -1,0 +1,112 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {publish, render, restore, stats} = require("../../.github/components/quality/benchmark/studio-feedback.cjs");
+
+const base = "a".repeat(40);
+const head = "b".repeat(40);
+const repository = "Kooraseru-Hub/Networker";
+const summary = "<!-- summary -->\n(/commit/" + head + ")\n\n### Competitor Benchmarks\n\nKept.\n\n### Validation";
+const env = {GITHUB_REPOSITORY: repository, BENCHMARK_BASE: base, BENCHMARK_HEAD: head,
+    BENCHMARK_PR: "29", CI_DEFAULT_BRANCH: "source", BENCHMARK_APP: "example", GH_READ_TOKEN: "read"};
+const helpers = {
+    badge: (_, text, state, _slot, _icon, url) => "[" + text + " " + state + "](" + url + ")",
+    centered: items => items.join(" "),
+    esc: s => s,
+    table: (headers, rows) => [headers.join(" | "), ...rows.map(row => row.map(([,value]) => value).join(" | "))].join("\n"),
+};
+const samples = values => [{trial: 1, values}];
+const receipt = () => ({
+    version: 1, provenance: "reviewer-submitted-studio", executionAttestedBy: "reviewer", repository,
+    pr: 29, base, head, fixture: "f".repeat(64), scope: "studio-reliable-round-trip",
+    engine: "0.749.0.7491426", complete: true,
+    submission: {actor: "reviewer", permission: "triage", run: 1234, attempt: 2,
+        workflowSha: base, rawSha256: "f".repeat(64)},
+    cases: [
+        {id: "NetworkerBase", unit: "us", status: "measured", trials: samples([12, 8, 10, 9, 11])},
+        {id: "NetworkerCandidate", unit: "us", status: "measured", trials: samples([9, 5, 7, 6, 8])},
+        {id: "RobloxRemoteEvent", unit: "us", status: "measured", trials: samples([8, 4, 6, 5, 7])},
+    ],
+});
+const owned = (row, slug) => row?.user === slug && row.body.includes("<!-- summary -->");
+
+function fake(body = summary, staleOn = 0, own = true) {
+    let reads = 0;
+    const patches = [];
+    const api = async (method, endpoint, payload) => {
+        if (method === "PATCH") { patches.push(payload.body); return; }
+        if (endpoint.endsWith("/pulls/29")) {
+            reads++;
+            return {state: "open", base: {sha: base, repo: {full_name: repository}, ref: "source"},
+                head: {sha: reads === staleOn ? base : head, repo: {full_name: repository}}};
+        }
+        return [{id: 1, user: "untrusted", body}, {id: 2, user: own ? "example" : "other", body}];
+    };
+    return {api, patches};
+}
+
+test("renders a pending section and never carries old evidence onto a new pair", () => {
+    const waiting = restore(summary, "", head, base);
+    assert.match(waiting, /### Studio Transport Benchmarks\n\nWaiting/);
+    assert.ok(waiting.indexOf("Competitor Benchmarks") < waiting.indexOf("Studio Transport Benchmarks"));
+    assert.ok(waiting.indexOf("Studio Transport Benchmarks") < waiting.indexOf("### Validation"));
+    const prior = summary.replace("### Validation", render(receipt(), {}, helpers) + "\n\n### Validation");
+    assert.equal(restore(summary, prior, head, base), prior);
+    assert.equal(restore(summary, prior, "c".repeat(40), base).includes("Submitted by"), false);
+});
+
+test("computes median and nearest-rank p95 from raw observations", () => {
+    assert.deepEqual(stats(samples([2, 100, 4, 1])), {count: 4, median: 3, p95: 100});
+    assert.equal(stats([{trial: 1, error: "unavailable"}]), null);
+    const body = render(receipt(), {}, helpers);
+    assert.match(body, /Networker \(source\) \| 5 \| 10 \| 12 \| Measured/);
+    assert.match(body, /Networker \(candidate\) \| 5 \| 7 \| 9 \| Measured/);
+    assert.match(body, /Candidate \/ source median: \*\*0\.7×\*\*/);
+    assert.match(body, /Reviewed|Reviewer-submitted/);
+});
+
+test("retains successful trials in partial evidence, without exposing reviewer-supplied failure strings", () => {
+    const r = receipt();
+    r.complete = false;
+    r.cases[1].status = "failed";
+    r.cases[1].trials.push({trial: 2, error: "<img src='anywhere'> @everyone"});
+    r.cases[2].status = "failed";
+    r.cases[2].trials = [{trial: 1, error: "no client"}];
+    const body = render(r, {}, helpers);
+    assert.match(body, /Partial evidence/);
+    assert.match(body, /Networker \(candidate\) \| 5 \| 7 \| 9 \| Stopped at trial 2/);
+    assert.match(body, /Roblox RemoteEvent \|  \|  \|  \| Stopped at trial 1/);
+    assert.doesNotMatch(body, /<img|everyone|Candidate \/ source median/);
+});
+
+test("patches the existing App summary once and preserves unrelated sections", async () => {
+    const f = fake();
+    assert.equal(await publish(receipt(), env, f.api, owned, {}, helpers), "published");
+    assert.equal(f.patches.length, 1);
+    assert.match(f.patches[0], /### Competitor Benchmarks\n\nKept\./);
+    const again = fake(f.patches[0]);
+    assert.equal(await publish(receipt(), env, again.api, owned, {}, helpers), "unchanged");
+    assert.equal(again.patches.length, 0);
+});
+
+test("rejects stale pairs, mismatched receipts, unowned comments, and out-of-order runs", async () => {
+    for (const when of [1, 2]) {
+        const f = fake(summary, when);
+        assert.equal(await publish(receipt(), env, f.api, owned, {}, helpers), "stale");
+        assert.equal(f.patches.length, 0);
+    }
+    const f = fake(summary, 0, false);
+    await assert.rejects(publish(receipt(), env, f.api, owned, {}, helpers), /bot-owned/);
+    await assert.rejects(publish(receipt(), {...env, BENCHMARK_PR: "30"}, f.api, owned, {}, helpers), /context/);
+    const bad = receipt();
+    bad.cases[1].trials[0].values = [0];
+    await assert.rejects(publish(bad, env, f.api, owned, {}, helpers), /Invalid validated/);
+    assert.equal(f.patches.length, 0);
+    const newer = receipt();
+    newer.submission.run++;
+    const prior = summary.replace("### Validation", render(newer, {}, helpers) + "\n\n### Validation");
+    const g = fake(prior);
+    assert.equal(await publish(receipt(), env, g.api, owned, {}, helpers), "superseded");
+    assert.equal(g.patches.length, 0);
+});

@@ -1,0 +1,157 @@
+"use strict";
+
+const fs = require("node:fs");
+
+const sha = /^[a-f0-9]{40}$/;
+const digest = /^[a-f0-9]{64}$/;
+const repo = /^[\w.-]+\/[\w.-]+$/;
+const login = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
+const mark = /<!-- networker-studio:v1 ([a-f0-9]{40}) ([a-f0-9]{40}) (0|[1-9][0-9]{0,15}) (0|[1-9][0-9]{0,15}) -->[\s\S]*?<!-- \/networker-studio -->/;
+const validId = value => Number.isSafeInteger(value) && value > 0;
+const safeName = value => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(value);
+const labels = {
+    NetworkerBase: "Networker (source)",
+    NetworkerCandidate: "Networker (candidate)",
+    RobloxRemoteEvent: "Roblox RemoteEvent",
+};
+
+function insert(body, section) {
+    const clean = (body || "").replace(new RegExp(mark.source + "\n{0,2}", "g"), "").trimEnd();
+    const at = /^### Validation$/m.exec(clean);
+    return !section || !at ? clean :
+        clean.slice(0, at.index).trimEnd() + "\n\n" + section + "\n\n" + clean.slice(at.index);
+}
+function block(head, base, run, attempt, contents) {
+    return ["<!-- networker-studio:v1 " + head + " " + base + " " + run + " " + attempt + " -->",
+        "### Studio Transport Benchmarks", "", contents, "", "<!-- /networker-studio -->"].join("\n");
+}
+function restore(body, old, head, base) {
+    if (!sha.test(head || "") || !sha.test(base || "")) return insert(body, "");
+    const current = mark.exec(old || "");
+    return insert(body, current && current[1] === head && current[2] === base && current[0].length <= 14000 ?
+        current[0] : block(head, base, 0, 0, "Waiting for reviewer-submitted Studio results on this revision."));
+}
+
+function stats(trials) {
+    const samples = trials.flatMap(trial => trial.values ?? []).sort((a, b) => a - b);
+    if (!samples.length) return null;
+    const mid = Math.floor(samples.length / 2);
+    return {
+        count: samples.length,
+        median: samples.length % 2 ? samples[mid] : samples[mid - 1] / 2 + samples[mid] / 2,
+        p95: samples[Math.ceil(0.95 * samples.length) - 1],
+    };
+}
+
+function verifyReceipt(receipt) {
+    const measurements = receipt?.cases;
+    const s = receipt?.submission;
+    if (receipt?.version !== 1 || receipt.provenance !== "reviewer-submitted-studio" ||
+        !repo.test(receipt.repository || "") || !validId(receipt.pr) || !sha.test(receipt.base || "") ||
+        !sha.test(receipt.head || "") || receipt.base === receipt.head ||
+        receipt.scope !== "studio-reliable-round-trip" || !digest.test(receipt.fixture || "") ||
+        !/^\d+\.\d+\.\d+\.\d+$/.test(receipt.engine || "") ||
+        !login.test(s?.actor || "") || s.actor !== receipt.executionAttestedBy ||
+        !["triage", "write", "maintain", "admin"].includes(s.permission) ||
+        !validId(s.run) || !validId(s.attempt) || !sha.test(s.workflowSha || "") ||
+        !digest.test(s.rawSha256 || "") || !Array.isArray(measurements) ||
+        measurements.length < 1 || measurements.length > 64 ||
+        new Set(measurements.map(row => row?.id)).size !== measurements.length ||
+        !measurements.every(validCase) ||
+        receipt.complete !== measurements.every(row => row.status === "measured"))
+        throw Error("Invalid validated Studio benchmark receipt");
+}
+function validCase(row) {
+    return safeName(row?.id) && row.unit === "us" && ["failed", "measured"].includes(row.status) &&
+        Array.isArray(row.trials) && row.trials.length > 0 &&
+        row.trials.every((trial, i) => trial?.trial === i + 1 && (
+            row.status === "failed" && i === row.trials.length - 1 ?
+                typeof trial.error === "string" && !!trial.error.trim() && trial.values === undefined :
+                trial.error === undefined && Array.isArray(trial.values) && trial.values.length > 0 &&
+                    trial.values.every(n => typeof n === "number" && Number.isFinite(n) && n > 0)));
+}
+
+function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")) {
+    verifyReceipt(receipt);
+    const {base, head, repository, engine, complete, cases, submission} = receipt;
+    const {badge, centered, esc, table} = helpers;
+    const runUrl = "https://github.com/" + repository + "/actions/runs/" + submission.run +
+        "/attempts/" + submission.attempt;
+    const format = n => n.toLocaleString("en-US", {maximumSignificantDigits: 3});
+    const rows = cases.map(row => {
+        const result = stats(row.trials);
+        return [
+            ["left", esc(Object.hasOwn(labels, row.id) ? labels[row.id] : row.id)],
+            ["right", result ? format(result.count) : ""],
+            ["right", result ? format(result.median) : ""],
+            ["right", result ? format(result.p95) : ""],
+            ["left", row.status === "failed" ? "Stopped at trial " + row.trials.length : "Measured"],
+        ];
+    });
+    const original = cases.find(row => row.id === "NetworkerBase" && row.status === "measured");
+    const proposed = cases.find(row => row.id === "NetworkerCandidate" && row.status === "measured");
+    const ratio = original && proposed ? stats(proposed.trials).median / stats(original.trials).median : null;
+    const contents = [
+        centered([
+            badge(theme, "studio", complete ? "submitted" : "partial", complete ? "success.1" : "warning.1",
+                complete ? "lu:Check" : "lu:Clock", runUrl),
+            badge(theme, "evidence", "submission run", "workflow.2", "githubactions", runUrl),
+        ]),
+        "",
+        "Roblox Studio " + engine + " | Reliable client-server round trip | Submitted by `" + submission.actor + "`",
+        "",
+        ...(complete ? [] : ["Partial evidence. Timings from failed cases cover completed trials only.", ""]),
+        table(["Case", "Samples", "Median (µs)", "P95 (µs)", "Result"], rows),
+        ...(ratio && Number.isFinite(ratio) ? ["", "Candidate / source median: **" + format(ratio) + "×**. Lower is faster."] : []),
+        "",
+        "Reviewer-submitted results, not independently executed by CI.",
+    ].join("\n");
+    const section = block(head, base, submission.run, submission.attempt, contents);
+    if (section.length > 14000) throw Error("Studio benchmark section is too large");
+    return section;
+}
+
+async function publish(receipt, env, api, owned, theme, helpers) {
+    verifyReceipt(receipt);
+    const {base, head, pr, repository, submission} = receipt;
+    if (env.GITHUB_REPOSITORY !== repository || env.BENCHMARK_BASE !== base ||
+        env.BENCHMARK_HEAD !== head || env.BENCHMARK_PR !== String(pr) ||
+        !env.CI_DEFAULT_BRANCH || !/^[a-z0-9][a-z0-9-]*$/i.test(env.BENCHMARK_APP || ""))
+        throw Error("Studio benchmark receipt does not match the publication context");
+    const prefix = "/repos/" + repository;
+    const current = async () => {
+        const p = await api("GET", prefix + "/pulls/" + pr, undefined, false, env.GH_READ_TOKEN);
+        return p?.state === "open" && p.base?.sha === base && p.head?.sha === head &&
+            p.base.ref === env.CI_DEFAULT_BRANCH && p.base.repo?.full_name === repository &&
+            p.head.repo?.full_name === repository;
+    };
+    if (!await current()) return "stale";
+    const section = render(receipt, theme ?? await require("../reporting/badges.cjs").load(repository), helpers);
+    const comments = await api("GET", prefix + "/issues/" + pr + "/comments?per_page=100",
+        undefined, true, env.GH_READ_TOKEN);
+    const exact = "/commit/" + head + ")";
+    const match = comments.find(comment => owned(comment, env.BENCHMARK_APP) && comment.body.includes(exact));
+    if (!match || !/^### Validation$/m.test(match.body))
+        throw Error("The current bot-owned pull request summary is not available");
+    if (!await current()) return "stale";
+    const previous = mark.exec(match.body);
+    if (previous && previous[1] === head && previous[2] === base &&
+        (Number(previous[3]) > submission.run ||
+            (Number(previous[3]) === submission.run && Number(previous[4]) > submission.attempt))) return "superseded";
+    const body = insert(match.body, section);
+    if (body === match.body) return "unchanged";
+    if (body.length > 65000) throw Error("Refusing to exceed the pull request comment size limit");
+    await api("PATCH", prefix + "/issues/comments/" + match.id, {body});
+    return "published";
+}
+
+module.exports = {publish, render, restore, stats};
+if (require.main === module) {
+    Promise.resolve().then(() => {
+        const file = process.argv[2];
+        if (!file) throw Error("Expected validated Studio benchmark receipt path");
+        const {api, owned} = require("../code-review/summary.cjs");
+        return publish(JSON.parse(fs.readFileSync(file, "utf8")), process.env, api, owned);
+    }).then(result => console.log("Studio benchmark feedback: " + result))
+        .catch(error => { console.error(error.message); process.exitCode = 1; });
+}
