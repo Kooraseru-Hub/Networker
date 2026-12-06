@@ -109,6 +109,7 @@ test("persistent storage is an explicit accepted-branch operation, not a prerequ
  assert.match(runner,/if: github\.ref_name == github\.event\.repository\.default_branch/);
  const secretSteps=runner.split("\n      - ").slice(1).filter(step=>/secrets\.RCLONE_/.test(step));
  assert.equal(secretSteps.length,2);
+ assert.match(runner,/dependencyLoader\/index\.ts --only tools\.reporting[\s\S]*pr-cache\.cjs load/);
  assert.match(secretSteps[0],/id: cache[\s\S]*steps\.inputs\.outputs\.relevant == 'true'[\s\S]*pr-cache\.cjs load/);
  assert.match(secretSteps[1],/steps\.measure-competitors\.outcome == 'success'[\s\S]*pr-cache\.cjs save/);
  assert.doesNotMatch(runner,/secrets: inherit|ref: \$\{\{ inputs\.head/);

@@ -84,6 +84,9 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends rclone
           fi
+      - name: Load trusted reporting tools
+        if: steps.inputs.outputs.relevant == 'true'
+        run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.reporting
       - name: Restore verified PR measurements for matching inputs
         id: cache
         if: steps.inputs.outputs.relevant == 'true' && github.event_name == 'workflow_run'
@@ -97,10 +100,7 @@ jobs:
         id: competitors
         if: steps.inputs.outputs.relevant == 'true' && steps.cache.outputs.hit != 'true'
         continue-on-error: true
-        run: |
-          set -euo pipefail
-          node dependencies/packages/core/dependencyLoader/index.ts --only tools.reporting
-          node .github/components/quality/benchmark/competitors-pr.cjs prepare
+        run: node .github/components/quality/benchmark/competitors-pr.cjs prepare
       - name: Confirm the authorized pair and Roblox credential
         id: authorized
         if: steps.inputs.outputs.relevant == 'true' && steps.cache.outputs.hit != 'true'
