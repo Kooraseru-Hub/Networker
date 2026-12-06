@@ -11,11 +11,11 @@ const {table,esc,badge,centered} = require("../reporting/summary-ui.cjs");
 const workloads = ["repetitive", "mixed"];
 const counts = [256, 2048, 8192];
 
-function summarize(comparisons) {
+function summarize(comparisons, {partial = false} = {}) {
     if (!Array.isArray(comparisons)) throw Error("Incomplete competitor suite");
     const observed = new Set(comparisons.map(row => row?.competitor));
     const roster = comparisonCompetitors.filter(name => observed.has(name));
-    if (comparisons.length !== roster.length || !competitors.every(name => observed.has(name)))
+    if (comparisons.length !== roster.length || (!partial && !competitors.every(name => observed.has(name))))
         throw Error("Incomplete competitor suite");
     return roster.flatMap(rival => {
         const candidate = comparisons.find(row => row.competitor === rival);
@@ -66,8 +66,9 @@ const number = value => Number(value.toPrecision(4)).toLocaleString("en-US");
 const ratio = ([reference, rival]) => rival / reference;
 const operations = ["Encode", "Decode"];
 
-function chartSpec(comparisons) {
-    const rows = overview(summarize(comparisons)).filter(row => row.scope === "explicit-valid-payload-codec");
+function chartSpec(comparisons, options) {
+    const rows = overview(summarize(comparisons, options)).filter(row => row.scope === "explicit-valid-payload-codec");
+    if (!rows.length && options?.partial) return null;
     return {
         version: 1,
         categories: operations,
@@ -95,7 +96,7 @@ function summarizeImports(imports, head, trials) {
         if (rows.length !== trials || new Set(rows.map(row => row.trial)).size !== trials ||
             rows.some(row => row.revision !== spec.revision || !Number.isInteger(row.trial) ||
                 row.trial < 1 || row.trial > trials ||
-                (row.status !== "require-failed" && (row.status !== "measured" ||
+                (!["require-failed","task-failed"].includes(row.status) && (row.status !== "measured" ||
                     !Number.isFinite(row.coldSeconds) || row.coldSeconds < 0))))
             throw Error("Invalid import measurement");
         const successful = rows.filter(row => row.status === "measured");
@@ -106,8 +107,8 @@ function summarizeImports(imports, head, trials) {
 
 const display = name => roster.displayNames[name] ?? name;
 
-function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, imports, importTrials = ImportMatrix.trials, head}) {
-    const rows = summarize(comparisons);
+function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, imports, importTrials = ImportMatrix.trials, head, failures = []}) {
+    const rows = summarize(comparisons, {partial:failures.length > 0});
     if (!/^[0-9A-Za-z._-]{1,100}$/.test(engine || "")) throw Error("Invalid competitor engine");
     const projects = [...pins.filter(spec => spec.kind !== "engine"), ...roster.additional];
     const hasBenchmarkSlots = theme.theme.groups?.benchmark !== undefined;
@@ -158,7 +159,9 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, impor
         ...((comparisons.some(row => row.reusedFrom) || imports?.some(row => row.reusedFrom)) ? [
             "Verified earlier measurements were reused where the workload, package fixture and Roblox engine matched. The raw data records each original run.", "",
         ] : []),
-        timings(overview(explicit), false),
+        ...(explicit.length ? [timings(overview(explicit), false)] : ["No explicit codec comparisons completed."]),
+        ...(failures.length ? ["", table(["Library","Failed case"], failures.map(row =>
+            [["left",esc(display(row.name))],["left",esc(row.scope)]]))] : []),
         "",
         "<details>", "<summary>All measured workloads</summary>", "",
         timings(explicit, true),

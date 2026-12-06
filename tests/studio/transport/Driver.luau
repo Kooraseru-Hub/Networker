@@ -5,11 +5,11 @@
 -- version() identifies the engine build used to collect the measurements.
 
 const HttpService = game:GetService("HttpService")
+const Players = game:GetService("Players")
 const RunService = game:GetService("RunService")
 const Storage = game:GetService("ReplicatedStorage")
-const Networker = require(game.ReplicatedStorage.Networker)
 const load: (ModuleScript) -> any = require
-const libraries = {"Networker", "Red", "Remo", "Comm", "RoExpress"}
+const libraries = {"NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", "Red", "Remo", "Comm", "RoExpress"}
 
 type Wire = {
 	Send: (Player?, number) -> (),
@@ -23,19 +23,48 @@ local function open(name: string): Wire
 		error(load(missing))
 	end
 
-	if name == "Networker" then
-		const endpoint = Networker.Event("TransportBenchmark")
+	if name == "NetworkerBase" or name == "NetworkerCandidate" then
+		const package = assert(Storage:FindFirstChild(name)) :: ModuleScript
+		const networker = load(package)
+		-- Equal-length names prevent both revisions claiming the same reliable endpoint.
+		const endpoint = networker.Event(if name == "NetworkerBase" then "TransportBenchmark-A" else "TransportBenchmark-B")
 		return {
-			Send = function(player, value)
+			Send = function(player: Player?, value: number)
 				if player then endpoint:Send(player, value) else endpoint:Send(value, nil) end
 			end,
 			Listen = function(callback)
-				endpoint:Connect(function(first, second)
+				endpoint:Connect(function(first: unknown, second: unknown)
 					if typeof(first) == "Instance" and (first :: Instance):IsA("Player") and type(second) == "number" then
 						callback(first :: Player, second)
 					elseif type(first) == "number" then
 						callback(nil, first)
 					end
+				end)
+			end,
+		}
+	end
+
+	if name == "RobloxRemoteEvent" then
+		if RunService:IsServer() then
+			const remote = Instance.new("RemoteEvent")
+			remote.Name = "TransportBenchmarkNative"
+			remote.Parent = Storage
+			return {
+				Send = function(player, value) remote:FireClient(assert(player), value) end,
+				Listen = function(callback)
+					remote.OnServerEvent:Connect(function(player: Player, value: unknown)
+						if type(value) == "number" then callback(player, value) end
+					end)
+				end,
+			}
+		end
+		const remote = assert(Storage:WaitForChild("TransportBenchmarkNative", 5))
+		assert(remote:IsA("RemoteEvent"), "native baseline has wrong remote type")
+		return {
+			Send = function(_, value) remote:FireServer(value) end,
+			Listen = function(callback)
+				remote.OnClientEvent:Connect(function(value: unknown)
+					if type(value) == "number" then callback(nil, value) end
 				end)
 			end,
 		}
@@ -150,12 +179,13 @@ end
 
 --- Echo each payload through the same library, without a side-channel acknowledgement.
 local function server()
+	assert(RunService:IsStudio() and RunService:IsServer(), "Studio server required")
 	for _, name in libraries do
 		task.spawn(function()
 			const ok, problem = pcall(function()
 				const wire = open(name)
 				wire.Listen(function(player, value)
-					wire.Send(assert(player), value)
+					if player and #Players:GetPlayers() == 1 then wire.Send(player, value) end
 				end)
 				Storage:SetAttribute("TransportReady" .. name, true)
 			end)
@@ -185,8 +215,8 @@ local function connect(name: string): Receiver
 	return state
 end
 
---- Send one value at a time and record the median end-to-end round-trip time.
-local function measure(state: Receiver, trial: number): number
+--- Send one value at a time and retain measured end-to-end round-trip times.
+local function measure(state: Receiver, trial: number): {number}
 	const samples: {number} = {}
 	for index = 1, 40 do
 		const sequence = trial * 100 + index
@@ -197,15 +227,38 @@ local function measure(state: Receiver, trial: number): number
 			assert(os.clock() - started < 3, "timed out waiting for echo")
 			task.wait()
 		end
-		if index > 8 then table.insert(samples, (state.receivedAt - started) * 1e6) end
+		if index > 8 then
+			const elapsed = (state.receivedAt - started) * 1e6
+			assert(elapsed > 0, "non-positive round-trip time")
+			table.insert(samples, elapsed)
+		end
 	end
 
-	table.sort(samples)
-	return (samples[16] + samples[17]) / 2
+	return samples
 end
 
---- Alternate order and keep failures independent of the other adapter.
+type TrialOutcome = { ok: boolean, result: {number} | string }
+
+--- Keep a yielding package from preventing independent trials on the other adapters.
+local function runTrial(action: () -> {number}): TrialOutcome
+	const state: { outcome: TrialOutcome? } = {}
+	const worker = task.spawn(function()
+		const ok, value = pcall(action)
+		state.outcome = if ok then {ok = true, result = value} else {ok = false, result = tostring(value)}
+	end)
+	const deadline = os.clock() + 60
+	while not state.outcome and os.clock() < deadline do
+		task.wait()
+	end
+	const outcome = state.outcome
+	if outcome then return outcome end
+	if coroutine.status(worker) == "suspended" then task.cancel(worker) end
+	return {ok = false, result = "adapter exceeded the Studio trial deadline"}
+end
+
+--- Alternate order and keep failures independent across adapters.
 local function client()
+	assert(RunService:IsStudio() and RunService:IsClient() and Players.LocalPlayer, "Studio client required")
 	const fixture = load(assert(Storage:FindFirstChild("TransportFixtureIdentity")) :: ModuleScript)
 	const session = HttpService:GenerateGUID(false)
 	const engine = version()
@@ -215,19 +268,21 @@ local function client()
 		for index = 1, #libraries do
 			const name = libraries[if trial % 2 == 1 then index else #libraries - index + 1]
 			if failed[name] then continue end
-			const ok, result = pcall(function()
+			const outcome = runTrial(function()
 				const state = connections[name] or connect(name)
 				connections[name] = state
 				return measure(state, trial)
 			end)
-			if ok then
-				emit({library = name, trial = trial, fixture = fixture, session = session, engine = engine, roundTripUs = result, samples = 32})
+			if outcome.ok then
+				emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine, values = outcome.result})
 			else
 				failed[name] = true
-				emit({library = name, trial = trial, fixture = fixture, session = session, engine = engine, error = tostring(result)})
+				const detail = tostring(outcome.result):sub(1, 1000)
+				emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine, error = detail})
 			end
 		end
 	end
+	print("NETWORKER_TRANSPORT_COMPLETE " .. session)
 end
 
 return {server = server, client = client}
