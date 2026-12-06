@@ -171,3 +171,14 @@ test("failed or missing measurements retain a labelled previous chart", () => {
     assert.equal(retainPrevious(retained,retained),retained);
     assert.equal(retainPrevious(failure,""),failure);
 });
+
+test("partial competitor reports retain successful codecs when a previously required rival fails", () => {
+    const comparisons = [make("RoExpress")];
+    assert.throws(() => chartSpec(comparisons), /Incomplete competitor suite/);
+    assert.deepEqual(chartSpec(comparisons, {partial:true}).series, ["Networker","RoExpress"]);
+    assert.equal(chartSpec([], {partial:true}), null);
+    const html = prReport(comparisons,{engine:engineId,theme,head,failures:[{name:"Warp",scope:"codec"}]});
+    assert.match(html, /Failed case/);
+    assert.match(html, /Warp/);
+    assert.match(html, /RoExpress/);
+});

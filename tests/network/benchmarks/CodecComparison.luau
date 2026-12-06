@@ -147,6 +147,26 @@ local function virtualNet(root: Instance): Serializer
 	})
 end
 
+--- Measure the released RoExpress stream schema at the same payload precision.
+local function roExpress(root: Instance): Serializer
+	const packageRoot = locate(root, "RoExpress")
+	const stream = assert(packageRoot:FindFirstChild("Stream"))
+	type Schema = {
+		read Pack: (Schema, Workloads.Payload) -> buffer,
+		read Unpack: (Schema, buffer) -> unknown,
+	}
+	const factory = loadModule(locate(stream, "Schema")) :: {read New: ({{string}}) -> Schema}
+	const schema = factory.New({{"Target", "f64"}, {"Position", "Vector3"}, {"Alive", "bool"}})
+	return table.freeze({
+		Encode = function(value: Workloads.Payload): buffer
+			return schema:Pack(value)
+		end,
+		Decode = function(data: buffer): unknown
+			return schema:Unpack(data)
+		end,
+	})
+end
+
 --- Use the upstream NetRay cursor and uncompressed fixed-width schema types.
 local function netRay(root: Instance): Serializer
 	const packageRoot = locate(root, "NetRay")
@@ -288,11 +308,12 @@ end
 
 --- Compare exact decoded values and record the total bytes for each codec.
 local function run(name: string, fixture: Instance?): boolean
-	const factory = if name == "Warp" then warp
+	const factory: ((Instance) -> Serializer)? = if name == "Warp" then warp
 		elseif name == "Satset" then satset
 		elseif name == "QuickNet" then quickNet
 		elseif name == "VirtualNet" then virtualNet
 		elseif name == "NetRay" then netRay
+		elseif name == "RoExpress" then roExpress
 		elseif name == "Jolt" then jolt
 		elseif name == "BitNet" then bitNet
 		else nil
@@ -303,7 +324,13 @@ local function run(name: string, fixture: Instance?): boolean
 	const create: Factory = loadDynamic(locate(internal, "Serialization"))
 	const dynamic = name == "Jolt"
 	const baseline = create(codecs, if dynamic then nil else { Target = codecs.f64, Position = codecs.vector3, Alive = codecs.boolean })
-	const competitor = if name == "ByteNet" or name == "ByteNetMax" then byteNet(root, name) else assert(factory)(root)
+	local competitor: Serializer
+	if name == "ByteNet" or name == "ByteNetMax" then
+		competitor = byteNet(root, name)
+	else
+		assert(factory, "Unknown competitor fixture")
+		competitor = factory(root)
+	end
 	const modes: { [string]: Serializer } = { Networker = baseline, Rival = competitor }
 
 	for _, workloadName in Workloads.Names do
