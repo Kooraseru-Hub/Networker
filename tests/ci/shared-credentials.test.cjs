@@ -107,12 +107,13 @@ test("persistent storage is an explicit accepted-branch operation, not a prerequ
  assert.match(benchmark,/needs: \[resolve, benchmark-access\][\s\S]*allowed == 'true'/);
  const runner=workflow("pr-benchmark");
  assert.match(runner,/if: github\.ref_name == github\.event\.repository\.default_branch/);
- const secretSteps=runner.split("\n      - ").slice(1).filter(step=>/secrets\.RCLONE_/.test(step));
- assert.equal(secretSteps.length,2);
- assert.match(runner,/dependencyLoader\/index\.ts --only tools\.reporting[\s\S]*pr-cache\.cjs load/);
- assert.match(secretSteps[0],/id: cache[\s\S]*steps\.inputs\.outputs\.relevant == 'true'[\s\S]*pr-cache\.cjs load/);
- assert.match(secretSteps[1],/steps\.measure-competitors\.outcome == 'success'[\s\S]*pr-cache\.cjs save/);
- assert.doesNotMatch(runner,/secrets: inherit|ref: \$\{\{ inputs\.head/);
+ assert.doesNotMatch(runner,/RCLONE_OAUTH|RCLONE_CLIENT_SECRET|secrets: inherit|ref: \$\{\{ inputs\.head/);
+ assert.doesNotMatch(benchmark,/secrets\./);
+ const studio=workflow("studio-benchmark");
+ const validation=studio.indexOf("studio-submission.cjs validate");
+ const persistence=studio.indexOf("studio-submission.cjs persist");
+ assert.ok(validation>=0 && persistence>validation);
+ assert.match(studio.slice(validation,persistence),/RCLONE_OAUTH: \$\{\{ secrets\.RCLONE_OAUTH \}\}/);
 });
 
 
@@ -133,7 +134,7 @@ test("external publication has explicit confirmation and protected credential jo
  const review=workflow("review");
  const benchmark=review.split("\n  pr-benchmark:\n")[1].split("\n  preview:\n")[0];
  assert.doesNotMatch(review.replace(benchmark,""),/secrets\.(ROBLOX_API_KEY|DEVFORUM_USER_API_KEY)/);
- assert.match(benchmark,/ROBLOX_API_KEY: \$\{\{ secrets\.ROBLOX_API_KEY \}\}/);
+ assert.doesNotMatch(benchmark,/ROBLOX_API_KEY/);
  assert.doesNotMatch(benchmark,/DEVFORUM_USER_API_KEY|secrets: inherit/);
 });
 

@@ -50,3 +50,15 @@ test("binds an immutable artifact to the successful trusted workflow and PR pair
         assert.throws(()=>bindArtifact(a,"source",read({[actions+"/artifacts/300"]:{...facts[actions+"/artifacts/300"],...patch}})),/exact PR/);
     assert.throws(()=>bindArtifact(a,"source",read({[actions+"/runs/100"]:{...facts[actions+"/runs/100"],event:"pull_request"}})),/Untrusted/);
 });
+
+
+test("a follow-up artifact requires the trusted workflow path and exact pair",()=>{
+    const a=authorize(env,event,read());
+    const run=facts[actions+"/runs/100"];
+    assert.deepEqual(bindArtifact(a,"source",read({
+        [actions+"/runs/100"]:{...run,event:"workflow_run",path:".github/workflows/review.yml"}
+    })),{run:100,artifact:300});
+    assert.throws(()=>bindArtifact(a,"source",read({
+        [actions+"/runs/100"]:{...run,event:"workflow_run",path:".github/workflows/ci.yml"}
+    })),/Untrusted/);
+});

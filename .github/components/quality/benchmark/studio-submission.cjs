@@ -68,7 +68,10 @@ function bindArtifact(auth, branch, read) {
     const root="repos/"+repository+"/actions";
     const fixtureRun=read(root+"/runs/"+run);
     const artifactData=read(root+"/artifacts/"+artifact);
-    check(fixtureRun?.id===run && fixtureRun.event==="issue_comment" && fixtureRun.path===workflow &&
+    const trusted = fixtureRun?.event==="issue_comment" && fixtureRun.path===workflow ||
+        fixtureRun?.event==="workflow_run" && fixtureRun.path===".github/workflows/review.yml" ||
+        fixtureRun?.event==="workflow_dispatch" && fixtureRun.path===".github/workflows/manual.yml";
+    check(fixtureRun?.id===run && trusted &&
         fixtureRun.head_branch===branch && fixtureRun.head_sha===base &&
         fixtureRun.head_repository?.full_name===repository && fixtureRun.status==="completed" &&
         fixtureRun.conclusion==="success" && Number.isSafeInteger(fixtureRun.run_attempt), "Untrusted fixture workflow");

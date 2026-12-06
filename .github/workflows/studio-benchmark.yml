@@ -7,6 +7,12 @@ permissions: {}
 
 jobs:
   evidence:
+    outputs:
+      bundle: ${{ steps.bundle.outputs.artifact-id }}
+      has_chart: ${{ steps.render.outputs.has_chart }}
+      pr: ${{ steps.request.outputs.pr }}
+      head: ${{ steps.request.outputs.head }}
+      base: ${{ steps.request.outputs.base }}
     if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/benchmark studio ') && github.event.comment.user.type == 'User'
     name: Prepare fixture or accept reviewer evidence
     runs-on: ubuntu-latest
@@ -102,40 +108,133 @@ jobs:
           RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
           RCLONE_CLIENT_ID: ${{ vars.RCLONE_CLIENT_ID }}
         run: node .github/components/quality/benchmark/studio-submission.cjs persist
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: steps.request.outputs.mode == 'submit'
+        with:
+          repository: Kooraseru-Hub/Template
+          ref: 8d7705501522e7ac710b60354efd4b5e86291dbe
+          path: build/studio-template
+          persist-credentials: false
+      - name: Render Studio evidence with Template ECharts
+        id: render
+        if: steps.request.outputs.mode == 'submit'
+        run: node .github/components/quality/benchmark/studio-chart.cjs render
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: bundle
         if: steps.request.outputs.mode == 'submit'
         with:
           name: studio-evidence-pr-${{ steps.request.outputs.pr }}-${{ github.run_attempt }}
           path: build/studio-submission/
           if-no-files-found: error
           retention-days: 14
+  image:
+    name: Publish the Studio benchmark SVG
+    needs: evidence
+    if: needs.evidence.outputs.has_chart == 'true' && needs.evidence.outputs.bundle != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: ci-pr-${{ needs.evidence.outputs.pr }}
+      queue: max
+      cancel-in-progress: false
+    environment:
+      name: ci-preview-cloudflare
+      deployment: false
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Kooraseru-Hub/Template
+          ref: 8d7705501522e7ac710b60354efd4b5e86291dbe
+          path: build/studio-template
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Kooraseru-Hub/CI-Packages
+          ref: ce2256585575cad6d1d807b8d4291036097e2687
+          path: build/studio-ci
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.evidence.outputs.bundle }}
+          path: build/studio-submission
+          digest-mismatch: error
+      - name: Publish only the exact-pair SVG
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BENCHMARK_PR: ${{ needs.evidence.outputs.pr }}
+          BENCHMARK_HEAD: ${{ needs.evidence.outputs.head }}
+          CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+        run: node .github/components/quality/benchmark/studio-chart.cjs publish
+  feedback:
+    name: Publish the existing PR summary
+    needs: [evidence, image]
+    if: ${{ !cancelled() && needs.evidence.result == 'success' && needs.evidence.outputs.bundle != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency:
+      group: ci-pr-${{ needs.evidence.outputs.pr }}
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.evidence.outputs.bundle }}
+          path: build/studio-submission
+          digest-mismatch: error
       - name: Load shared reporting tools
-        if: steps.request.outputs.mode == 'submit'
         run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.reporting
       - name: Inspect the existing feedback App
         id: installation
-        if: steps.request.outputs.mode == 'submit'
         env:
           APP_IDENTITY: ${{ vars.APP_CLIENT_ID || vars.APP_ID }}
           APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
         run: node .github/components/quality/code-review/app-installation.cjs
       - name: Require feedback permission
-        if: steps.request.outputs.mode == 'submit' && steps.installation.outputs.can-review != 'true'
+        if: steps.installation.outputs.can-review != 'true'
         run: exit 1
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: app
-        if: steps.request.outputs.mode == 'submit'
         with:
           client-id: ${{ steps.installation.outputs.client-id }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           permission-pull-requests: write
       - name: Publish accepted Studio evidence in the existing PR summary
-        if: steps.request.outputs.mode == 'submit'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_READ_TOKEN: ${{ github.token }}
+          CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          STUDIO_CHART_IMAGE: ${{ needs.image.outputs.image }}
+          STUDIO_EVIDENCE_ARTIFACT: ${{ needs.evidence.outputs.bundle }}
           BENCHMARK_APP: ${{ steps.installation.outputs.slug }}
-          BENCHMARK_PR: ${{ steps.request.outputs.pr }}
-          BENCHMARK_BASE: ${{ steps.request.outputs.base }}
-          BENCHMARK_HEAD: ${{ steps.request.outputs.head }}
+          BENCHMARK_PR: ${{ needs.evidence.outputs.pr }}
+          BENCHMARK_BASE: ${{ needs.evidence.outputs.base }}
+          BENCHMARK_HEAD: ${{ needs.evidence.outputs.head }}
         run: node .github/components/quality/benchmark/studio-feedback.cjs build/studio-submission/receipt.json

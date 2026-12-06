@@ -7,7 +7,7 @@ const {publish, render, restore, stats} = require("../../.github/components/qual
 const base = "a".repeat(40);
 const head = "b".repeat(40);
 const repository = "Kooraseru-Hub/Networker";
-const summary = "<!-- summary -->\n(/commit/" + head + ")\n\n### Competitor Benchmarks\n\nKept.\n\n### Validation";
+const summary = "<!-- summary -->\n(/commit/" + head + ")\n\n### Documentation\n\nKept.\n\n### Validation";
 const env = {GITHUB_REPOSITORY: repository, BENCHMARK_BASE: base, BENCHMARK_HEAD: head,
     BENCHMARK_PR: "29", CI_DEFAULT_BRANCH: "source", BENCHMARK_APP: "example", GH_READ_TOKEN: "read"};
 const helpers = {
@@ -47,10 +47,12 @@ function fake(body = summary, staleOn = 0, own = true) {
 }
 
 test("renders a pending section and never carries old evidence onto a new pair", () => {
-    const waiting = restore(summary, "", head, base);
-    assert.match(waiting, /### Studio Transport Benchmarks\n\nWaiting/);
-    assert.ok(waiting.indexOf("Competitor Benchmarks") < waiting.indexOf("Studio Transport Benchmarks"));
-    assert.ok(waiting.indexOf("Studio Transport Benchmarks") < waiting.indexOf("### Validation"));
+    const waiting = restore(summary, "", head, base, {repository,run:47,artifact:59,theme:{}}, helpers);
+    assert.match(waiting, /### Competitor Benchmarks\n\n> \[!WARNING\]\n> \*\*BENCHMARK NOT YET RUN\*\*/);
+    assert.ok(waiting.indexOf("### Documentation") < waiting.indexOf("### Competitor Benchmarks"));
+    assert.ok(waiting.indexOf("### Competitor Benchmarks") < waiting.indexOf("### Validation"));
+    assert.match(waiting, /\[download Studio fixture\]\(https:\/\/github.com\/Kooraseru-Hub\/Networker\/actions\/runs\/47\/artifacts\/59\)/);
+    assert.match(waiting, /\/benchmark studio submit 47 59/);
     const prior = summary.replace("### Validation", render(receipt(), {}, helpers) + "\n\n### Validation");
     assert.equal(restore(summary, prior, head, base), prior);
     assert.equal(restore(summary, prior, "c".repeat(40), base).includes("Submitted by"), false);
@@ -81,10 +83,12 @@ test("retains successful trials in partial evidence, without exposing reviewer-s
 });
 
 test("patches the existing App summary once and preserves unrelated sections", async () => {
-    const f = fake();
+    const f = fake(restore(summary,"",head,base));
     assert.equal(await publish(receipt(), env, f.api, owned, {}, helpers), "published");
     assert.equal(f.patches.length, 1);
-    assert.match(f.patches[0], /### Competitor Benchmarks\n\nKept\./);
+    assert.doesNotMatch(f.patches[0], /BENCHMARK NOT YET RUN/);
+    assert.equal((f.patches[0].match(/### Competitor Benchmarks/g)||[]).length,1);
+    assert.match(f.patches[0], /### Documentation\n\nKept\./);
     const again = fake(f.patches[0]);
     assert.equal(await publish(receipt(), env, again.api, owned, {}, helpers), "unchanged");
     assert.equal(again.patches.length, 0);
@@ -109,4 +113,30 @@ test("rejects stale pairs, mismatched receipts, unowned comments, and out-of-ord
     const g = fake(prior);
     assert.equal(await publish(receipt(), env, g.api, owned, {}, helpers), "superseded");
     assert.equal(g.patches.length, 0);
+});
+
+test("grouped RTT chart is relative to the matched source and excludes missing cases",()=>{
+    const {chartSpec}=require("../../.github/components/quality/benchmark/studio-chart.cjs");
+    const r=receipt();
+    const data=chartSpec(r);
+    assert.deepEqual(data.categories,["Median RTT","P95 RTT"]);
+    assert.deepEqual(data.series,["Networker (candidate)","Networker (source)","Roblox RemoteEvent"]);
+    assert.deepEqual(data.panels[0].values,[[0.7,0.75],[1,1],[0.6,8/12]]);
+    r.complete=false;
+    r.cases[2].status="failed";
+    r.cases[2].trials=[{trial:1,error:"case failed"}];
+    assert.equal(chartSpec(r).series.length,2);
+    r.cases[0].status="failed";
+    r.cases[0].trials=[{trial:1,error:"source missing"}];
+    assert.equal(chartSpec(r),null);
+});
+
+test("chart-first rendering uses an exact hosted chart and bundle link only",()=>{
+    const r=receipt();
+    const image="https://r88-bench-pr-29.example.pages.dev/"+repository+"/"+head+"/1234-2/comparison.svg";
+    const body=render(r,{},helpers,{image,repositoryId:"88",artifact:508});
+    assert.ok(body.indexOf('<img width="100%"')<body.indexOf("Case | Samples"));
+    assert.match(body,/artifacts\/508/);
+    assert.match(body,/Studio median and P95 round-trip time/);
+    assert.doesNotMatch(render(r,{},helpers,{image,repositoryId:"89"}),/<img width=/);
 });
