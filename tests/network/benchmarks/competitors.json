@@ -196,7 +196,8 @@
     {
       "name": "VirtualNet",
       "repository": "Virtualdesign0/VirtualNet",
-      "revision": "4e7d72b01bb9da9e6f410c2d4f8b6ff8ea82a86f",
+      "revision": "91433a0f1c101d1b263000ffdc44b4f65980394e",
+      "release": "v0.1.1",
       "license": "MIT",
       "kind": "runtime",
       "status": "import-enabled",

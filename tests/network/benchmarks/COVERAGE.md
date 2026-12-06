@@ -15,7 +15,7 @@ This is a draft integration milestone. PR #29 must not be synchronized with this
 - [ ] BitNet – codec and transport.
 - [ ] QuickNet – retain codec and add transport.
 - [ ] Packet – verify upstream provenance and distribution license before importing.
-- [ ] VirtualNet – capture the root import error, retain codec and add transport.
+- [ ] VirtualNet – verify the v0.1.1 root import and codec, then add transport. The v0.1.2 source tree references an absent Wire/Delta module.
 - [ ] NetRay – retain codec and add transport.
 - [ ] Remo – verify root import with the upstream Promise 4.0.0 dependency and add transport.
 - [ ] Comm – verify import and add transport.
