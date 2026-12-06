@@ -155,6 +155,9 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, impor
         '<p align="center">Mixed payload<br>2,048 records<br>Roblox <code>' + esc(engine) + '</code><br>8 paired trials</p>',
         '<p align="center">Networker / rival means (rival ÷ matched Networker).<br>Lower is faster.</p>',
         "",
+        ...((comparisons.some(row => row.reusedFrom) || imports?.some(row => row.reusedFrom)) ? [
+            "Verified earlier measurements were reused where the workload, package fixture and Roblox engine matched. The raw data records each original run.", "",
+        ] : []),
         timings(overview(explicit), false),
         "",
         "<details>", "<summary>All measured workloads</summary>", "",

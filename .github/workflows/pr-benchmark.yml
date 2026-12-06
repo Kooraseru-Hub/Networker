@@ -21,6 +21,10 @@ on:
     secrets:
       ROBLOX_API_KEY:
         required: false
+      RCLONE_OAUTH:
+        required: false
+      RCLONE_CLIENT_SECRET:
+        required: false
 permissions: {}
 jobs:
   measure:
@@ -72,9 +76,25 @@ jobs:
           ref: cfcecb6358fc7f4100e549ec7585786ce34e1cbb
           path: build/ci-packages
           persist-credentials: false
+      - name: Install existing benchmark storage transport
+        if: steps.inputs.outputs.relevant == 'true'
+        run: |
+          if ! command -v rclone >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends rclone
+          fi
+      - name: Restore verified PR measurements for matching inputs
+        id: cache
+        if: steps.inputs.outputs.relevant == 'true' && github.event_name == 'workflow_run'
+        continue-on-error: true
+        env:
+          RCLONE_OAUTH: ${{ secrets.RCLONE_OAUTH }}
+          RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
+          RCLONE_CLIENT_ID: ${{ vars.RCLONE_CLIENT_ID }}
+        run: node .github/components/quality/benchmark/pr-cache.cjs load
       - name: Prepare pinned competitor fixtures without credentials
         id: competitors
-        if: steps.inputs.outputs.relevant == 'true'
+        if: steps.inputs.outputs.relevant == 'true' && steps.cache.outputs.hit != 'true'
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -82,7 +102,7 @@ jobs:
           node .github/components/quality/benchmark/competitors-pr.cjs prepare
       - name: Confirm the authorized pair and Roblox credential
         id: authorized
-        if: steps.inputs.outputs.relevant == 'true'
+        if: steps.inputs.outputs.relevant == 'true' && steps.cache.outputs.hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ROBLOX_KEY_AVAILABLE: ${{ secrets.ROBLOX_API_KEY != '' }}
@@ -102,6 +122,7 @@ jobs:
           ROBLOX_TEST_CONFIRM: private-dedicated
         run: node .github/components/quality/benchmark/paired.cjs
       - name: Measure the same workload with pinned competitors
+        id: measure-competitors
         if: steps.measure.outcome == 'success' && steps.competitors.outcome == 'success'
         continue-on-error: true
         env:
@@ -113,9 +134,17 @@ jobs:
           node .github/components/quality/benchmark/access.cjs require
           bash .github/components/quality/benchmark/current.sh
           node .github/components/quality/benchmark/competitors-pr.cjs measure
+      - name: Archive the verified PR measurement attempt
+        if: steps.measure-competitors.outcome == 'success'
+        continue-on-error: true
+        env:
+          RCLONE_OAUTH: ${{ secrets.RCLONE_OAUTH }}
+          RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
+          RCLONE_CLIENT_ID: ${{ vars.RCLONE_CLIENT_ID }}
+        run: node .github/components/quality/benchmark/pr-cache.cjs save
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: comparison
-        if: ${{ !cancelled() && steps.measure.outcome == 'success' && hashFiles('build/pr-benchmark/result.json') != '' }}
+        if: ${{ !cancelled() && (steps.cache.outputs.hit == 'true' || steps.measure.outcome == 'success') && hashFiles('build/pr-benchmark/result.json') != '' }}
         with:
           name: pr-benchmark-raw-${{ inputs.pr }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -126,7 +155,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Report the real engine result on the current candidate
-        if: ${{ always() && !cancelled() && (steps.measure.outcome == 'success' || steps.measure.outcome == 'failure') }}
+        if: ${{ always() && !cancelled() && (steps.cache.outputs.hit == 'true' || steps.measure.outcome == 'success' || steps.measure.outcome == 'failure') }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
