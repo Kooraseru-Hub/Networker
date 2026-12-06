@@ -243,6 +243,23 @@
           "src/server/createRemote.spec.luau",
           "src/utils/compose.spec.luau",
           "src/utils/mockRemotes.spec.luau"
+        ],
+        "dependencies": [
+          {
+            "name": "Promise",
+            "repository": "evaera/roblox-lua-promise",
+            "revision": "2c6f433903275e689ba1d48402d4a9d6fdc605a5",
+            "license": "MIT",
+            "kind": "runtime",
+            "status": "import-enabled",
+            "import": {
+              "root": "lib",
+              "licensePath": "LICENSE",
+              "exclude": [
+                "lib/init.spec.lua"
+              ]
+            }
+          }
         ]
       }
     },
