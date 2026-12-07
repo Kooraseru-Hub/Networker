@@ -51,7 +51,7 @@ async function stage(store, pair, revision) {
             await fs.copyFile(path.join(temp,"comparison-extra.svg"),path.join(staging,"studio.svg"));
             await fs.writeFile(path.join(staging,"studio.json"),JSON.stringify({
                 revision, pr, base, head, engine:receipt.engine, run:entry.run, attempt:entry.attempt,
-                scope:receipt.scope, series:spec.series,
+                scope:receipt.scope, series:spec.series.map(row => row.name),
             },null,2)+"\n",{flag:"wx"});
             return true;
         }
