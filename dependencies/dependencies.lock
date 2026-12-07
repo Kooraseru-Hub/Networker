@@ -367,10 +367,10 @@
     },
     "tools.organizationRules": {
       "provider": "git-source",
-      "fingerprint": "639179bbe29868001393c99acc44174f33018d514408488e9bcbbdc6248643d5",
+      "fingerprint": "f3a38960395922e0abe81c7153ce89d62b81c790c8700d76b45640d354a0ab7b",
       "resolution": {
         "repository": "Kooraseru-Hub/.github",
-        "commit": "542668d0fa750c6df82751a8bc53e27d4ba8aca2",
+        "commit": "adf8d62e1eecea74a6eee56788ea7b576bfea0f5",
         "sourcePath": "rules"
       }
     }
