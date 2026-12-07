@@ -54,7 +54,8 @@ function generated(pin, directory) {
 function models(pin,directory) {
     const model = download(pin.asset,directory,"package.rbxm");
     const program = executable(lune,directory,"lune");
-    const script = path.join(fixture,"model-sources.luau");
+    const script = path.join(directory,"model-sources.luau");
+    fs.copyFileSync(path.join(fixture,"model-sources.luau.txt"),script);
     return new Map(Object.entries(JSON.parse(execute(program,["run",script,model],{encoding:"utf8"}))));
 }
 
