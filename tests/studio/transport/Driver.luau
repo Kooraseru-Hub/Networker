@@ -448,13 +448,21 @@ end
 
 --- Echo each payload through the same library, without a side-channel acknowledgement.
 local startAttribute = "NetworkerTransportStart"
+local startRemoteName = "NetworkerTransportStartRequest"
 
 local function start()
-	assert(RunService:IsStudio() and RunService:IsRunning() and RunService:IsServer() and not RunService:IsClient(),
-		"Run this in the Studio Server Command Bar during Server & Clients")
-	assert(#Players:GetPlayers() == 1, "The reliable RTT benchmark requires exactly one connected client")
+	assert(RunService:IsStudio() and RunService:IsRunning() and not RunService:IsRunMode(),
+		"Start a Studio Test playtest with a client before running this command")
 	assert(not Storage:GetAttribute(startAttribute), "Restart the playtest before collecting another benchmark")
-	Storage:SetAttribute(startAttribute, HttpService:GenerateGUID(false))
+	if RunService:IsServer() and not RunService:IsClient() then
+		assert(#Players:GetPlayers() == 1, "The reliable RTT benchmark requires exactly one connected client")
+		Storage:SetAttribute(startAttribute, HttpService:GenerateGUID(false))
+		return
+	end
+	assert(RunService:IsClient() and Players.LocalPlayer, "Run this in the Studio Client Command Bar")
+	const request = Storage:WaitForChild(startRemoteName, 10)
+	assert(request and request:IsA("RemoteEvent"), "Studio server did not initialize the benchmark start request")
+	request:FireServer()
 end
 
 local function awaitStart(): string
@@ -467,6 +475,16 @@ end
 
 local function server()
 	assert(RunService:IsStudio() and RunService:IsServer(), "Studio server required")
+	const request = Instance.new("RemoteEvent")
+	request.Name = startRemoteName
+	request.OnServerEvent:Connect(function(player: Player)
+		const players = Players:GetPlayers()
+		if RunService:IsRunning() and not RunService:IsRunMode() and #players == 1 and players[1] == player
+			and not Storage:GetAttribute(startAttribute) then
+			Storage:SetAttribute(startAttribute, HttpService:GenerateGUID(false))
+		end
+	end)
+	request.Parent = Storage
 	awaitStart()
 	for _, name in libraries do
 		task.spawn(function()

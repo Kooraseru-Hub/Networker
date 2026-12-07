@@ -93,7 +93,7 @@ async function sync({repository,pr,sha,status,run,reviewResult,previewResult,the
   const withoutCloud = generated.replace(/<!-- scaffold-pr-benchmark:v1 [^>]+ -->[\s\S]*?<!-- \/scaffold-pr-benchmark -->\s*/g,"")
     .replace(/<!-- networker-competitors:v1 [^>]+ -->[\s\S]*?<!-- \/networker-competitors -->\s*/g,"");
   const fixture = studioFixture && SHA.test(baseSha ?? "") && studioFixture.base === baseSha && studioFixture.head === sha ?
-    {...studioFixture,repository,theme:resolvedTheme} : undefined;
+    {...studioFixture,repository,pr,theme:resolvedTheme} : undefined;
   const codec = codecEvidence && codecEvidence.base === baseSha && codecEvidence.head === sha ?
     {...codecEvidence,repository,theme:resolvedTheme} : undefined;
   const body = Studio.restore(withoutCloud,prior?.body,sha,baseSha,fixture,undefined,codec);
