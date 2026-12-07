@@ -5,7 +5,7 @@ const path = require("node:path");
 const { inputs, validateMeasurement } = require("../../../../../dependencies/packages/checks/testSuites/benchmark-cache.cjs");
 const { parse } = require("../../../../../tests/network/benchmarks/results.cjs");
 const CompetitorReport = require("../../../quality/benchmark/competitor-report.cjs");
-const { competitors } = require("../../../../../tests/network/benchmarks/codec-results.cjs");
+const { competitors, comparisonCompetitors, scope } = require("../../../../../tests/network/benchmarks/codec-results.cjs");
 
 const counts = [256, 2048, 8192];
 const workloads = ["repetitive", "mixed"];
@@ -140,11 +140,14 @@ function chartSpecs({measurement, results, comparisons, imports}) {
     const out = {};
     out["serialization.svg"] = comparison("Networker serialization","Dynamic vs explicit schema · equivalent input records · eight trials per group",
         serializationGroups(results.serialization,["dynamic","explicit"],"mode"),["Dynamic","Explicit"],timingMetrics);
-    check(Array.isArray(comparisons)&&comparisons.length===competitors.length,"Incomplete codec comparisons");
-    for (const rival of competitors) {
+    const expected = measurement.methodology === 3 ? comparisonCompetitors : competitors;
+    check(Array.isArray(comparisons)&&comparisons.length===expected.length,"Incomplete codec comparisons");
+    for (const rival of expected) {
         const entry=comparisons.find(c=>c.competitor===rival);
-        check(entry?.scope==="explicit-valid-payload-codec"&&entry.rows.every(r=>r.bytes===r.count*21),"Invalid codec comparison");
-        out["codec-"+rival.toLowerCase()+".svg"] = comparison("Networker vs "+rival,"Explicit valid-payload codec · 21 bytes/record · eight trials per group",
+        const explicit=scope(rival)==="explicit-valid-payload-codec";
+        check(entry?.scope===scope(rival)&&(!explicit||entry.rows.every(r=>r.bytes===r.count*21)),"Invalid codec comparison");
+        const description=explicit ? "Explicit valid-payload codec · 21 bytes/record" : "Dynamic valid-payload codec";
+        out["codec-"+rival.toLowerCase()+".svg"] = comparison("Networker vs "+rival,description+" · eight trials per group",
             serializationGroups(entry.rows,["Networker",rival],"name"),["Networker",rival],timingMetrics.slice(0,2));
     }
     Object.assign(out,importDiagrams(imports));

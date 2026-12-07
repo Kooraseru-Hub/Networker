@@ -182,3 +182,21 @@ test("partial competitor reports retain successful codecs when a previously requ
     assert.match(html, /Warp/);
     assert.match(html, /RoExpress/);
 });
+
+test("accepted-source codec runs keep measuring after an isolated provider failure", async () => {
+    const {measureCodecs} = require("../network/benchmarks/cloud.cjs");
+    const {comparisonCompetitors} = require("../network/benchmarks/codec-results.cjs");
+    const executed = [];
+    const result = await measureCodecs(name => {
+        executed.push(name);
+        if (name === "Warp") throw Error("fixture did not load");
+        const rows = make(name).rows.map(row => ["NETWORKER_CODEC",name,row.workload,row.count,row.trial,
+            row.name === "Networker" ? "Networker" : "Rival","0.001","0.001",row.bytes].join(" "));
+        return ["BENCHMARK_ENGINE "+engineId, ...rows, "NETWORKER_CODEC COMPLETE " + name];
+    }, engineId);
+    assert.deepEqual(executed.sort(), [...comparisonCompetitors].sort());
+    assert.equal(result.cases.length, 21);
+    assert.equal(result.cases.find(row => row.name === "Warp").status, "failed");
+    assert.equal(result.cases.find(row => row.name === "BridgeNet2").status, "unavailable");
+    assert.equal(result.comparisons.length, comparisonCompetitors.length - 1);
+});
