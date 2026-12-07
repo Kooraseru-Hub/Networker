@@ -10,17 +10,25 @@ Use the prepared benchmark artifact for the current PR pair. Only open
 reviewed fixture code in Studio: the place contains both PR revisions and
 the pinned competitor modules. No Roblox credentials are submitted to CI.
 
-1. Extract `transport.rbxlx` and its neighboring manifest.
-2. Open the place in authenticated Roblox Studio. Choose **Server & Clients**
-   with **one client** and start the playtest. This measures client-to-server-to-client
-   reliable echoes in a Studio simulation, not live production Roblox latency.
-3. In the client's **Output** window, wait for `NETWORKER_TRANSPORT_COMPLETE`. Save the
-   client output as plain text, retaining every `NETWORKER_TRANSPORT` line from
-   that one playtest. Do not combine output from different sessions or engines.
-4. Submit the unmodified output from that playtest. The validation reports
-   malformed or incomplete evidence instead of turning missing cases into
-   measurements. A terminal case error remains visible without discarding
-   successful cases.
+1. Extract the complete fixture ZIP. Open `Transport.rbxlx` in Studio and start
+   **Server & Clients** with one client.
+2. In an OS terminal in the extracted folder, run
+   `node studio-log.cjs Transport.rbxlx.json`. On Windows and macOS the collector
+   uses Studio's usual log directory. Pass the client log path or its folder
+   as a second argument if Studio writes elsewhere.
+3. Run this in the **server** Studio Command Bar once the client has joined:
+
+   ```luau
+   require(game.ReplicatedStorage.NetworkerTests.TransportBenchmark).start()
+   ```
+
+4. Choose where to save the log when the terminal prompts. The collector
+   validates the case inventory and saves only the finished session's benchmark
+   rows. Restart the playtest before measuring again.
+5. On the PR, post `/benchmark studio submit RUN_ID ARTIFACT_ID file` on the first
+   line and attach the saved text file on the next line. Use the run and artifact
+   IDs printed in the fixture run summary. The existing fenced and multipart
+   formats work for older logs.
 
 The client sends one numeric sequence at a time through each library's reliable
 API and waits for that library to echo it. The timed observations span send
@@ -31,7 +39,7 @@ every other trial. This does not measure throughput or application-level
 request/response APIs.
 
 The fixture uses Networker base and candidate in the same session, native
-Roblox RemoteEvent, and the configured Red, Remo, Comm and RoExpress pins.
+Roblox RemoteEvent, and the 21 pinned competitors.
 Use the native baseline as a reference, not as an equivalent codec. Each
 Networker endpoint has a distinct equal-length name on its reliable lane.
 Timing excludes package setup. Throughput, unrelated codec timings and data

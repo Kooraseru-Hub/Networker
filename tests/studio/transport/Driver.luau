@@ -207,9 +207,11 @@ local function open(name: string): Wire
 
 	if name == "ByteNet" or name == "ByteNetMax" then
 		const library = provider(name)
-		const packet = library.defineNamespace(endpointName, function()
-			return {Echo = library.definePacket({value = library.uint32, reliabilityType = "reliable"})}
-		end).Echo
+		const namespace = library.defineNamespace(endpointName, function()
+			const packets = {Echo = library.definePacket({value = library.uint32, reliabilityType = "reliable"})}
+			return if name == "ByteNetMax" then {packets = packets} else packets
+		end)
+		const packet = assert(if name == "ByteNetMax" then namespace.packets.Echo else namespace.Echo)
 		return {
 			Send = function(player, value)
 				if player then packet.sendTo(value, player) else packet.send(value) end
@@ -239,16 +241,19 @@ local function open(name: string): Wire
 		const library = provider(name)
 		if RunService:IsServer() then
 			const server = library.Server()
+			server.reg_namespaces({endpointName})
 			return {
 				Send = function(player, value) server.Fire(endpointName, true, assert(player), value) end,
 				Listen = function(callback) server.Connect(endpointName, callback) end,
 			}
 		end
 		const client = library.Client()
+		client.awaitReady()
 		return {
 			Send = function(_, value) client.Fire(endpointName, true, value) end,
 			Listen = function(callback)
-				client.Connect(endpointName, function(value: number) callback(nil, value) end)
+				const connection = client.Connect(endpointName, function(value: number) callback(nil, value) end)
+				assert(connection.Connected, "Warp benchmark endpoint did not replicate")
 			end,
 		}
 	end
@@ -442,8 +447,28 @@ local function emit(value: { [string]: unknown })
 end
 
 --- Echo each payload through the same library, without a side-channel acknowledgement.
+local startAttribute = "NetworkerTransportStart"
+
+local function start()
+	assert(RunService:IsStudio() and RunService:IsRunning() and RunService:IsServer() and not RunService:IsClient(),
+		"Run this in the Studio Server Command Bar during Server & Clients")
+	assert(#Players:GetPlayers() == 1, "The reliable RTT benchmark requires exactly one connected client")
+	assert(not Storage:GetAttribute(startAttribute), "Restart the playtest before collecting another benchmark")
+	Storage:SetAttribute(startAttribute, HttpService:GenerateGUID(false))
+end
+
+local function awaitStart(): string
+	local session = Storage:GetAttribute(startAttribute)
+	while type(session) ~= "string" do
+		Storage:GetAttributeChangedSignal(startAttribute):Wait()
+		session = Storage:GetAttribute(startAttribute)
+	end
+	return session
+end
+
 local function server()
 	assert(RunService:IsStudio() and RunService:IsServer(), "Studio server required")
+	awaitStart()
 	for _, name in libraries do
 		task.spawn(function()
 			const ok, problem = pcall(function()
@@ -524,8 +549,9 @@ end
 local function client()
 	assert(RunService:IsStudio() and RunService:IsClient() and Players.LocalPlayer, "Studio client required")
 	const fixture = load(assert(Storage:FindFirstChild("TransportFixtureIdentity")) :: ModuleScript)
-	const session = HttpService:GenerateGUID(false)
+	const session = awaitStart()
 	const engine = version()
+	print("NETWORKER_TRANSPORT_START " .. fixture .. " " .. session)
 	const failed: { [string]: boolean } = {}
 	const connections: { [string]: Receiver } = {}
 	for trial = 1, 8 do
@@ -549,4 +575,4 @@ local function client()
 	print("NETWORKER_TRANSPORT_COMPLETE " .. session)
 end
 
-return {server = server, client = client}
+return {server = server, client = client, start = start}
