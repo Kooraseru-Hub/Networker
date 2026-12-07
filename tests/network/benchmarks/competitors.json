@@ -68,10 +68,16 @@
     {
       "name": "BridgeNet2",
       "repository": "ffrostfall/BridgeNet2",
-      "revision": "d7fd18a9613004c9cab959ec96b62ba3c3f9ac2e",
+      "revision": "69f8fc3191b1467f8ef68d3c1e8e9f5e01311493",
       "license": "MIT",
       "kind": "runtime",
-      "status": "transitive-dependencies-pending"
+      "status": "studio-fixture-enabled",
+      "release": "v1.0.0",
+      "asset": {
+        "type": "model",
+        "url": "https://github.com/ffrostfall/BridgeNet2/releases/download/v1.0.0/BridgeNet2-v1.0.0.rbxm",
+        "digest": "b0d3ee4d049bf4bb9b3a3aada70f5a888f16c2af3424c3ddf177b98e1a7d55c3"
+      }
     },
     {
       "name": "Red",
@@ -145,7 +151,16 @@
       "revision": "8cd17ab78192217600eec6f688ed8f8aab18d707",
       "license": "MIT",
       "kind": "generated",
-      "status": "compiler-and-schema-pending"
+      "status": "studio-fixture-enabled",
+      "release": "v0.6.29",
+      "asset": {
+        "type": "compiler",
+        "url": "https://github.com/red-blox/zap/releases/download/v0.6.29/zap-0.6.29-linux-x86_64.zip",
+        "digest": "5142de4df0077213cff010df2854706fa99155066c769257a6898afa19cc2cb6",
+        "format": "zip",
+        "entry": "zap",
+        "extension": ".zap"
+      }
     },
     {
       "name": "Blink",
@@ -153,15 +168,33 @@
       "revision": "86b04ef50101fea622f7b701eaf936924040e5cd",
       "license": "MIT",
       "kind": "generated",
-      "status": "compiler-and-schema-pending"
+      "status": "studio-fixture-enabled",
+      "release": "v0.18.9",
+      "asset": {
+        "type": "compiler",
+        "url": "https://github.com/1Axen/blink/releases/download/v0.18.9/blink-linux-x86_64.tar.xz",
+        "digest": "2748468043c939d81c6e48955e100ba8bd9fe48b671744198ed6f4b208df00cf",
+        "format": "tar",
+        "entry": "blink",
+        "extension": ".blink"
+      }
     },
     {
       "name": "BlinkBlox",
       "repository": "XopoIII/BlinkBlox",
-      "revision": "14027b94ccc2d642eb2e31ca4f7dc9d968edbc7c",
+      "revision": "d0b5b3746ead5f3dbe5443d7fd6390fb18eae9c6",
       "license": "MIT",
       "kind": "generated",
-      "status": "compiler-and-schema-pending"
+      "status": "studio-fixture-enabled",
+      "release": "v1.6.3",
+      "asset": {
+        "type": "compiler",
+        "url": "https://github.com/XopoIII/BlinkBlox/releases/download/v1.6.3/blinkblox-linux-x86_64.tar.xz",
+        "digest": "f87c13140eaad19e92e9d2de5b8d2c0df3e6591e75a04307e2d18d3b9b0905d0",
+        "format": "tar",
+        "entry": "blinkblox",
+        "extension": ".blink"
+      }
     },
     {
       "name": "BitNet",
@@ -191,7 +224,20 @@
       "name": "Packet",
       "source": "https://devforum.roblox.com/t/packet-networking-library/3573907",
       "kind": "runtime",
-      "status": "authoritative-version-and-license-pending"
+      "status": "studio-fixture-enabled",
+      "release": "v1.7.0",
+      "license": "MIT",
+      "asset": {
+        "type": "archive",
+        "url": "https://api.wally.run/v1/package-contents/reelplum/packet/1.7.0",
+        "digest": "7135bd7615f8ae5999f213e40f902ce27b52d10d9155333ba76241895df2a6ed",
+        "headers": [
+          "--header",
+          "Wally-Version: 0.3.2"
+        ],
+        "format": "zip",
+        "notice": "Packet by 5uphi. Source and redistribution permission: https://devforum.roblox.com/t/packet-networking-library/3573907 . Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted. The pinned reelplum/packet 1.7.0 distribution declares MIT."
+      }
     },
     {
       "name": "VirtualNet",
@@ -342,6 +388,52 @@
       "import": {
         "root": "src",
         "licensePath": "LICENSE"
+      }
+    },
+    {
+      "name": "Netty",
+      "repository": "Madonox/Commons",
+      "revision": "67b4bc1af44c2a255c92916299cd06a306391754",
+      "release": "Commons v0.1.2",
+      "license": "MIT",
+      "kind": "runtime",
+      "status": "import-enabled",
+      "import": {
+        "root": "src/Commons",
+        "licensePath": "src/wally.toml",
+        "licenseDeclaration": "wally"
+      }
+    },
+    {
+      "name": "RbxNet",
+      "kind": "runtime",
+      "repository": "roblox-aurora/rbx-net",
+      "revision": "97fab42b269e64c09c47b330fce5835c1cd2b3f1",
+      "release": "v3.0.7",
+      "license": "MIT",
+      "status": "studio-fixture-enabled",
+      "asset": {
+        "type": "archive",
+        "url": "https://github.com/roblox-aurora/rbx-net/releases/download/v3.0.7/rbx-net.zip",
+        "digest": "73d1ae15d6e87f208fe77a7dd115746440dedfd70ee82dd7271e7059a94376bd",
+        "format": "zip",
+        "root": "dist"
+      }
+    },
+    {
+      "name": "FlameworkNetworking",
+      "repository": "rbxts-flamework/networking",
+      "revision": "3bd58cd0c722f7ebbe839e72395967df0fb9b1ab",
+      "release": "v1.3.2",
+      "license": "MIT",
+      "kind": "runtime",
+      "status": "studio-fixture-enabled",
+      "asset": {
+        "type": "flamework",
+        "url": "https://registry.npmjs.org/@flamework/networking/-/networking-1.3.2.tgz",
+        "digest": "04d980b1efef8ee457f1baefce83d7a9b3c04f4ea1c59d7f992b966045b1cbd6",
+        "format": "tar",
+        "root": "package/out"
       }
     },
     {

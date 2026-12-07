@@ -53,7 +53,11 @@ function fetchPinned(spec, directory) {
         blobs.set(match[3], git(directory, ["cat-file", "blob", match[2]]));
     }
     const license = blobs.get(spec.import.licensePath);
-    if (!license || !/permission is hereby granted/i.test(license.toString("utf8"))) throw Error("Pinned MIT license not confirmed");
+    const declaration = license?.toString("utf8") ?? "";
+    const isMIT = spec.import.licenseDeclaration === "wally" ?
+        /(?:^|\n)license\s*=\s*"MIT"\s*(?:\n|$)/.test(declaration) :
+        /permission is hereby granted/i.test(declaration);
+    if (!isMIT) throw Error("Pinned MIT license not confirmed");
     const sources = new Map();
     let total = 0;
     for (const [file, bytes] of blobs) {
@@ -88,7 +92,7 @@ function moduleTree(sources) {
     const node = () => ({ head: null, children: new Map() });
     const tree = node();
     for (const [file, source] of sources) {
-        if (!validPath(file) || !/\.lua[u]?$/.test(file) || /\.(client|server)\.lua[u]?$/.test(file) || typeof source !== "string" || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(source)) throw Error("Invalid module source");
+        if (!file.split("/").every(part => segment.test(part.replaceAll("@","_"))) || !/\.lua[u]?$/.test(file) || /\.(client|server)\.lua[u]?$/.test(file) || typeof source !== "string" || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(source)) throw Error("Invalid module source");
         const parts = file.replace(/\.lua[u]?$/, "").split("/");
         const leaf = parts.pop();
         let cursor = tree;

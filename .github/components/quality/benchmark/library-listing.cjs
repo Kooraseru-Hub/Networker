@@ -27,7 +27,7 @@ function libraryListing(theme, {badge, table}, {measured, attemptedImports = new
         const repository = spec.repository && "https://github.com/" + spec.repository;
         const owner = spec.maintainer || roster.maintainers[spec.name] || spec.repository.split("/")[0];
         const url = spec.import && repository + "/tree/" + spec.revision + "/" + spec.import.root.split("/").map(encodeURIComponent).join("/");
-        const importFixture = url ?
+        const importFixture = spec.asset ? badge(theme, spec.asset.type === "compiler" ? "compiler" : "package", spec.release, importSlot, "lu:Package", spec.asset.url) : url ?
             badge(theme, spec.import.root, spec.release ?? spec.revision.slice(0, 8), importSlot, "lu:FolderOpen", url) :
             blocked[spec.status] || "Fixture pending";
         let status = studio ? "Not measured in Studio" : "Not measured";
