@@ -97,6 +97,10 @@ test("reads a bounded public GitHub text attachment from an authenticated submis
     const url="https://github.com/user-attachments/files/123/transport.txt";
     assert.deepEqual(request("/benchmark studio submit 100 300 file\n\n[transport.txt]("+url+")"),
         {mode:"submit",run:100,artifact:300,file:url});
+    assert.deepEqual(request("/benchmark studio submit 100 300 file\n"+url),
+        {mode:"submit",run:100,artifact:300,file:url});
+    assert.throws(()=>request("/benchmark studio submit 100 300 file\n[file here]"),/Replace/);
+    assert.throws(()=>request("/benchmark studio submit 100 300 file\nhttps://example.com/log.txt"),/attachment/);
     const calls=[];
     const raw=await readAttachment(url,async(destination,options)=>{
         calls.push(destination.hostname);

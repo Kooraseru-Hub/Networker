@@ -49,16 +49,17 @@ function pending(info, helpers) {
         return [...warning, "> The Studio fixture is not available for this revision yet."].join("\n");
     const {badge,centered}=helpers ?? require("../reporting/summary-ui.cjs");
     const url="https://github.com/"+info.repository+"/actions/runs/"+info.run+"/artifacts/"+info.artifact;
+    const filename = "Networker-Studio-" + (Number(info.pr) || "PR") + ".txt";
     return [...warning, "> A reviewer needs to run this fixture in Roblox Studio and submit the client output.",
         "", centered([badge(info.theme,"download","Studio fixture","workflow.2","lu:Package",url)]), "",
-        "Open `Transport.rbxlx` and start **Server & Clients** with one client.",
+        "Open `Transport.rbxlx`, start **Test (F5)**, and leave the **Client** tab selected.",
         "",
         "From a terminal in the extracted folder, run `node studio-log.cjs Transport.rbxlx.json`.",
-        "In the **server** Studio Command Bar, run:",
+        "In the **Client** Studio Command Bar, run:",
         "", "```luau", "require(game.ReplicatedStorage.NetworkerTests.TransportBenchmark).start()", "```",
         "",
-        "Save the output when the terminal prompts. Post a new PR comment with this command on the first line, then attach the saved .txt file on the next line:",
-        "", "```text", "/benchmark studio submit "+info.run+" "+info.artifact+" file", "```"].join("\n");
+        "Save the file when prompted. The default name is `" + filename + "`. In a new PR comment, paste the command and replace `[file here]` by dragging in the saved file. GitHub inserts the attachment link.",
+        "", "```text", "/benchmark studio submit "+info.run+" "+info.artifact+" file", "[file here]", "```"].join("\n");
 }
 
 function restore(body, old, head, base, info, helpers, codecEvidence) {

@@ -21,11 +21,15 @@ function request(body) {
     if (typeof body !== "string" || Buffer.byteLength(body) > 62000) throw Error("Studio command is too large");
     const text = body.replaceAll("\r\n","\n").trim();
     if (text === "/benchmark studio prepare") return {mode:"prepare"};
-    const attachment = /^\/benchmark studio submit ([1-9]\d{0,15}) ([1-9]\d{0,15}) file\n+\[[^\r\n\]]{1,200}\]\((https:\/\/github\.com\/user-attachments\/files\/\d{1,20}\/[A-Za-z0-9._-]{1,160}\.txt)\)$/.exec(text);
+    const attachment = /^\/benchmark studio submit ([1-9]\d{0,15}) ([1-9]\d{0,15}) file\n+([^\n]+)$/.exec(text);
     if (attachment) {
         const run = Number(attachment[1]), artifact = Number(attachment[2]);
+        const link = /^\[[^\r\n\]]{1,200}\]\(([^\s)]+)\)$/.exec(attachment[3]);
+        const file = link?.[1] ?? attachment[3];
+        check(/^https:\/\/github\.com\/user-attachments\/files\/\d{1,20}\/[A-Za-z0-9._-]{1,160}\.txt$/.test(file),
+            "Replace [file here] with the GitHub attachment link for the saved .txt file");
         check([run,artifact].every(Number.isSafeInteger), "Invalid Studio fixture artifact IDs");
-        return {mode:"submit",run,artifact,file:attachment[3]};
+        return {mode:"submit",run,artifact,file};
     }
     const parts = /^\/benchmark studio submit ([1-9]\d{0,15}) ([1-9]\d{0,15}) parts ([1-9]\d{0,15}(?: [1-9]\d{0,15}){1,7})$/.exec(text);
     if (parts) {
