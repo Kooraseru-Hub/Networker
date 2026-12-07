@@ -19,12 +19,15 @@ function execute(command, args, options = {}) {
         stdio:["ignore","pipe","pipe"],...options});
 }
 
+const curl = ["--fail","--location","--silent","--show-error","--proto","=https","--proto-redir","=https",
+    "--retry","2","--retry-delay","1","--retry-max-time","100","--max-time","40"];
+
 function download(asset, directory, name) {
     fs.mkdirSync(directory,{recursive:true});
     const file = path.join(directory,name);
     if (!fs.existsSync(file)) {
-        execute("curl",["--fail","--location","--silent","--show-error","--proto","=https","--proto-redir","=https",
-            "--max-filesize",String(maximum),"--max-time","50","--output",file,...(asset.headers ?? []),asset.url]);
+        execute("curl",[...curl,"--max-filesize",String(maximum),"--output",file,...(asset.headers ?? []),asset.url],
+            {timeout:125000});
     }
     if (createHash("sha256").update(fs.readFileSync(file)).digest("hex") !== asset.digest)
         throw Error("Release asset digest mismatch");
@@ -111,9 +114,8 @@ function fetchStudioPackage(pin,directory) {
     const source = pin.asset.type === "compiler" ? generated(pin,directory) :
         pin.asset.type === "model" ? models(pin,directory) :
             pin.asset.type === "flamework" ? flamework(pin,directory) : moduleArchive(pin.asset,directory,"package");
-    const license = pin.asset.notice ?? execute("curl",["--fail","--location","--silent","--show-error",
-        "--proto","=https","--proto-redir","=https","--max-time","20",
-        "https://raw.githubusercontent.com/"+pin.repository+"/"+pin.revision+"/LICENSE"],{encoding:"utf8"});
+    const license = pin.asset.notice ?? execute("curl",[...curl,"--max-filesize","65536",
+        "https://raw.githubusercontent.com/"+pin.repository+"/"+pin.revision+"/LICENSE"],{encoding:"utf8",timeout:125000});
     if (!/permission (?:is hereby granted|to use)/i.test(license)) throw Error("Missing release license");
     if (source.size > 512 || [...source.values()].reduce((bytes,text) => bytes + Buffer.byteLength(text),0) > 8 * 1024 * 1024)
         throw Error("Release module tree exceeds fixture limits");
