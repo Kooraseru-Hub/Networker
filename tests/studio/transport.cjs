@@ -12,7 +12,7 @@ const root = path.resolve(__dirname, "../..");
 const owned = "source/Networker/";
 const sha = /^[a-f0-9]{40}$/;
 const schemaVersion = 1, fixtureVersion = 1, scope = "studio-reliable-round-trip";
-const targets = ["Red", "Remo", "Comm", "RoExpress"];
+const targets = ["Red", "Remo", "Comm", "RoExpress", "Jolt", "QuickNet", "BitNet", "ByteNet", "Satset", "Warp", "NetRay"];
 const cases = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", ...targets]
     .map(id => ({id, trials:8, samples:32, unit:"us"}));
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
