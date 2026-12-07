@@ -9,7 +9,7 @@ const Players = game:GetService("Players")
 const RunService = game:GetService("RunService")
 const Storage = game:GetService("ReplicatedStorage")
 const load: (ModuleScript) -> any = require
-const libraries = {"NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", "Red", "Remo", "Comm", "RoExpress", "Jolt", "QuickNet", "BitNet", "ByteNet", "Satset", "Warp", "NetRay"}
+const libraries = {"NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", "Red", "Remo", "Comm", "RoExpress", "Jolt", "QuickNet", "BitNet", "ByteNet", "Satset", "Warp", "NetRay", "VirtualNet"}
 
 type Wire = {
 	Send: (Player?, number) -> (),
@@ -249,6 +249,23 @@ local function open(name: string): Wire
 			Send = function(_, value) client.Fire(endpointName, true, value) end,
 			Listen = function(callback)
 				client.Connect(endpointName, function(value: number) callback(nil, value) end)
+			end,
+		}
+	end
+
+	if name == "VirtualNet" then
+		const library = provider(name)
+		const packet = library.packet(endpointName, "u32", {lane = "reliable"})
+		if RunService:IsServer() then
+			return {
+				Send = function(player, value) packet.send(assert(player), value) end,
+				Listen = function(callback) packet.on(callback) end,
+			}
+		end
+		return {
+			Send = function(_, value) packet.send(value) end,
+			Listen = function(callback)
+				packet.on(function(value: number) callback(nil, value) end)
 			end,
 		}
 	end
