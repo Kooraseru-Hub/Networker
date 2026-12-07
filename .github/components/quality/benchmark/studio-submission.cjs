@@ -74,7 +74,13 @@ function bindArtifact(auth, branch, read) {
     check(fixtureRun?.id===run && trusted &&
         fixtureRun.head_branch===branch && fixtureRun.head_sha===base &&
         fixtureRun.head_repository?.full_name===repository && fixtureRun.status==="completed" &&
-        fixtureRun.conclusion==="success" && Number.isSafeInteger(fixtureRun.run_attempt), "Untrusted fixture workflow");
+        Number.isSafeInteger(fixtureRun.run_attempt), "Untrusted fixture workflow");
+    if (fixtureRun.conclusion !== "success") {
+        const jobs = read(root + "/runs/" + run + "/attempts/" + fixtureRun.run_attempt + "/jobs?per_page=100")?.jobs;
+        check(fixtureRun.event !== "issue_comment" && jobs?.some(job =>
+            job.name?.endsWith(" / Build reviewer fixture") && job.conclusion === "success"),
+            "Untrusted fixture workflow");
+    }
     check(artifactData?.id===artifact && artifactData.workflow_run?.id===run &&
         artifactData.workflow_run?.head_sha===base && !artifactData.expired &&
         artifactData.name===fixtureName(pr,head,fixtureRun.run_attempt) && artifactData.size_in_bytes>0 &&

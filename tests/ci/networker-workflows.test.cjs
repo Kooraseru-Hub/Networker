@@ -11,7 +11,8 @@ test("benchmark diagrams are the only accepted-source writer for Networker's gen
     const automatic = job("source", "benchmark-publication");
     assert.match(automatic, /needs: \[required, benchmark\]/);
     assert.match(automatic, /mode: artifact/);
-    assert.doesNotMatch(automatic, /secrets:/);
+    assert.match(automatic, /RCLONE_OAUTH:/);
+    assert.doesNotMatch(automatic, /ROBLOX_API_KEY/);
     const manual = job("publish", "benchmark-publication");
     assert.match(manual, /needs: authorize/);
     assert.match(manual, /inputs\.confirm_publication && inputs\.target == 'branches'/);

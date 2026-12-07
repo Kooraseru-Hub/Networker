@@ -5,6 +5,7 @@ const path = require("node:path");
 const {competitors: pins} = require("../../../../tests/network/benchmarks/competitors.json");
 const roster = require("../../../../tests/network/benchmarks/roster.json");
 
+const projects = [...pins.filter(spec => spec.kind !== "engine"), ...roster.additional];
 const display = name => roster.displayNames[name] ?? name;
 
 function projectIcon(name) {
@@ -14,7 +15,6 @@ function projectIcon(name) {
 }
 
 function libraryListing(theme, {badge, table}, {measured, attemptedImports = new Map(), failed = new Set(), resultUrl, studio = false}) {
-    const projects = [...pins.filter(spec => spec.kind !== "engine"), ...roster.additional];
     const hasBenchmarkSlots = theme?.theme?.groups?.benchmark !== undefined;
     const [librarySlot, importSlot, runSlot] = hasBenchmarkSlots ?
         ["benchmark.1", "benchmark.2", "benchmark.3"] : ["community.1", "workflow.3", "success.1"];
@@ -45,4 +45,4 @@ function libraryListing(theme, {badge, table}, {measured, attemptedImports = new
         table(["Library", "Import", "Run"], entries), "", "</details>"].join("\n");
 }
 
-module.exports = {display, libraryListing};
+module.exports = {display, libraryListing, projects};

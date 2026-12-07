@@ -61,7 +61,7 @@ function render({repository,pr,sha,status,run,preview,reviewResult,previewResult
  }
  return rows.join("\n").replace(/—/g,"–").replace(/·/g,",");
 }
-async function sync({repository,pr,sha,status,run,reviewResult,previewResult,theme,appSlug='',legacyToken,readToken,studioFixture},request) {
+async function sync({repository,pr,sha,status,run,reviewResult,previewResult,theme,appSlug='',legacyToken,readToken,studioFixture,codecEvidence},request) {
   if(!/^[\w.-]+\/[\w.-]+$/.test(repository)||!/^\d+$/.test(pr)||!SHA.test(sha)||
     !["pending","success","failure"].includes(status)||(run&&!/^\d+$/.test(run)))throw Error("Invalid PR summary context");
   const base="/repos/"+repository;
@@ -94,7 +94,9 @@ async function sync({repository,pr,sha,status,run,reviewResult,previewResult,the
     .replace(/<!-- networker-competitors:v1 [^>]+ -->[\s\S]*?<!-- \/networker-competitors -->\s*/g,"");
   const fixture = studioFixture && SHA.test(baseSha ?? "") && studioFixture.base === baseSha && studioFixture.head === sha ?
     {...studioFixture,repository,theme:resolvedTheme} : undefined;
-  const body = Studio.restore(withoutCloud,prior?.body,sha,baseSha,fixture);
+  const codec = codecEvidence?.base === baseSha && codecEvidence.head === sha ?
+    {...codecEvidence,repository,theme:resolvedTheme} : undefined;
+  const body = Studio.restore(withoutCloud,prior?.body,sha,baseSha,fixture,undefined,codec);
   if(previous){
     if(previous.body!==body)await request("PATCH",base+"/issues/comments/"+previous.id,{body});
   }else{
@@ -115,5 +117,7 @@ module.exports={sync,render,deployed,owned,api};
 if(require.main===module){
   const appSlug=process.env.SUMMARY_APP_SLUG;
   if(!appSlug){console.error("Missing authenticated feedback App identity");process.exitCode=1;}
-  else sync({repository:process.env.GITHUB_REPOSITORY,pr:process.env.PR_NUMBER,sha:process.env.REQUEST_SHA,status:process.env.CI_STATUS,run:process.env.CI_RUN_ID,reviewResult:process.env.REVIEW_RESULT,previewResult:process.env.PREVIEW_RESULT,appSlug,legacyToken:process.env.GH_LEGACY_TOKEN,readToken:process.env.GH_READ_TOKEN,studioFixture:process.env.STUDIO_FIXTURE_ARTIFACT ? {base:process.env.GITHUB_SHA,head:process.env.REQUEST_SHA,run:Number(process.env.GITHUB_RUN_ID),artifact:Number(process.env.STUDIO_FIXTURE_ARTIFACT)} : undefined},api).catch(e=>{console.error(e.message);process.exitCode=1});
+  else sync({repository:process.env.GITHUB_REPOSITORY,pr:process.env.PR_NUMBER,sha:process.env.REQUEST_SHA,status:process.env.CI_STATUS,run:process.env.CI_RUN_ID,reviewResult:process.env.REVIEW_RESULT,previewResult:process.env.PREVIEW_RESULT,appSlug,legacyToken:process.env.GH_LEGACY_TOKEN,readToken:process.env.GH_READ_TOKEN,codecEvidence:["success","failure"].includes(process.env.CODEC_RESULT) ? {base:process.env.GITHUB_SHA,
+    head:process.env.REQUEST_SHA,run:Number(process.env.GITHUB_RUN_ID),artifact:Number(process.env.CODEC_ARTIFACT),
+    result:process.env.CODEC_RESULT} : undefined,studioFixture:process.env.STUDIO_FIXTURE_ARTIFACT ? {base:process.env.GITHUB_SHA,head:process.env.REQUEST_SHA,run:Number(process.env.GITHUB_RUN_ID),artifact:Number(process.env.STUDIO_FIXTURE_ARTIFACT)} : undefined},api).catch(e=>{console.error(e.message);process.exitCode=1});
 }

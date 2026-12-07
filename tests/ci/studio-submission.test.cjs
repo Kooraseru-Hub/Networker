@@ -62,3 +62,19 @@ test("a follow-up artifact requires the trusted workflow path and exact pair",()
         [actions+"/runs/100"]:{...run,event:"workflow_run",path:".github/workflows/ci.yml"}
     })),/Untrusted/);
 });
+
+test("codec failure does not invalidate a successfully uploaded Studio fixture",()=>{
+    const a=authorize(env,event,read());
+    const run=facts[actions+"/runs/100"];
+    const jobs=actions+"/runs/100/attempts/1/jobs?per_page=100";
+    const failure={...run,event:"workflow_run",path:".github/workflows/review.yml",conclusion:"failure"};
+    assert.deepEqual(bindArtifact(a,"source",read({
+        [actions+"/runs/100"]:failure,[jobs]:{jobs:[
+            {name:"Measure PR codecs / Compare base and head in Roblox",conclusion:"failure"},
+            {name:"Prepare Studio fixture / Build reviewer fixture",conclusion:"success"}
+        ]}
+    })),{run:100,artifact:300});
+    assert.throws(()=>bindArtifact(a,"source",read({
+        [actions+"/runs/100"]:failure,[jobs]:{jobs:[{name:"Prepare Studio fixture / Build reviewer fixture",conclusion:"failure"}]}
+    })),/Untrusted/);
+});
