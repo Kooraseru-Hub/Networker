@@ -1,7 +1,7 @@
 -- source/Networker/Types/i32.luau
 --!strict
 
-const Values = require("../Internal/Value")
+const Values = require("@NetworkerInternal/Value")
 type Value = Values.Value
 
 return table.freeze({

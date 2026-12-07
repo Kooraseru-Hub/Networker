@@ -21,3 +21,22 @@ test("Studio storage reads only bounded evidence from the exact pair and orders 
     assert.deepEqual(attempts([make("5-1"), make("12-2"), make("12-1"), make("14-1","other"),
         {...make("13-1"),bytes:2*1024*1024}],prefix).map(entry=>[entry.run,entry.attempt]),[[12,2],[12,1],[5,1]]);
 });
+
+test("aggregate one record per session for the same fixture and engine", () => {
+    const {combine} = require("./studio-diagrams.cjs");
+    const item = (session, fixture, engine, sample, complete = true) => ({
+        receipt:{session,fixture,engine,complete}, entry:{run:1,attempt:1,digest:"f".repeat(64)},
+        spec:{series:[{name:"Candidate",samples:[sample]},{name:"Source",samples:[40]}]},
+    });
+    const report = combine([
+        item("a","identical","0.800.0.0",41),
+        item("a","identical","0.800.0.0",41),
+        item("b","identical","0.800.0.0",42),
+        item("c","changed","0.800.0.0",32),
+        item("d","identical","0.801.0.0",31),
+        item("e","identical","0.800.0.0",21,false),
+    ]);
+    assert.equal(report.cohortSize,2);
+    assert.deepEqual(report.included.map(row=>row.session),["a","b"]);
+    assert.deepEqual(report.spec.series.map(row=>row.samples),[[41,42],[40,40]]);
+});

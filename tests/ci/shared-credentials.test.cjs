@@ -157,11 +157,12 @@ test("automatic benchmark credentials are confined to a protected accepted-sourc
  const benchmark=source.split("\n  benchmark:\n")[1].split("\n  report:\n")[0];
  const promotion=source.split("\n  benchmark-publication:\n")[1].split("\n  benchmark:\n")[0];
  const remaining=source.replace("\n  benchmark:\n"+benchmark,"").replace(promotion,"");
- assert.match(promotion,/needs: \[required, benchmark\]/);
+ assert.match(promotion,/needs: \[required, benchmark, destinations\]/);
  assert.match(promotion,/RCLONE_OAUTH: \$\{\{ secrets\.RCLONE_OAUTH \}\}/);
  assert.doesNotMatch(promotion,/ROBLOX_API_KEY/);
  assert.match(source,/^  push:\n    branches: \[source\]/m);
- assert.match(benchmark,/needs: required/);
+ assert.match(benchmark,/needs: \[required, destinations\]/);
+ for (const job of [benchmark,promotion]) assert.match(job,/needs\.destinations\.outputs\.benchmarks == 'true'/);
  assert.match(benchmark,/if: github\.ref_name == github\.event\.repository\.default_branch/);
  assert.match(benchmark,/uses: \.\/\.github\/workflows\/benchmark\.yml/);
  assert.match(benchmark,/contents: read/);

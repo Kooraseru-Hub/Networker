@@ -92,6 +92,22 @@ async function main() {
     const version = await upload(path.join(fixture, "Project.rbxlx"));
     const probeLogs = await runTask(version, "local storage = game:GetService(\"ReplicatedStorage\")\nlocal network = storage:FindFirstChild(\"Networker\")\nassert(network, \"Networker missing from fixture\")\nprint(\"Runtime vector primitives\", type(buffer.readvectorf32x2), type(buffer.readvectorf32x3), type(buffer.writevectorf32x2), type(buffer.writevectorf32x3))\nlocal failures = {}\nlocal function check(module)\n    local ok, value = pcall(require, module)\n    if not ok then\n        local message = module:GetFullName() .. \": \" .. tostring(value)\n        warn(message)\n        table.insert(failures, message)\n    else\n        print(\"Loaded \" .. module:GetFullName())\n    end\nend\nfor _, name in {\"NativeBuffer\", \"Codec\", \"Discovery\", \"Codecs\", \"Serialization\"} do\n    check(network.Internal[name])\nend\nfor _, child in network.Types:GetChildren() do\n    if child:IsA(\"ModuleScript\") then check(child) end\nend\ncheck(network)\nassert(#failures == 0, table.concat(failures, \"; \"))", "module loading and engine capability probe");
     for (const line of diagnosticLines(probeLogs)) console.log(line);
+    await runTask(version, `
+local storage = game:GetService("ReplicatedStorage")
+local container = Instance.new("Folder")
+container.Name = "RelocatedPackage"
+container.Parent = storage
+local copy = storage.Networker:Clone()
+copy.Name = "RenamedNetworker"
+copy.Parent = container
+assert(copy:FindFirstChild(".config"):IsA("ModuleScript"))
+local codec = require(copy.Types.u16)
+local data = buffer.create(codec.Measure(42))
+assert(codec.Write(data, 0, 42) == 2)
+assert(codec.Read(data, 0) == 42)
+assert(type(require(copy).Event) == "function")
+container:Destroy()
+`, "native require aliases in a relocated and renamed package");
     const fixtureScript = 'local tests = game:GetService("ReplicatedStorage").NetworkerTests\n';
     await runTask(version, fixtureScript + 'assert(require(tests.Serialization)())', "serialization correctness");
     const measuredFixture = fixtureScript + 'print("BENCHMARK_ENGINE " .. version())\n';

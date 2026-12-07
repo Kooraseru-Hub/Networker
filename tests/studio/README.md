@@ -79,3 +79,7 @@ BridgeNet2 v1.0.0 connects its inbound queue setup to `Players.PlayerAdded`. Loa
 - Luau's own [benchmark runner](https://github.com/luau-lang/luau/blob/master/bench/bench.py) drives VM subprocesses from Python. That boundary suits pure Luau VM measurements. Roblox Studio and Open Cloud execute within a running DataModel and cannot use the subprocess runner.
 
 Use the fixture driver for connected transport measurement and keep synchronous codec measurements in Open Cloud. A runner dependency becomes worthwhile when it improves a measured workload or preserves the evidence contract with less custom code.
+
+### Reliable burst throughput
+
+Fixture version 3 keeps the reliable round-trip control and adds bursts of 16 and 64 equivalent numeric messages. Each burst uses its own sequence range. It counts each echo once, allows out-of-order acknowledgements, and records elapsed time to the last echo. The evidence records incomplete bursts and adapter errors separately from completed round trips. The session bundle reports the median completed logical echoes per second for each burst size, plus the incomplete results. The metric covers the request/echo path and does not estimate one-way capacity or physical bandwidth.
