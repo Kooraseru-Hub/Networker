@@ -84,7 +84,11 @@ jobs:
           FIXTURE_ARTIFACT: ${{ steps.upload.outputs.artifact-id }}
         run: |
           printf '[Download the Studio fixture](%s)\n\n' "$FIXTURE_URL" >> "$GITHUB_STEP_SUMMARY"
-          printf '`/benchmark studio submit %s %s`\n' "$GITHUB_RUN_ID" "$FIXTURE_ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
+          {
+            printf 'Open Transport.rbxlx and start Test (F5). Run `require(game.ReplicatedStorage.NetworkerTests.TransportBenchmark).start()` in the Client Command Bar.\n\n'
+            printf 'From the extracted folder, run `node studio-log.cjs Transport.rbxlx.json`. The collector can recover completed sessions and prints the path to `Networker-Studio-PR-SESSION_ID.txt`. Attach that file on the [file here] line.\n\n'
+            printf '`/benchmark studio submit %s %s file`\n\n[file here]\n' "$GITHUB_RUN_ID" "$FIXTURE_ARTIFACT"
+          } >> "$GITHUB_STEP_SUMMARY"
   measure:
     name: Compare base and head in Roblox
     if: inputs.lane == 'codec' && github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch')

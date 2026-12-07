@@ -9,7 +9,7 @@ const head = "b".repeat(40);
 const repository = "Kooraseru-Hub/Networker";
 const summary = "<!-- summary -->\n(/commit/" + head + ")\n\n### Documentation\n\nKept.\n\n### Validation";
 const env = {GITHUB_REPOSITORY: repository, BENCHMARK_BASE: base, BENCHMARK_HEAD: head,
-    BENCHMARK_PR: "29", CI_DEFAULT_BRANCH: "source", BENCHMARK_APP: "example", GH_READ_TOKEN: "read"};
+    BENCHMARK_PR: "29", CI_DEFAULT_BRANCH: "source", BENCHMARK_APP: "example", GH_READ_TOKEN: "read", GITHUB_SHA:base};
 const helpers = {
     badge: (_, text, state, _slot, _icon, url) => "[" + text + " " + state + "](" + url + ")",
     centered: items => items.join(" "),
@@ -36,6 +36,7 @@ function fake(body = summary, staleOn = 0, own = true) {
     const patches = [];
     const api = async (method, endpoint, payload) => {
         if (method === "PATCH") { patches.push(payload.body); return; }
+        if (endpoint.endsWith("/git/ref/heads/source")) return {object:{sha:base}};
         if (endpoint.endsWith("/pulls/29")) {
             reads++;
             return {state: "open", base: {sha: base, repo: {full_name: repository}, ref: "source"},
