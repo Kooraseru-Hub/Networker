@@ -9,14 +9,15 @@ const {fetchPackage, instance, moduleTree, packageInstances} = require("../netwo
 const {competitors} = require("../network/benchmarks/competitors.json");
 
 const {fetchStudioPackage} = require("./transport-packages.cjs");
+const {schedule, trials, samples} = require("./transport/schedule.cjs");
 
 const root = path.resolve(__dirname, "../..");
 const owned = "source/Networker/";
 const sha = /^[a-f0-9]{40}$/;
-const schemaVersion = 1, fixtureVersion = 1, scope = "studio-reliable-round-trip";
+const schemaVersion = 1, fixtureVersion = 2, scope = "studio-reliable-round-trip";
 const pins = competitors.filter(spec => spec.kind !== "engine");
 const libraries = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", ...pins.map(pin => pin.name)];
-const cases = libraries.map(id => ({id, trials:8, samples:32, unit:"us"}));
+const cases = libraries.map(id => ({id, trials, samples, unit:"us"}));
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const source = (name, code) => instance(name, {head:code, children:new Map()});
 const container = (kind, name, children) => '<Item class="' + kind + '"><Properties><string name="Name">' +
@@ -56,7 +57,8 @@ function identity(env, directory) {
         !Number.isSafeInteger(pr) || ![base,head,builder].every(value => typeof value === "string" && sha.test(value)) ||
         base === head || git(["rev-parse","HEAD"],directory).trim() !== builder)
         throw Error("Expected an exact same-repository PR pair and checked-out trusted builder");
-    return {version:1,schemaVersion,fixtureVersion,repository,pr,base,head,builder,scope,cases};
+    return {version:1,schemaVersion,fixtureVersion,repository,pr,base,head,builder,scope,cases,
+        execution:schedule(libraries, [repository, pr, base, head, builder].join("/"))};
 }
 
 function fetchProvider(pin, directory) {
@@ -97,7 +99,11 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
             dependencies:(pin.import?.dependencies ?? []).map(({name,repository,revision}) => ({name,repository,revision}))}]));
         const modules = instance("NetworkerBase",moduleTree(readModules(manifest.base,directory))) +
             instance("NetworkerCandidate",moduleTree(readModules(manifest.head,directory))) + packages;
-        const driver = container("Folder","NetworkerTests",source("TransportLibraries","return "+JSON.stringify(libraries).replace("[","{").replace("]","}"))+source("TransportBenchmark",
+        const blocks = JSON.stringify(manifest.execution.blocks).replaceAll("[", "{").replaceAll("]", "}");
+        const execution = "return {blocks=" + blocks + ", warmup=" + manifest.execution.warmup +
+            ", samples=" + manifest.execution.samples + "}";
+        const driver = container("Folder","NetworkerTests",source("TransportLibraries","return "+JSON.stringify(libraries).replace("[","{").replace("]","}"))+
+            source("TransportSchedule", execution) + source("TransportBenchmark",
             fs.readFileSync(path.join(__dirname,"transport","Driver.luau"),"utf8")));
         const workspace = '<Item class="Workspace"><Properties><string name="Name">Workspace</string><token name="UseNewLuauTypeSolver">2</token></Properties></Item>';
         const client = container("StarterPlayer","StarterPlayer",
