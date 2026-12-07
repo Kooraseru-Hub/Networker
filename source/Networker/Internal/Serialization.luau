@@ -1,6 +1,8 @@
 -- source/Networker/Internal/Serialization.luau
 --!strict
 
+-- A source-only change to exercise the PR benchmark workflow.
+
 const Values = require("./Value")
 const ValidateCodec = require("./Codec")
 
