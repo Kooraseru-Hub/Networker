@@ -38,7 +38,7 @@ end
 
 --- Keep the logical payloads identical within each pair while varying key shape and reuse.
 local function dynamicInputs(inputs: { Value }, shape: string): { Value }
-	const records: { Value } = table.create(COUNT)
+	const records: { Value } = {}
 	for index, input in inputs do
 		assert(type(input) == "table")
 		const target, position, alive = input.Target, input.Position, input.Alive
