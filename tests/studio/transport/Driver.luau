@@ -458,12 +458,11 @@ local function start()
 end
 
 local function awaitStart(): string
-	local session = Storage:GetAttribute(startAttribute)
-	while type(session) ~= "string" do
+	while true do
+		const session = Storage:GetAttribute(startAttribute)
+		if type(session) == "string" then return session end
 		Storage:GetAttributeChangedSignal(startAttribute):Wait()
-		session = Storage:GetAttribute(startAttribute)
 	end
-	return session
 end
 
 local function server()
