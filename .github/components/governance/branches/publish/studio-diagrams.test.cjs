@@ -40,3 +40,19 @@ test("aggregate one record per session for the same fixture and engine", () => {
     assert.deepEqual(report.included.map(row=>row.session),["a","b"]);
     assert.deepEqual(report.spec.series.map(row=>row.samples),[[41,42],[40,40]]);
 });
+
+test("uncertainty uses distinct session effects rather than observations within one session", () => {
+    const {summarizeEffects} = require("./studio-diagrams.cjs");
+    const collect=values=>values.map((differenceMs,i)=>({session:String(i),differenceMs}));
+    const single=summarizeEffects(collect([-1]));
+    assert.equal(single.medianDifferenceMs,-1);
+    assert.equal(single.interval,null);
+    assert.equal(single.conclusion,"no measurable difference established");
+    const six=summarizeEffects(collect([-4,-3,-2,-1,0,1]));
+    assert.deepEqual(six.interval,{lowerMs:-4,upperMs:1,coverage:0.96875});
+    assert.equal(six.conclusion,"no measurable difference established");
+    const ten=summarizeEffects(collect([1,2,3,4,5,6,7,8,9,10]));
+    assert.equal(ten.interval.lowerMs,2);
+    assert.equal(ten.interval.upperMs,9);
+    assert.match(ten.conclusion,/independent-session/);
+});
