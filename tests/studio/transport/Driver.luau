@@ -10,6 +10,8 @@ const RunService = game:GetService("RunService")
 const Storage = game:GetService("ReplicatedStorage")
 const load: (ModuleScript) -> any = require
 const libraries: {string} = load(assert(script.Parent:FindFirstChild("TransportLibraries")) :: ModuleScript)
+const execution: {blocks: {{string}}, samples: number, warmup: number, bursts: {number}} =
+	load(assert(script.Parent:FindFirstChild("TransportSchedule")) :: ModuleScript)
 
 type Wire = {
 	Send: (Player?, number) -> (),
@@ -473,6 +475,12 @@ local function awaitStart(): string
 	end
 end
 
+--- Initialize BridgeNet2 before a player joins so its pinned PlayerAdded handler can register the inbound queue.
+local function prepareBridgeNet2()
+	assert(#Players:GetPlayers() == 0, "BridgeNet2 must initialize before the client joins")
+	provider("BridgeNet2")
+end
+
 local function server()
 	assert(RunService:IsStudio() and RunService:IsServer(), "Studio server required")
 	const request = Instance.new("RemoteEvent")
@@ -485,8 +493,11 @@ local function server()
 		end
 	end)
 	request.Parent = Storage
+	const bridgeOk, bridgeError = pcall(prepareBridgeNet2)
+	if not bridgeOk then Storage:SetAttribute("TransportFailedBridgeNet2", tostring(bridgeError)) end
 	awaitStart()
 	for _, name in libraries do
+		if name == "BridgeNet2" and not bridgeOk then continue end
 		task.spawn(function()
 			const ok, problem = pcall(function()
 				const wire = open(name)
@@ -502,7 +513,9 @@ local function server()
 	end
 end
 
-type Receiver = { wire: Wire, received: number, receivedAt: number }
+type Burst = {first: number, size: number, count: number, completedAt: number?, seen: { [number]: boolean }}
+type BurstResult = {messages: number, echoed: number, seconds: number, status: string}
+type Receiver = { wire: Wire, received: number, receivedAt: number, burst: Burst? }
 
 --- Open each client adapter once after the matching server adapter is listening.
 local function connect(name: string): Receiver
@@ -517,14 +530,19 @@ local function connect(name: string): Receiver
 	state.wire.Listen(function(_, value)
 		state.received = value
 		state.receivedAt = os.clock()
+		const burst = state.burst
+		if not burst or value < burst.first or value >= burst.first + burst.size or burst.seen[value] then return end
+		burst.seen[value] = true
+		burst.count += 1
+		if burst.count == burst.size then burst.completedAt = state.receivedAt end
 	end)
 	return state
 end
 
 --- Send one value at a time and retain measured end-to-end round-trip times.
-local function measure(state: Receiver, trial: number): {number}
+local function measure(state: Receiver, trial: number, measured: number): {number}
 	const samples: {number} = {}
-	for index = 1, 40 do
+	for index = 1, measured + execution.warmup do
 		const sequence = trial * 100 + index
 		task.wait(1 / 25)
 		const started = os.clock()
@@ -533,7 +551,7 @@ local function measure(state: Receiver, trial: number): {number}
 			assert(os.clock() - started < 3, "timed out waiting for echo")
 			task.wait()
 		end
-		if index > 8 then
+		if index > execution.warmup then
 			const elapsed = (state.receivedAt - started) * 1e6
 			assert(elapsed > 0, "non-positive round-trip time")
 			table.insert(samples, math.max(1, math.round(elapsed)))
@@ -541,6 +559,22 @@ local function measure(state: Receiver, trial: number): {number}
 	end
 
 	return samples
+end
+
+--- Measure completed reliable echoes in a fixed burst and retain missing echoes or adapter exceptions.
+local function measureBurst(state: Receiver, first: number, size: number): BurstResult
+	const burst: Burst = {first = first, size = size, count = 0, seen = {}}
+	state.burst = burst
+	task.wait()
+	const started = os.clock()
+	const ok = pcall(function()
+		for offset = 0, size - 1 do state.wire.Send(nil, first + offset) end
+		while not burst.completedAt and os.clock() - started < 3 do task.wait() end
+	end)
+	const elapsed = (burst.completedAt or os.clock()) - started
+	state.burst = nil
+	return {messages = size, echoed = burst.count, seconds = elapsed,
+		status = if not ok then "adapter-error" elseif burst.completedAt then "measured" else "incomplete"}
 end
 
 type TrialOutcome = { ok: boolean, result: {number} | string }
@@ -562,30 +596,62 @@ local function runTrial(action: () -> {number}): TrialOutcome
 	return {ok = false, result = "adapter exceeded the Studio trial deadline"}
 end
 
---- Alternate order and keep failures independent across adapters.
+--- Warm up outside the measured blocks and retain failures independently.
 local function client()
 	assert(RunService:IsStudio() and RunService:IsClient() and Players.LocalPlayer, "Studio client required")
 	const fixture = load(assert(Storage:FindFirstChild("TransportFixtureIdentity")) :: ModuleScript)
 	const session = awaitStart()
 	const engine = version()
 	print("NETWORKER_TRANSPORT_START " .. fixture .. " " .. session)
-	const failed: { [string]: boolean } = {}
+	const failures: { [string]: string } = {}
 	const connections: { [string]: Receiver } = {}
-	for trial = 1, 8 do
-		for index = 1, #libraries do
-			const name = libraries[if trial % 2 == 1 then index else #libraries - index + 1]
-			if failed[name] then continue end
-			const outcome = runTrial(function()
-				const state = connections[name] or connect(name)
-				connections[name] = state
-				return measure(state, trial)
+	for _, name in execution.blocks[1] do
+		const outcome = runTrial(function()
+			const state = connect(name)
+			connections[name] = state
+			return measure(state, 0, 0)
+		end)
+		if not outcome.ok then failures[name] = tostring(outcome.result):sub(1, 1000) end
+	end
+
+	const started = os.clock()
+	for trial, block in execution.blocks do
+		for position, name in block do
+			const previous = failures[name]
+			if previous and trial ~= 1 then continue end
+			local frames, totalDelta, maxDelta = 0, 0, 0
+			const memoryBefore = gcinfo()
+			const observed = RunService.Heartbeat:Connect(function(delta)
+				frames += 1
+				totalDelta += delta
+				maxDelta = math.max(maxDelta, delta)
 			end)
+			const outcome = if previous then {ok = false, result = previous}
+				else runTrial(function() return measure(connections[name], trial, execution.samples) end)
+			observed:Disconnect()
+			const context = {position = position, elapsed = os.clock() - started,
+				frames = frames, frameTotal = totalDelta, frameMax = maxDelta,
+				memoryBefore = memoryBefore, memoryAfter = gcinfo()}
 			if outcome.ok then
-				emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine, values = outcome.result})
+				const bursts: {BurstResult} = {}
+				for index, size in execution.bursts do
+					const state = connections[name]
+					const completed = runTrial(function()
+						bursts[index] = measureBurst(state, 1000 + trial * 1000 + index * 100, size)
+						return {}
+					end)
+					if not completed.ok then
+						state.burst = nil
+						bursts[index] = {messages = size, echoed = 0, seconds = 0, status = "adapter-timeout"}
+					end
+				end
+				emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine,
+					values = outcome.result, context = context, bursts = bursts})
 			else
-				failed[name] = true
 				const detail = tostring(outcome.result):sub(1, 1000)
-				emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine, error = detail})
+				failures[name] = detail
+				emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine,
+					error = detail, context = context})
 			end
 		end
 	end

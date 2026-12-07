@@ -10,7 +10,30 @@ const { readLogs, diagnosticLines } = require("./task-logs.cjs");
 const { createRequest } = require("./cloud-request.cjs");
 const imports = require("./imports.cjs");
 const importMatrix = require("./import-matrix.cjs");
-const { competitors, parseCodec, engine } = require("./codec-results.cjs");
+const { comparisonCompetitors, parseCodec, engine, scope } = require("./codec-results.cjs");
+const roster = require("./competitors.json").competitors;
+
+async function measureCodecs(run, engineId) {
+    const comparisons = [];
+    const cases = [];
+    for (const {name, kind, revision} of roster) {
+        if (kind === "engine") continue;
+        if (!comparisonCompetitors.includes(name)) {
+            cases.push({name, revision, status:"unavailable", reason:"No equivalent standalone codec adapter"});
+            continue;
+        }
+        try {
+            const lines = await measureOnEngine(() => run(name), engineId, "codec comparison " + name);
+            comparisons.push(parseCodec(lines, name));
+            cases.push({name, revision, scope:scope(name), status:"measured"});
+        } catch (error) {
+            const reason = String(error.message).slice(0, 2000);
+            console.warn(name + " codec case failed: " + reason);
+            cases.push({name, revision, scope:scope(name), status:"failed", reason});
+        }
+    }
+    return {comparisons, cases};
+}
 
 async function measureOnEngine(run, expected, stage) {
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -69,6 +92,22 @@ async function main() {
     const version = await upload(path.join(fixture, "Project.rbxlx"));
     const probeLogs = await runTask(version, "local storage = game:GetService(\"ReplicatedStorage\")\nlocal network = storage:FindFirstChild(\"Networker\")\nassert(network, \"Networker missing from fixture\")\nprint(\"Runtime vector primitives\", type(buffer.readvectorf32x2), type(buffer.readvectorf32x3), type(buffer.writevectorf32x2), type(buffer.writevectorf32x3))\nlocal failures = {}\nlocal function check(module)\n    local ok, value = pcall(require, module)\n    if not ok then\n        local message = module:GetFullName() .. \": \" .. tostring(value)\n        warn(message)\n        table.insert(failures, message)\n    else\n        print(\"Loaded \" .. module:GetFullName())\n    end\nend\nfor _, name in {\"NativeBuffer\", \"Codec\", \"Discovery\", \"Codecs\", \"Serialization\"} do\n    check(network.Internal[name])\nend\nfor _, child in network.Types:GetChildren() do\n    if child:IsA(\"ModuleScript\") then check(child) end\nend\ncheck(network)\nassert(#failures == 0, table.concat(failures, \"; \"))", "module loading and engine capability probe");
     for (const line of diagnosticLines(probeLogs)) console.log(line);
+    await runTask(version, `
+local storage = game:GetService("ReplicatedStorage")
+local container = Instance.new("Folder")
+container.Name = "RelocatedPackage"
+container.Parent = storage
+local copy = storage.Networker:Clone()
+copy.Name = "RenamedNetworker"
+copy.Parent = container
+assert(copy:FindFirstChild(".config"):IsA("ModuleScript"))
+local codec = require(copy.Types.u16)
+local data = buffer.create(codec.Measure(42))
+assert(codec.Write(data, 0, 42) == 2)
+assert(codec.Read(data, 0) == 42)
+assert(type(require(copy).Event) == "function")
+container:Destroy()
+`, "native require aliases in a relocated and renamed package");
     const fixtureScript = 'local tests = game:GetService("ReplicatedStorage").NetworkerTests\n';
     await runTask(version, fixtureScript + 'assert(require(tests.Serialization)())', "serialization correctness");
     const measuredFixture = fixtureScript + 'print("BENCHMARK_ENGINE " .. version())\n';
@@ -87,16 +126,11 @@ async function main() {
     fs.writeFileSync(path.join(output, "results.json"), JSON.stringify(results, null, 2) + "\n");
     const inventory = JSON.parse(fs.readFileSync(path.join(imports.output, "inventory.json"), "utf8"));
     const importVersion = await upload(path.join(imports.output, "Imports.rbxlx"));
-    const codecComparisons = [];
-    for (const name of competitors) {
-        const stage = "codec comparison " + name;
-        const logs = await measureOnEngine(
-            () => runTask(importVersion, measuredFixture + 'assert(require(tests.CodecComparison).Run("' + name + '"))', stage),
-            matrixEngine, stage
-        );
-        codecComparisons.push(parseCodec(logs, name));
-    }
-    fs.writeFileSync(path.join(output, "codec-comparisons.json"), JSON.stringify(codecComparisons, null, 2) + "\n");
+    const codec = await measureCodecs(
+        name => runTask(importVersion, measuredFixture + 'assert(require(tests.CodecComparison).Run("' + name + '"))',
+            "codec comparison " + name), matrixEngine);
+    fs.writeFileSync(path.join(output, "codec-comparisons.json"), JSON.stringify(codec.comparisons, null, 2) + "\n");
+    fs.writeFileSync(path.join(output, "codec-coverage.json"), JSON.stringify({engine:matrixEngine,cases:codec.cases},null,2) + "\n");
     const settings = require("../../../config/benchmarks.json");
     const pins = require("./competitors.json").competitors.filter(spec => spec.import);
     const fixtureIdentity = execFileSync("git", ["ls-tree", commit, "--",
@@ -116,7 +150,9 @@ async function main() {
     console.log("Reused root import trials: " + importResults.rows.filter(row => row.reusedFrom).length +
         "/" + importResults.rows.length);
     fs.writeFileSync(path.join(output, "imports.json"), JSON.stringify(importResults, null, 2) + "\n");
-    fs.writeFileSync(path.join(output, "measurement.json"), JSON.stringify({ commit, version, importVersion, runtime: "Roblox Open Cloud", engine: matrixEngine, vectorStatus: results.vectorStatus, started, benchmarkUniverseId: universe, benchmarkPlaceId: place }) + "\n");
+    fs.writeFileSync(path.join(output, "measurement.json"), JSON.stringify({ commit, version, importVersion, runtime: "Roblox Open Cloud", engine: matrixEngine, vectorStatus: results.vectorStatus, methodology: settings.methodology, started, benchmarkUniverseId: universe, benchmarkPlaceId: place }) + "\n");
+    const failures = codec.cases.filter(row => row.status === "failed");
+    if (failures.length) throw Error(failures.length + " Open Cloud codec cases failed; see retained evidence");
 }
-module.exports = { measureOnEngine };
+module.exports = { measureOnEngine, measureCodecs };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -30,7 +30,13 @@ test("mean is normalized per payload cell, never pooled across workload sizes or
         if (row.name === "Networker") row.encodeSeconds *= 2;
         else row.decodeSeconds *= 3;
     }
-    assert.deepEqual(chartSpec(data).panels[0].values.map(pair => pair.map(value => Number(value.toFixed(4)))), [[1, 1], [2, 1], [1, 3]]);
+    const chart = chartSpec(data);
+    assert.equal(chart.unit, "ns/record");
+    assert.equal(chart.reference, "Networker");
+    const [encode, decode] = chart.panels.map(panel => panel.rows.map(row => Number((row.value / row.reference).toFixed(4))));
+    assert.deepEqual(encode, [2, 1]);
+    assert.deepEqual(decode, [1, 3]);
+    assert.equal(chart.panels[0].rows[0].reference, 0.001 * 1e9 / 2048);
     const html = prReport(data, {engine:engineId, theme});
     assert.match(html, /Warp: imezx[^"]*" src="[^"]+logo=data%3Aimage%2Fsvg/);
     assert.match(html, /Jolt: ToriumSlurs[^"]*" src="[^"]+logo=false/);
@@ -47,7 +53,7 @@ test("mean is normalized per payload cell, never pooled across workload sizes or
 
 test("added codec adapters and pinned import trials appear as separate evidence", () => {
     const comparisons = prCompetitors.map(make);
-    assert.deepEqual(chartSpec(comparisons).series, ["Networker",...prCompetitors.map(name => name === "ByteNetMax" ? "ByteNet Max" : name)]);
+    assert.deepEqual(chartSpec(comparisons).panels[0].rows.map(row => row.name), prCompetitors.map(name => name === "ByteNetMax" ? "ByteNet Max" : name));
     const pins = require("../network/benchmarks/competitors.json").competitors.filter(spec => spec.import);
     const imports = [{name:"Networker",revision:head}, ...pins].flatMap(spec => Array.from({length:4}, (_, i) => ({
         name: spec.name, revision: spec.revision, trial: i + 1,
@@ -121,7 +127,7 @@ test("PR import evidence accepts one fresh task per pin and keeps dynamic codec 
     assert.match(html, /One fresh Roblox task per library on PRs/);
     assert.match(html, /Dynamic codec measurements/);
     assert.match(html, /55 \/ 45/);
-    assert.ok(!chartSpec(comparisons).series.includes("Jolt"));
+    assert.ok(chartSpec(comparisons).panels.every(panel => panel.rows.every(row => row.name !== "Jolt")));
     assert.throws(() => prReport(comparisons, {engine:engineId, theme, imports, head}), /Incomplete import/);
 });
 
@@ -175,10 +181,28 @@ test("failed or missing measurements retain a labelled previous chart", () => {
 test("partial competitor reports retain successful codecs when a previously required rival fails", () => {
     const comparisons = [make("RoExpress")];
     assert.throws(() => chartSpec(comparisons), /Incomplete competitor suite/);
-    assert.deepEqual(chartSpec(comparisons, {partial:true}).series, ["Networker","RoExpress"]);
+    assert.deepEqual(chartSpec(comparisons, {partial:true}).panels[0].rows.map(row => row.name), ["RoExpress"]);
     assert.equal(chartSpec([], {partial:true}), null);
     const html = prReport(comparisons,{engine:engineId,theme,head,failures:[{name:"Warp",scope:"codec"}]});
     assert.match(html, /Failed case/);
     assert.match(html, /Warp/);
     assert.match(html, /RoExpress/);
+});
+
+test("accepted-source codec runs keep measuring after an isolated provider failure", async () => {
+    const {measureCodecs} = require("../network/benchmarks/cloud.cjs");
+    const {comparisonCompetitors} = require("../network/benchmarks/codec-results.cjs");
+    const executed = [];
+    const result = await measureCodecs(name => {
+        executed.push(name);
+        if (name === "Warp") throw Error("fixture did not load");
+        const rows = make(name).rows.map(row => ["NETWORKER_CODEC",name,row.workload,row.count,row.trial,
+            row.name === "Networker" ? "Networker" : "Rival","0.001","0.001",row.bytes].join(" "));
+        return ["BENCHMARK_ENGINE "+engineId, ...rows, "NETWORKER_CODEC COMPLETE " + name];
+    }, engineId);
+    assert.deepEqual(executed.sort(), [...comparisonCompetitors].sort());
+    assert.equal(result.cases.length, 21);
+    assert.equal(result.cases.find(row => row.name === "Warp").status, "failed");
+    assert.equal(result.cases.find(row => row.name === "BridgeNet2").status, "unavailable");
+    assert.equal(result.comparisons.length, comparisonCompetitors.length - 1);
 });

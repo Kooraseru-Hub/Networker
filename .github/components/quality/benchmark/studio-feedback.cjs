@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("node:fs");
+const path = require("node:path");
 const {display, libraryListing, projects} = require("./library-listing.cjs");
 const maxSectionLength = 38000;
 
@@ -28,6 +29,7 @@ function block(head, base, run, attempt, contents) {
         "### Competitor Benchmarks", "", contents, "", "<!-- /networker-studio -->"].join("\n");
 }
 const codecMark = /<!-- networker-codec:v1 -->[\s\S]*?<!-- \/networker-codec -->/;
+const historicalNotice = "> Source advanced after this Studio report was published. The measurements below remain available with their original comparison; current eligibility needs revalidation.";
 function codec(section, evidence, helpers) {
     if (evidence === undefined) return section;
     const clean = section.replace(new RegExp(codecMark.source + "\n{0,2}"), "");
@@ -49,7 +51,7 @@ function pending(info, helpers) {
         return [...warning, "> The Studio fixture is not available for this revision yet."].join("\n");
     const {badge,centered}=helpers ?? require("../reporting/summary-ui.cjs");
     const url="https://github.com/"+info.repository+"/actions/runs/"+info.run+"/artifacts/"+info.artifact;
-    const filename = "Networker-Studio-" + (Number(info.pr) || "PR") + ".txt";
+    const filename = "Networker-Studio-" + (Number(info.pr) || "PR") + "-SESSION_ID.txt";
     return [...warning, "> A reviewer needs to run this fixture in Roblox Studio and submit the client output.",
         "", centered([badge(info.theme,"download","Studio fixture","workflow.2","lu:Package",url)]), "",
         "Open `Transport.rbxlx`, start **Test (F5)**, and leave the **Client** tab selected.",
@@ -58,7 +60,9 @@ function pending(info, helpers) {
         "In the **Client** Studio Command Bar, run:",
         "", "```luau", "require(game.ReplicatedStorage.NetworkerTests.TransportBenchmark).start()", "```",
         "",
-        "Save the file when prompted. The default name is `" + filename + "`. In a new PR comment, paste the command and replace `[file here]` by dragging in the saved file. GitHub inserts the attachment link.",
+        "The collector automatically saves `" + filename + "` and prints its absolute path. Run the same command after a completed session to recover it from the Studio client log. If several sessions match, choose the session ID shown in Studio.",
+        "",
+        "In a new PR comment, paste the command and replace `[file here]` by dragging in the saved file. GitHub inserts the attachment link.",
         "", "```text", "/benchmark studio submit "+info.run+" "+info.artifact+" file", "[file here]", "```"].join("\n");
 }
 
@@ -66,6 +70,12 @@ function restore(body, old, head, base, info, helpers, codecEvidence) {
     if (!sha.test(head || "") || !sha.test(base || "")) return insert(body, "");
     const current = mark.exec(old || "");
     const same = current && current[1] === head && current[2] === base && current[0].length <= maxSectionLength;
+    if (current && current[1] === head && current[2] !== base && current[3] !== "0" &&
+        current[0].length + historicalNotice.length + 2 <= maxSectionLength) {
+        const historical = current[0].includes(historicalNotice) ? current[0] : current[0].replace(
+            "### Competitor Benchmarks\n\n","### Competitor Benchmarks\n\n"+historicalNotice+"\n\n");
+        return insert(body,codec(historical,codecEvidence,helpers));
+    }
     const section = same && (current[3] !== "0" || !info) ? current[0] :
         block(head, base, 0, 0, pending(info,helpers));
     const preserved = same && codecMark.exec(current[0])?.[0];
@@ -78,10 +88,13 @@ function stats(trials) {
     const samples = trials.flatMap(trial => trial.values ?? []).sort((a, b) => a - b);
     if (!samples.length) return null;
     const mid = Math.floor(samples.length / 2);
+    const percentile = fraction => samples[Math.ceil(fraction * samples.length) - 1];
     return {
         count: samples.length,
         median: samples.length % 2 ? samples[mid] : samples[mid - 1] / 2 + samples[mid] / 2,
-        p95: samples[Math.ceil(0.95 * samples.length) - 1],
+        p95: percentile(0.95),
+        p99: percentile(0.99),
+        iqr: percentile(0.75) - percentile(0.25),
     };
 }
 
@@ -134,8 +147,10 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
         return [
             ["left", esc(Object.hasOwn(labels, row.id) ? labels[row.id] : display(row.id))],
             ["right", result ? format(result.count) : ""],
-            ["right", result ? format(result.median) : ""],
-            ["right", result ? format(result.p95) : ""],
+            ["right", result ? format(result.median / 1000) : ""],
+            ["right", result ? format(result.p95 / 1000) : ""],
+            ["right", result ? format(result.p99 / 1000) : ""],
+            ["right", result ? format(result.iqr / 1000) : ""],
             ["left", row.status === "failed" ? "Stopped at trial " + row.trials.length : "Measured"],
         ];
     });
@@ -145,6 +160,8 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
     const asset=validId(delivery.artifact) ? "https://github.com/"+repository+"/actions/runs/"+
         submission.run+"/artifacts/"+delivery.artifact : null;
     const image=chartAddress(delivery.image,receipt,delivery.repositoryId);
+    const comparison=delivery.comparison ?? {base,head,status:"comparable"};
+    const historical=base!==comparison.base || head!==comparison.head;
     const measured = new Set(cases.filter(row => row.status === "measured").map(row => row.id));
     const measuredCompetitors = projects.filter(project => measured.has(project.name)).length;
     const actions=[
@@ -154,12 +171,16 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
     const contents = [
         centered(actions),
         "",
+        ...(comparison.status==="stale" ? ["**Historical Studio evidence. Benchmark inputs changed on this PR.**",""] :
+            comparison.status==="unverified" ? ["**Historical Studio evidence. Current comparability could not be verified.**",""] :
+            historical ? ["Benchmark inputs match the current PR. The original revisions are listed below.",""] : []),
+        ...(historical ? ["Fixture base `"+base+"` · candidate `"+head+"`",""] : []),
         ...(image ? ['<p align="center"><img width="100%" src="'+esc(image)+
-            '" alt="Studio median and P95 round-trip time relative to Networker source"></p>',"",
+            '" alt="Studio round-trip latency distribution in milliseconds"></p>',"",
         ] : []),
         '<p align="center">Reliable client-server round trip<br>Roblox Studio <code>'+esc(engine)+
             '</code></p>',
-        ...(image ? ['<p align="center">Ratios relative to Networker source. Lower is faster.</p>'] : []),
+        ...(image ? ['<p align="center">The preview shows Networker and the native control. Open report.html from the benchmark bundle to inspect every measured library.</p>'] : []),
         "",
         centered([
             badge(theme, "studio", complete ? "submitted" : "partial", complete ? "success.1" : "warning.1",
@@ -169,8 +190,8 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
         "<details>", "<summary>All measured workloads</summary>", "",
         `Studio RTT coverage: ${measuredCompetitors} of ${projects.length} competitors measured.`, "",
         ...(complete ? [] : ["Partial evidence. Timings from failed cases cover completed trials only.", ""]),
-        table(["Case", "Samples", "Median (µs)", "P95 (µs)", "Result"], rows),
-        ...(ratio && Number.isFinite(ratio) ? ["", "Candidate / source median: **" + format(ratio) + "×**. Lower is faster."] : []),
+        table(["Case", "Samples", "Median (ms)", "P95 (ms)", "P99 (ms)", "IQR (ms)", "Result"], rows),
+        ...(ratio && Number.isFinite(ratio) ? ["", "Candidate / source median: **" + format(ratio) + "×**. Descriptive result from one Studio session."] : []),
         "",
         "Submitted by `" + submission.actor + "`. Not independently executed by CI.",
         "", "</details>", "",
@@ -181,28 +202,35 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
             studio: true,
         }),
     ].join("\n");
-    const section = block(head, base, submission.run, submission.attempt, contents);
+    const section = block(comparison.head, comparison.base, submission.run, submission.attempt, contents);
     if (section.length > maxSectionLength) throw Error("Studio benchmark section is too large");
     return section;
 }
 
-async function publish(receipt, env, api, owned, theme, helpers) {
+async function publish(receipt, env, api, owned, theme, helpers,
+    comparison={base:receipt.base,head:receipt.head,status:"comparable"}) {
     verifyReceipt(receipt);
-    const {base, head, pr, repository, submission} = receipt;
+    const {pr, repository, submission} = receipt;
+    const {base, head, status} = comparison;
     if (env.GITHUB_REPOSITORY !== repository || env.BENCHMARK_BASE !== base ||
         env.BENCHMARK_HEAD !== head || env.BENCHMARK_PR !== String(pr) ||
+        env.GITHUB_SHA !== submission.workflowSha || env.GITHUB_SHA !== base ||
+        !["comparable","stale","unverified"].includes(status) || !sha.test(head || "") ||
         !env.CI_DEFAULT_BRANCH || !/^[a-z0-9][a-z0-9-]*$/i.test(env.BENCHMARK_APP || ""))
         throw Error("Studio benchmark receipt does not match the publication context");
     const prefix = "/repos/" + repository;
     const current = async () => {
         const p = await api("GET", prefix + "/pulls/" + pr, undefined, false, env.GH_READ_TOKEN);
-        return p?.state === "open" && p.base?.sha === base && p.head?.sha === head &&
+        if (!(p?.state === "open" && !p.draft && p.head?.sha === head &&
             p.base.ref === env.CI_DEFAULT_BRANCH && p.base.repo?.full_name === repository &&
-            p.head.repo?.full_name === repository;
+            p.head.repo?.full_name === repository)) return false;
+        const reference=await api("GET",prefix+"/git/ref/heads/"+encodeURIComponent(env.CI_DEFAULT_BRANCH),
+            undefined,false,env.GH_READ_TOKEN);
+        return reference?.object?.sha===base;
     };
     if (!await current()) return "stale";
     const section = render(receipt, theme ?? await require("../reporting/badges.cjs").load(repository), helpers,
-        {image:env.STUDIO_CHART_IMAGE,repositoryId:env.GITHUB_REPOSITORY_ID,artifact:Number(env.STUDIO_EVIDENCE_ARTIFACT)});
+        {comparison,image:env.STUDIO_CHART_IMAGE,repositoryId:env.GITHUB_REPOSITORY_ID,artifact:Number(env.STUDIO_EVIDENCE_ARTIFACT)});
     const comments = await api("GET", prefix + "/issues/" + pr + "/comments?per_page=100",
         undefined, true, env.GH_READ_TOKEN);
     const exact = "/commit/" + head + ")";
@@ -214,7 +242,9 @@ async function publish(receipt, env, api, owned, theme, helpers) {
     if (previous && previous[1] === head && previous[2] === base &&
         (Number(previous[3]) > submission.run ||
             (Number(previous[3]) === submission.run && Number(previous[4]) > submission.attempt))) return "superseded";
-    const priorCodec = previous && previous[1] === head && previous[2] === base && codecMark.exec(previous[0])?.[0];
+    const sameCodecPair = previous && previous[1] === head &&
+        (previous[2] === base || (previous[2] === receipt.base && previous[1] === receipt.head));
+    const priorCodec = sameCodecPair && codecMark.exec(previous[0])?.[0];
     const body = insert(match.body, priorCodec ?
         section.replace("### Competitor Benchmarks\n\n","### Competitor Benchmarks\n\n"+priorCodec+"\n\n") : section);
     if (body === match.body) return "unchanged";
@@ -229,7 +259,8 @@ if (require.main === module) {
         const file = process.argv[2];
         if (!file) throw Error("Expected validated Studio benchmark receipt path");
         const {api, owned} = require("../code-review/summary.cjs");
-        return publish(JSON.parse(fs.readFileSync(file, "utf8")), process.env, api, owned);
+        const comparison=JSON.parse(fs.readFileSync(path.join(path.dirname(file),"comparison.json"),"utf8"));
+        return publish(JSON.parse(fs.readFileSync(file,"utf8")),process.env,api,owned,undefined,undefined,comparison);
     }).then(result => console.log("Studio benchmark feedback: " + result))
         .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

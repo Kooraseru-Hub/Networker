@@ -6,7 +6,7 @@
     "universeId": "9950501719",
     "placeId": "118194681382628"
   },
-  "methodology": 2,
+  "methodology": 3,
   "prepare": "benchmark-import-preflight",
   "paths": [
     "source",
@@ -22,6 +22,7 @@
     "matrix.log",
     "results.json",
     "imports.json",
-    "codec-comparisons.json"
+    "codec-comparisons.json",
+    "codec-coverage.json"
   ]
 }

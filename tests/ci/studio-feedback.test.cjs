@@ -9,7 +9,7 @@ const head = "b".repeat(40);
 const repository = "Kooraseru-Hub/Networker";
 const summary = "<!-- summary -->\n(/commit/" + head + ")\n\n### Documentation\n\nKept.\n\n### Validation";
 const env = {GITHUB_REPOSITORY: repository, BENCHMARK_BASE: base, BENCHMARK_HEAD: head,
-    BENCHMARK_PR: "29", CI_DEFAULT_BRANCH: "source", BENCHMARK_APP: "example", GH_READ_TOKEN: "read"};
+    BENCHMARK_PR: "29", CI_DEFAULT_BRANCH: "source", BENCHMARK_APP: "example", GH_READ_TOKEN: "read", GITHUB_SHA:base};
 const helpers = {
     badge: (_, text, state, _slot, _icon, url) => "[" + text + " " + state + "](" + url + ")",
     centered: items => items.join(" "),
@@ -36,6 +36,7 @@ function fake(body = summary, staleOn = 0, own = true) {
     const patches = [];
     const api = async (method, endpoint, payload) => {
         if (method === "PATCH") { patches.push(payload.body); return; }
+        if (endpoint.endsWith("/git/ref/heads/source")) return {object:{sha:base}};
         if (endpoint.endsWith("/pulls/29")) {
             reads++;
             return {state: "open", base: {sha: base, repo: {full_name: repository}, ref: "source"},
@@ -56,14 +57,18 @@ test("renders a pending section and never carries old evidence onto a new pair",
     const prior = summary.replace("### Validation", render(receipt(), {}, helpers) + "\n\n### Validation");
     assert.equal(restore(summary, prior, head, base), prior);
     assert.equal(restore(summary, prior, "c".repeat(40), base).includes("Submitted by"), false);
+    const historical = restore(summary, prior, head, "c".repeat(40));
+    assert.match(historical, /current eligibility needs revalidation/);
+    assert.match(historical, /Submitted by/);
+    assert.equal(restore(summary,historical,head,"c".repeat(40)),historical);
 });
 
 test("computes median and nearest-rank p95 from raw observations", () => {
-    assert.deepEqual(stats(samples([2, 100, 4, 1])), {count: 4, median: 3, p95: 100});
+    assert.deepEqual(stats(samples([2, 100, 4, 1])), {count: 4, median: 3, p95: 100, p99: 100, iqr: 3});
     assert.equal(stats([{trial: 1, error: "unavailable"}]), null);
     const body = render(receipt(), {}, helpers);
-    assert.match(body, /Networker \(source\) \| 5 \| 10 \| 12 \| Measured/);
-    assert.match(body, /Networker \(candidate\) \| 5 \| 7 \| 9 \| Measured/);
+    assert.match(body, /Networker \(source\) \| 5 \| 0\.01 \| 0\.012 \| 0\.012 \| 0\.002 \| Measured/);
+    assert.match(body, /Networker \(candidate\) \| 5 \| 0\.007 \| 0\.009 \| 0\.009 \| 0\.002 \| Measured/);
     assert.match(body, /Candidate \/ source median: \*\*0\.7×\*\*/);
     assert.match(body, /Not independently executed by CI/);
 });
@@ -77,8 +82,8 @@ test("retains successful trials in partial evidence, without exposing reviewer-s
     r.cases[2].trials = [{trial: 1, error: "no client"}];
     const body = render(r, {}, helpers);
     assert.match(body, /Partial evidence/);
-    assert.match(body, /Networker \(candidate\) \| 5 \| 7 \| 9 \| Stopped at trial 2/);
-    assert.match(body, /Roblox RemoteEvent \|  \|  \|  \| Stopped at trial 1/);
+    assert.match(body, /Networker \(candidate\) \| 5 \| 0\.007 \| 0\.009 \| 0\.009 \| 0\.002 \| Stopped at trial 2/);
+    assert.match(body, /Roblox RemoteEvent \|  \|  \|  \|  \|  \| Stopped at trial 1/);
     assert.doesNotMatch(body, /<img|everyone|Candidate \/ source median/);
 });
 
@@ -115,13 +120,15 @@ test("rejects stale pairs, mismatched receipts, unowned comments, and out-of-ord
     assert.equal(g.patches.length, 0);
 });
 
-test("grouped RTT chart is relative to the matched source and excludes missing cases",()=>{
+test("RTT chart retains absolute observations and excludes failed cases",()=>{
     const {chartSpec}=require("../../.github/components/quality/benchmark/studio-chart.cjs");
     const r=receipt();
     const data=chartSpec(r);
-    assert.deepEqual(data.categories,["Median RTT","P95 RTT"]);
-    assert.deepEqual(data.series,["Networker (candidate)","Networker (source)","Roblox RemoteEvent"]);
-    assert.deepEqual(data.panels[0].values,[[0.7,0.75],[1,1],[0.6,8/12]]);
+    assert.equal(data.kind,"ecdf");
+    assert.equal(data.unit,"ms");
+    assert.equal(data.baseline,"Networker (source)");
+    assert.deepEqual(data.series.map(row=>row.name),["Networker (candidate)","Networker (source)","Roblox RemoteEvent"]);
+    assert.deepEqual(data.series[0].samples,r.cases[1].trials.flatMap(row=>row.values.map(value=>value / 1000)));
     r.complete=false;
     r.cases[2].status="failed";
     r.cases[2].trials=[{trial:1,error:"case failed"}];
@@ -137,7 +144,7 @@ test("chart-first rendering uses an exact hosted chart and bundle link only",()=
     const body=render(r,{},helpers,{image,repositoryId:"88",artifact:508});
     assert.ok(body.indexOf('<img width="100%"')<body.indexOf("Case | Samples"));
     assert.match(body,/artifacts\/508/);
-    assert.match(body,/Studio median and P95 round-trip time/);
+    assert.match(body,/Studio round-trip latency distribution/);
     assert.doesNotMatch(render(r,{},helpers,{image,repositoryId:"89"}),/<img width=/);
 });
 

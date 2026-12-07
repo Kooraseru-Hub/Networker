@@ -1,5 +1,5 @@
 name: Studio benchmark evidence
-run-name: Studio benchmark · PR #${{ github.event.issue.number }}
+run-name: 'Studio benchmark · PR #${{ github.event.issue.number }}'
 on:
   issue_comment:
     types: [created]
@@ -10,6 +10,7 @@ jobs:
     outputs:
       bundle: ${{ steps.bundle.outputs.artifact-id }}
       has_chart: ${{ steps.render.outputs.has_chart }}
+      comparison: ${{ steps.persist.outputs.comparison }}
       pr: ${{ steps.request.outputs.pr }}
       head: ${{ steps.request.outputs.head }}
       base: ${{ steps.request.outputs.base }}
@@ -33,7 +34,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
       - name: Verify reviewer, exact PR revisions, and fixture origin
@@ -70,7 +71,7 @@ jobs:
         run: |
           {
             printf '[Download the Studio fixture](%s)\n\n' "$FIXTURE_URL"
-            printf 'Open Transport.rbxlx and start Test (F5) with the Client tab selected. Run node studio-log.cjs Transport.rbxlx.json in a terminal. Start the benchmark in the Client Command Bar, then attach the saved text file on the [file here] line:\n\n'
+            printf 'Open Transport.rbxlx and start Test (F5) with the Client tab selected. Run `node studio-log.cjs Transport.rbxlx.json` from the extracted folder before starting the benchmark or afterward to recover it from logs. The collector saves `Networker-Studio-PR-SESSION_ID.txt` and prints its path. Attach that file on the [file here] line.\n\n'
             printf '`require(game.ReplicatedStorage.NetworkerTests.TransportBenchmark).start()`\n\n'
             printf '`/benchmark studio submit %s %s file`\n\n[file here]\n' "$GITHUB_RUN_ID" "$FIXTURE_ARTIFACT"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -102,6 +103,7 @@ jobs:
             sudo apt-get install -y --no-install-recommends rclone
           fi
       - name: Persist and verify immutable raw evidence
+        id: persist
         if: steps.request.outputs.mode == 'submit'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,7 +115,7 @@ jobs:
         if: steps.request.outputs.mode == 'submit'
         with:
           repository: Kooraseru-Hub/Template
-          ref: 8d7705501522e7ac710b60354efd4b5e86291dbe
+          ref: e164cdd4ad458d554e8fe15b69160b600b55dd6c
           path: build/studio-template
           persist-credentials: false
       - name: Render Studio evidence with Template ECharts
@@ -131,7 +133,7 @@ jobs:
   image:
     name: Publish the Studio benchmark SVG
     needs: evidence
-    if: needs.evidence.outputs.has_chart == 'true' && needs.evidence.outputs.bundle != ''
+    if: needs.evidence.outputs.comparison == 'comparable' && needs.evidence.outputs.has_chart == 'true' && needs.evidence.outputs.bundle != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -152,13 +154,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Kooraseru-Hub/Template
-          ref: 8d7705501522e7ac710b60354efd4b5e86291dbe
+          ref: e164cdd4ad458d554e8fe15b69160b600b55dd6c
           path: build/studio-template
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -177,6 +179,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BENCHMARK_PR: ${{ needs.evidence.outputs.pr }}
+          BENCHMARK_BASE: ${{ needs.evidence.outputs.base }}
           BENCHMARK_HEAD: ${{ needs.evidence.outputs.head }}
           CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
@@ -202,7 +205,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

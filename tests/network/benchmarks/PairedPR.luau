@@ -1,6 +1,6 @@
 --!strict
 
-type Field = number | Vector3 | boolean
+type Field = number | Vector3 | boolean | string
 type Codec = { read Measure: (Field) -> number, read Write: (buffer, number, Field) -> number, read Read: (buffer, number) -> (Field, number) }
 type Codecs = { [string]: Codec }
 type Key = string | number
@@ -101,6 +101,30 @@ local function measure(serializer: Serializer, inputs: { Value }, expectedBytes:
 	return encodeTime * 1e9 / COUNT, decodeTime * 1e9 / COUNT, bytes / COUNT
 end
 
+--- Times combined serialization on prebuilt strings in nested arrays and checks every round trip.
+local function measureRoundTrip(serializer: Serializer, size: number, trial: number): number
+	const inputs: { Value } = {}
+	for index = 1, COUNT do
+		const payload = string.rep(string.char(32 + (trial + index) % 90), size)
+		inputs[index] = { index, { payload, index % 2 == 0 } }
+	end
+	for index = 1, 64 do
+		serializer.Decode(serializer.Encode(inputs[index]))
+	end
+
+	const decoded: { Value } = {}
+	const start = os.clock()
+	for index, payload in inputs do
+		decoded[index] = serializer.Decode(serializer.Encode(payload))
+	end
+	const elapsed = os.clock() - start
+
+	for index, payload in inputs do
+		assert(equal(decoded[index], payload), "Combined round trip changed a nested array")
+	end
+	return elapsed * 1e9 / COUNT
+end
+
 --- Measures cold root import and both owned serializers in the paired task.
 local function run(subject: ModuleScript, trial: number): { [string]: number }
 	const start = os.clock()
@@ -135,6 +159,9 @@ local function run(subject: ModuleScript, trial: number): { [string]: number }
 		metrics[prefix .. "encode_ns"] = encode
 		metrics[prefix .. "decode_ns"] = decode
 		metrics[prefix .. "bytes"] = bytes
+	end
+	for _, size in {16, 1024} do
+		metrics["dynamic.roundtrip-" .. size .. ".ns"] = measureRoundTrip(dynamic, size, trial)
 	end
 	return metrics
 end

@@ -29,6 +29,72 @@ function attempts(entries, prefix) {
     }).sort((a,b) => b.run - a.run || b.attempt - a.attempt);
 }
 
+function median(values) {
+    const sorted = [...values].sort((a,b) => a-b);
+    const middle = (sorted.length - 1) / 2;
+    return (sorted[Math.floor(middle)] + sorted[Math.ceil(middle)]) / 2;
+}
+
+function pairedDifference(receipt) {
+    if (!(receipt.fixtureVersion >= 2)) return null;
+    const measured = id => receipt.cases?.find(row=>row.id === id && row.status === "measured")?.trials;
+    const base = measured("NetworkerBase"), candidate = measured("NetworkerCandidate");
+    if (base?.length !== 8 || candidate?.length !== 8) return null;
+    return median(base.map((trial,index)=>(median(candidate[index].values)-median(trial.values))/1000));
+}
+
+function summarizeEffects(effects) {
+    if (!effects.length) return null;
+    // Invert the two-sided sign test. The observational unit is one distinct session.
+    const values = effects.map(row=>row.differenceMs).sort((a,b) => a-b);
+    const count = values.length;
+    let mass = 2 ** -count, tail = 0, interval = null;
+    for (let i = 0; i < Math.floor(count/2); i++) {
+        tail += mass;
+        const coverage = 1 - 2 * tail;
+        if (coverage < 0.95) break;
+        interval = {lowerMs:values[i],upperMs:values[count-i-1],coverage};
+        mass *= (count-i)/(i+1);
+    }
+    return {sessions:effects,medianDifferenceMs:median(values),interval,
+        conclusion:interval && (interval.lowerMs > 0 || interval.upperMs < 0) ?
+            "interval excludes zero under independent-session assumptions" : "no measurable difference established"};
+}
+
+function combine(evidence) {
+    const eligible = evidence.filter(row => row.spec && row.receipt.session);
+    const first = eligible.find(row => row.receipt.complete) ?? eligible[0];
+    if (!first) return null;
+    const {receipt, spec} = first;
+    const cohort = receipt.complete ? eligible.filter(row => row.receipt.complete &&
+        row.receipt.fixture === receipt.fixture && row.receipt.engine === receipt.engine) : [first];
+    const names = spec.series.map(row => row.name);
+    const series = names.map(name => ({name,samples:[]}));
+    const sessions = new Set();
+    const included = [];
+    const effects = [];
+    let sampleCount = 0;
+
+    for (const row of cohort) {
+        if (sessions.has(row.receipt.session)) continue;
+        const byName = new Map(row.spec.series.map(entry => [entry.name,entry.samples]));
+        if (byName.size !== names.length || names.some(name => !byName.has(name))) {
+            throw Error("Studio session inventory disagrees with its fixture");
+        }
+        const size = names.reduce((sum,name) => sum + byName.get(name).length, 0);
+        if (sampleCount + size > 65536 || series.some(item => item.samples.length + byName.get(item.name).length > 16384))
+            break;
+        for (const item of series) item.samples.push(...byName.get(item.name));
+        sampleCount += size;
+        sessions.add(row.receipt.session);
+        included.push({session:row.receipt.session,run:row.entry.run,attempt:row.entry.attempt,digest:row.entry.digest});
+        const differenceMs = pairedDifference(row.receipt);
+        if (differenceMs !== null) effects.push({session:row.receipt.session,differenceMs});
+    }
+    if (!included.length) throw Error("Studio evidence exceeds chart capacity");
+    return {receipt, spec:{...spec,series}, included, effect:summarizeEffects(effects), cohortSize:new Set(cohort.map(row=>row.receipt.session)).size};
+}
+
 async function stage(store, pair, revision) {
     const {repository, pr, base, head} = pair;
     const prefix = ["benchmarks","studio","pr",pr,base,head].join("/");
@@ -36,6 +102,7 @@ async function stage(store, pair, revision) {
     if (!entries.length) return false;
     const temp = await fs.mkdtemp(path.join(os.tmpdir(),"networker-studio-publication-"));
     try {
+        const evidence = [];
         for (const entry of entries) {
             const file = path.join(temp, "evidence.json");
             await store.get(entry.key,file,entry.digest);
@@ -44,18 +111,20 @@ async function stage(store, pair, revision) {
             if (receipt?.repository !== repository || receipt.pr !== pr || receipt.base !== base || receipt.head !== head ||
                 receipt.submission?.run !== entry.run || receipt.submission?.attempt !== entry.attempt)
                 throw Error("Studio archive receipt does not match the merged benchmark pair");
-            const spec = chartSpec(receipt);
-            if (!receipt.complete || !spec) continue;
-            await fs.writeFile(path.join(temp,"comparison-extra.json"),JSON.stringify(spec)+"\n",{flag:"wx"});
-            execFileSync("bash",[template,temp,"extra"],{stdio:"inherit"});
-            await fs.copyFile(path.join(temp,"comparison-extra.svg"),path.join(staging,"studio.svg"));
-            await fs.writeFile(path.join(staging,"studio.json"),JSON.stringify({
-                revision, pr, base, head, engine:receipt.engine, run:entry.run, attempt:entry.attempt,
-                scope:receipt.scope, series:spec.series,
-            },null,2)+"\n",{flag:"wx"});
-            return true;
+            evidence.push({entry, receipt, spec:chartSpec(receipt)});
         }
-        return false;
+        const combined = combine(evidence);
+        if (!combined) return false;
+        const {receipt,spec,included,effect,cohortSize} = combined;
+        await fs.writeFile(path.join(temp,"comparison-extra.json"),JSON.stringify(spec)+"\n",{flag:"wx"});
+        execFileSync("bash",[template,temp,"extra"],{stdio:"inherit"});
+        await fs.copyFile(path.join(temp,"comparison-extra.svg"),path.join(staging,"studio.svg"));
+        await fs.writeFile(path.join(staging,"studio.json"),JSON.stringify({
+            revision, pr, base, head, engine:receipt.engine, run:receipt.submission.run, attempt:receipt.submission.attempt,
+            scope:receipt.scope, series:spec.series.map(row => row.name), complete:receipt.complete,
+            fixture:receipt.fixture, sessions:included, comparableSessions:cohortSize, pairedEffect:effect,
+        },null,2)+"\n",{flag:"wx"});
+        return true;
     } finally {
         await fs.rm(temp,{recursive:true,force:true});
     }
@@ -82,10 +151,10 @@ async function main(env) {
     const published = await storage.withDrive(await storage.load(repository),repository,
         store => stage(store,{repository,pr:pull.number,base,head},revision),env);
     console.log(published ? "Staged verified Studio chart for generated main" :
-        "No complete Studio evidence for this accepted pair");
+        "No chartable Studio evidence for this accepted pair");
 }
 
-module.exports = {lookup, attempts};
+module.exports = {lookup, attempts, combine, summarizeEffects};
 if (require.main === module) main(process.env).catch(error => {
     console.error(error.message);
     process.exitCode = 1;

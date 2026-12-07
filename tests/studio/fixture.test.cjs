@@ -43,10 +43,12 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         const root = path.join(dir,"source/Networker");
         fs.mkdirSync(root,{recursive:true});
         fs.writeFileSync(path.join(root,"init.luau"),"return 'BASE_PINNED_SOURCE'");
+        fs.writeFileSync(path.join(root,".config.luau"),'return {luau = {aliases = {NetworkerInternal = "./BasePrivate"}}}');
         git("add",".");
         git("commit","-qm","base");
         const base = git("rev-parse","HEAD");
         fs.writeFileSync(path.join(root,"init.luau"),"return 'CANDIDATE_PINNED_SOURCE'");
+        fs.writeFileSync(path.join(root,".config.luau"),'return {luau = {aliases = {NetworkerInternal = "./CandidatePrivate"}}}');
         git("commit","-qam","head");
         const head = git("rev-parse","HEAD");
         fs.writeFileSync(path.join(root,"init.luau"),"error('UNCOMMITTED_SOURCE')");
@@ -70,6 +72,8 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.match(xml,new RegExp(manifest.fixture));
         assert.match(xml,/NetworkerBase[\s\S]*BASE_PINNED_SOURCE[\s\S]*NetworkerCandidate[\s\S]*CANDIDATE_PINNED_SOURCE/);
         assert.doesNotMatch(xml,/UNCOMMITTED_SOURCE/);
+        assert.equal((xml.match(/<string name="Name">\.config<\/string>/g) ?? []).length, 2);
+        assert.match(xml,/NetworkerBase[\s\S]*BasePrivate[\s\S]*NetworkerCandidate[\s\S]*CandidatePrivate/);
         assert.match(xml,/class="ServerScriptService"[\s\S]*class="Script"[\s\S]*\.server\(\)/);
         assert.match(xml,/class="StarterPlayerScripts"[\s\S]*class="LocalScript"[\s\S]*\.client\(\)/);
         assert.match(xml,/RedFixture/);
@@ -126,4 +130,68 @@ test("exports only the completed session from the Studio client log",()=>{
     assert.equal(result(row,manifest),null);
     assert.equal(result(start+"\n"+row,manifest),null);
     assert.equal(result("irrelevant\n"+start+"\n[Output] "+row+"  -  Client\nNETWORKER_TRANSPORT_COMPLETE "+session,manifest),row+"\n");
+});
+
+test("blocked Studio evidence preserves native controls, paired order and environment records", () => {
+    const {schedule, samples, trials} = require("./transport/schedule.cjs");
+    const {parse} = require("./transport-results.cjs");
+    const {summarizeSession} = require("./session-summary.cjs");
+    const ids = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", ...Array.from({length:21}, (_,i) => "Rival"+i)];
+    const execution = schedule(ids, "owner/repo/1/exact-pair");
+    assert.deepEqual(execution, schedule(ids, "owner/repo/1/exact-pair"));
+    const manifest = {version:1, schemaVersion:1, fixtureVersion:2, scope:"studio-reliable-round-trip",
+        fixture:"a".repeat(64), execution, cases:ids.map(id => ({id, trials, samples, unit:"us"}))};
+    const records = execution.blocks.flatMap((block, round) => {
+        const base = block.indexOf("NetworkerBase");
+        assert.equal(block.indexOf("NetworkerCandidate") - base, round % 2 ? -1 : 1);
+        assert.equal(new Set(block).size, ids.length);
+        assert.ok(block.indexOf("RobloxRemoteEvent") >= 10 && block.indexOf("RobloxRemoteEvent") <= 12);
+        return block.map((id, i) => ({id, trial:round+1, fixture:manifest.fixture,
+            engine:"0.749.0.7491426",session:"00000000-0000-0000-0000-000000000001",
+            values:Array(samples).fill(id === "NetworkerCandidate" ? 49000 : 50000),
+            context:{position:i+1, elapsed:round*24+i, frames:60, frameTotal:1, frameMax:0.02, memoryBefore:512, memoryAfter:516}}));
+    });
+    const log = rows => rows.map(row => "NETWORKER_TRANSPORT " + JSON.stringify(row)).join("\n");
+    const result = parse(log(records),manifest);
+    assert.equal(result.cases.length,24);
+    assert.equal(result.cases[0].trials.length,8);
+    assert.equal(summarizeSession(result).medianDifferenceMs,-1);
+    assert.equal(summarizeSession(result).unstable.incompleteControl,false);
+    assert.throws(() => parse(log([records[1],records[0],...records.slice(2)]),manifest),/block order/);
+    assert.throws(() => parse(log([{...records[0],context:{...records[0].context,frames:-1}},...records.slice(1)]),manifest),
+        /environment record/);
+});
+
+test("Studio fixture carries the same package configuration used by tooling", () => {
+    const output = path.resolve("build/artifacts/tests/studio");
+    build(output);
+    const xml = fs.readFileSync(path.join(output, "Project.rbxmx"), "utf8");
+    assert.match(xml, /class="ModuleScript"><Properties><string name="Name">\.config<\/string>/);
+    assert.match(xml, /NetworkerInternal = &quot;\.\/Internal&quot;/);
+    assert.match(xml, /require\(&quot;@NetworkerInternal\/Value&quot;\)/);
+});
+
+test("validated burst evidence distinguishes completed and incomplete workloads", () => {
+    const {schedule} = require("./transport/schedule.cjs");
+    const {parse} = require("./transport-results.cjs");
+    const {summarizeSession} = require("./session-summary.cjs");
+    const ids = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent"];
+    const execution = {...schedule(ids,"checked fixture"),bursts:[16,64]};
+    const manifest = {version:1,schemaVersion:1,fixtureVersion:3,scope:"studio-reliable-round-trip",
+        fixture:"a".repeat(64),execution,cases:ids.map(id=>({id,trials:8,samples:16,unit:"us"}))};
+    const rows = execution.blocks.flatMap((block,round)=>block.map((id,index)=>({
+        id, trial:round+1, fixture:manifest.fixture, engine:"0.749.0.7491426",
+        session:"00000000-0000-0000-0000-000000000001",
+        values:Array(16).fill(50000),
+        context:{position:index+1,elapsed:round*3+index,frames:3,frameTotal:0.05,frameMax:0.02,memoryBefore:100,memoryAfter:200},
+        bursts:[{messages:16,echoed:16,seconds:0.1,status:"measured"},
+            {messages:64,echoed:60,seconds:3,status:"incomplete"}],
+    })));
+    const log = records => records.map(row=>"NETWORKER_TRANSPORT "+JSON.stringify(row)).join("\n");
+    const {bursts} = summarizeSession(parse(log(rows),manifest));
+    assert.equal(bursts[0].workloads[0].medianEchoesPerSecond,160);
+    assert.equal(bursts[0].workloads[1].completed,0);
+    assert.equal(bursts[0].workloads[1].medianEchoesPerSecond,null);
+    rows[0].bursts[1].status = "measured";
+    assert.throws(()=>parse(log(rows),manifest),/Invalid reliable burst/);
 });
