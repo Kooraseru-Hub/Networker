@@ -29,6 +29,7 @@ function block(head, base, run, attempt, contents) {
         "### Competitor Benchmarks", "", contents, "", "<!-- /networker-studio -->"].join("\n");
 }
 const codecMark = /<!-- networker-codec:v1 -->[\s\S]*?<!-- \/networker-codec -->/;
+const historicalNotice = "> Source advanced after this Studio report was published. The measurements below remain available with their original comparison; current eligibility needs revalidation.";
 function codec(section, evidence, helpers) {
     if (evidence === undefined) return section;
     const clean = section.replace(new RegExp(codecMark.source + "\n{0,2}"), "");
@@ -69,6 +70,12 @@ function restore(body, old, head, base, info, helpers, codecEvidence) {
     if (!sha.test(head || "") || !sha.test(base || "")) return insert(body, "");
     const current = mark.exec(old || "");
     const same = current && current[1] === head && current[2] === base && current[0].length <= maxSectionLength;
+    if (current && current[1] === head && current[2] !== base && current[3] !== "0" &&
+        current[0].length + historicalNotice.length + 2 <= maxSectionLength) {
+        const historical = current[0].includes(historicalNotice) ? current[0] : current[0].replace(
+            "### Competitor Benchmarks\n\n","### Competitor Benchmarks\n\n"+historicalNotice+"\n\n");
+        return insert(body,codec(historical,codecEvidence,helpers));
+    }
     const section = same && (current[3] !== "0" || !info) ? current[0] :
         block(head, base, 0, 0, pending(info,helpers));
     const preserved = same && codecMark.exec(current[0])?.[0];
@@ -230,7 +237,9 @@ async function publish(receipt, env, api, owned, theme, helpers,
     if (previous && previous[1] === head && previous[2] === base &&
         (Number(previous[3]) > submission.run ||
             (Number(previous[3]) === submission.run && Number(previous[4]) > submission.attempt))) return "superseded";
-    const priorCodec = previous && previous[1] === head && previous[2] === base && codecMark.exec(previous[0])?.[0];
+    const sameCodecPair = previous && previous[1] === head &&
+        (previous[2] === base || (previous[2] === receipt.base && previous[1] === receipt.head));
+    const priorCodec = sameCodecPair && codecMark.exec(previous[0])?.[0];
     const body = insert(match.body, priorCodec ?
         section.replace("### Competitor Benchmarks\n\n","### Competitor Benchmarks\n\n"+priorCodec+"\n\n") : section);
     if (body === match.body) return "unchanged";
