@@ -90,3 +90,21 @@ test("long evidence joins ordered chunks from the same reviewer and PR",()=>{
     assert.throws(()=>collect(command,comment,read({...chunks,[key]:{...chunks[key],user:{...user,id:18}}}),root),/submitting reviewer/);
     assert.throws(()=>request("/benchmark studio submit 100 300 parts 95 95"),/repeated/);
 });
+
+
+test("reads a bounded public GitHub text attachment from an authenticated submission",async()=>{
+    const {readAttachment}=require("../../.github/components/quality/benchmark/studio-submission.cjs");
+    const url="https://github.com/user-attachments/files/123/transport.txt";
+    assert.deepEqual(request("/benchmark studio submit 100 300 file\n\n[transport.txt]("+url+")"),
+        {mode:"submit",run:100,artifact:300,file:url});
+    const calls=[];
+    const raw=await readAttachment(url,async(destination,options)=>{
+        calls.push(destination.hostname);
+        assert.equal(options.redirect,"manual");
+        return calls.length===1 ? Response.redirect("https://objects.githubusercontent.com/evidence") : new Response("RAW");
+    });
+    assert.equal(raw,"RAW");
+    assert.deepEqual(calls,["github.com","objects.githubusercontent.com"]);
+    await assert.rejects(readAttachment(url,async()=>Response.redirect("https://example.com/file")),/Untrusted/);
+    await assert.rejects(readAttachment(url,async()=>new Response("x".repeat(512*1024+1))),/exceeds/);
+});

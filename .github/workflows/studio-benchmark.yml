@@ -70,8 +70,9 @@ jobs:
         run: |
           {
             printf '[Download the Studio fixture](%s)\n\n' "$FIXTURE_URL"
-            printf 'Open Transport.rbxlx in Studio and use Test → Server & Clients with one client. Copy its Studio benchmark output into one fenced block after this PR comment command:\n\n'
-            printf '`/benchmark studio submit %s %s`\n' "$GITHUB_RUN_ID" "$FIXTURE_ARTIFACT"
+            printf 'Open Transport.rbxlx and start Server & Clients with one client. Run node studio-log.cjs Transport.rbxlx.json in a terminal. Start the benchmark in the server Command Bar, then attach the saved text file below this PR comment command:\n\n'
+            printf '`require(game.ReplicatedStorage.NetworkerTests.TransportBenchmark).start()`\n\n'
+            printf '`/benchmark studio submit %s %s file`\n' "$GITHUB_RUN_ID" "$FIXTURE_ARTIFACT"
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: steps.request.outputs.mode == 'submit'
