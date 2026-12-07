@@ -10,16 +10,44 @@ const engineBuild = /^\d+\.\d+\.\d+\.\d+$/;
 const scope = "studio-reliable-round-trip";
 const positive = number => Number.isFinite(number) && number > 0;
 
+function schedule(manifest) {
+    const {execution, cases} = manifest;
+    const ids = new Set(cases.map(row => row.id));
+    if (execution?.design !== "shuffled-rotations" || !Number.isInteger(execution.seed) ||
+        execution.seed < 0 || execution.seed >= 2 ** 32 || execution.samples !== 16 || execution.warmup !== 4 ||
+        !Array.isArray(execution.blocks) || execution.blocks.length !== 8 ||
+        execution.blocks.some(block => !Array.isArray(block) || block.length !== cases.length ||
+            new Set(block).size !== ids.size || block.some(id => !ids.has(id)))) {
+        throw Error("Invalid blocked transport schedule");
+    }
+    return execution.blocks;
+}
+
+function checkContext(record, blocks, previous) {
+    const {position, elapsed, frames, frameTotal, frameMax, memoryBefore, memoryAfter} = record.context ?? {};
+    const block = blocks[record.trial - 1];
+    const index = (record.trial - 1) * blocks[0].length + position;
+    if (!Number.isInteger(position) || block?.[position - 1] !== record.id ||
+        index <= previous.index || !Number.isSafeInteger(frames) || frames < 0 ||
+        [elapsed, frameTotal, frameMax, memoryBefore, memoryAfter].some(n => !Number.isFinite(n) || n < 0) ||
+        frameMax > frameTotal || elapsed < previous.elapsed || (record.error === undefined && (frames === 0 || frameMax === 0))) {
+        throw Error("Invalid transport block order or environment record");
+    }
+    return {index, elapsed};
+}
+
 function parse(log, manifest) {
-    if (manifest?.version !== 1 || manifest.schemaVersion !== 1 || manifest.fixtureVersion !== 1 ||
+    if (manifest?.version !== 1 || manifest.schemaVersion !== 1 || ![1, 2].includes(manifest.fixtureVersion) ||
         manifest.scope !== scope || !digest.test(manifest.fixture || "") || !Array.isArray(manifest.cases) ||
         !manifest.cases.length || !manifest.cases.every(spec => name.test(spec?.id || "") &&
-            spec.trials === 8 && spec.samples === 32 && spec.unit === "us") ||
+            spec.trials === 8 && spec.samples === (manifest.fixtureVersion === 1 ? 32 : 16) && spec.unit === "us") ||
         new Set(manifest.cases.map(spec => spec.id)).size !== manifest.cases.length)
         throw Error("Invalid transport fixture manifest");
 
     const rows = new Map(manifest.cases.map(spec => [spec.id, []]));
-    let session, engine;
+    const specs = new Map(manifest.cases.map(spec => [spec.id, spec]));
+    const blocks = manifest.fixtureVersion === 2 ? schedule(manifest) : null;
+    let session, engine, previous = {index: 0, elapsed: 0};
     for (const line of log.split(/\r?\n/)) {
         const offset = line.indexOf(marker);
         if (offset < 0) continue;
@@ -39,9 +67,11 @@ function parse(log, manifest) {
         if (record.trial !== trials.length + 1 || record.trial > 8 || trials.at(-1)?.error ||
             (failed ? record.values !== undefined || typeof record.error !== "string" ||
                 !record.error.trim() || record.error.length > 4000 :
-                !Array.isArray(record.values) || record.values.length !== 32 || !record.values.every(positive)))
+                !Array.isArray(record.values) || record.values.length !== specs.get(record.id).samples || !record.values.every(positive)))
             throw Error("Invalid transport trial for " + record.id);
-        trials.push(failed ? {trial:record.trial,error:record.error} : {trial:record.trial,values:record.values});
+        if (blocks) previous = checkContext(record, blocks, previous);
+        const evidence = failed ? {trial:record.trial,error:record.error} : {trial:record.trial,values:record.values};
+        trials.push(blocks ? {...evidence, context: record.context} : evidence);
     }
     if (!session) throw Error("No live transport results found");
     if ([...rows.values()].some(trials => !trials.length || (!trials.at(-1).error && trials.length !== 8)))

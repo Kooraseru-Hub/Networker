@@ -61,3 +61,21 @@ identity, place checksum and expected case inventory in `transport.rbxlx.json`.
 `node tests/studio/transport-results.cjs <client-log.txt> <transport.rbxlx.json>`
 checks the log locally; local parsing is not proof of an authenticated
 submission or playtest.
+
+### Blocked reliable round-trip control
+
+Fixture version 2 records eight blocks with 16 timed echoes per library per block. It opens endpoints and sends four warm-up messages per library before the timed blocks. Four lead-in messages are excluded at each block boundary. A fixture-derived seed shuffles competitor groups, then equal rotations spread them through early and late positions. Networker source and candidate stay adjacent and alternate order. The native RemoteEvent runs near the midpoint of every block. The benchmark interleaves measurements on one client and server, since concurrent fixtures would compete for the same scheduler and transport.
+
+Frame timing uses client Heartbeat deltas. Memory readings are Luau heap KiB at the block boundaries. They do not measure allocation counts or engine memory, and heap variation alone cannot identify garbage collection. The report flags blocks with mean frame time at least 1.5× the session median, a frame gap of at least 100 ms or 5× the median mean frame time, or a native control median that differs from its session median by at least 5 ms and 20%. Raw samples are retained. Compare the median difference across matched blocks as a descriptive statistic. One session supplies no estimate of between-session uncertainty.
+
+In the historical version 1 run, 5,482 of 5,888 observations were within 1 ms of a multiple of 1/60 s, including 235 of 256 native RemoteEvent observations. The frame-interval model is consistent with the data. That fixture recorded no frame timing, so it cannot identify the scheduler or transport component responsible.
+
+BridgeNet2 v1.0.0 connects its inbound queue setup to `Players.PlayerAdded`. Loading the library after the benchmark client has joined leaves the queue absent for that player. The fixture now preloads the original package at server startup and explicitly flags a late start. The benchmark still uses the published bridge API and library bytes.
+
+### Runner review
+
+- Roblox's Jest Benchmark 3.21.0 was reviewed at [aa5489c](https://github.com/Roblox/jest-roblox/tree/aa5489c6f7ad80f658b3a21384528bab7b388c91/src/jest-benchmark). The reporter API measures named regions and Roblox frame rate. Its package depends on Jest Globals, Jest Types and LuauPolyfill. The benchmark entry point profiles one callback per test. The fixture would still own repeated samples, cross-process startup, interleaving, seed provenance, and raw evidence validation. The built-in Roblox heartbeat connection supplies the frame telemetry needed here.
+- Nightcycle's runner was reviewed at [6f9ed37](https://github.com/nightcycle/roblox-benchmarks/blob/6f9ed37623c9bda36e056bdec9a60703e4ca49cd/src/shared/Runner.luau). Its recipe pre-generates seeded input parameters, waits before each sample, measures repeated synchronous operations and exports CSV. The framework expects a Roblox DataModel and its own logging/storage modules. It can inform controlled codec workloads in Studio or an adapted Open Cloud fixture. It supplies neither a pure Luau execution entry point nor coordination between connected clients and servers.
+- Luau's own [benchmark runner](https://github.com/luau-lang/luau/blob/master/bench/bench.py) drives VM subprocesses from Python. That boundary suits pure Luau VM measurements. Roblox Studio and Open Cloud execute within a running DataModel and cannot use the subprocess runner.
+
+Use the fixture driver for connected transport measurement and keep synchronous codec measurements in Open Cloud. A runner dependency becomes worthwhile when it improves a measured workload or preserves the evidence contract with less custom code.

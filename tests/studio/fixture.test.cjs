@@ -127,3 +127,33 @@ test("exports only the completed session from the Studio client log",()=>{
     assert.equal(result(start+"\n"+row,manifest),null);
     assert.equal(result("irrelevant\n"+start+"\n[Output] "+row+"  -  Client\nNETWORKER_TRANSPORT_COMPLETE "+session,manifest),row+"\n");
 });
+
+test("blocked Studio evidence preserves native controls, paired order and environment records", () => {
+    const {schedule, samples, trials} = require("./transport/schedule.cjs");
+    const {parse} = require("./transport-results.cjs");
+    const {summarizeSession} = require("./session-summary.cjs");
+    const ids = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", ...Array.from({length:21}, (_,i) => "Rival"+i)];
+    const execution = schedule(ids, "owner/repo/1/exact-pair");
+    assert.deepEqual(execution, schedule(ids, "owner/repo/1/exact-pair"));
+    const manifest = {version:1, schemaVersion:1, fixtureVersion:2, scope:"studio-reliable-round-trip",
+        fixture:"a".repeat(64), execution, cases:ids.map(id => ({id, trials, samples, unit:"us"}))};
+    const records = execution.blocks.flatMap((block, round) => {
+        const base = block.indexOf("NetworkerBase");
+        assert.equal(block.indexOf("NetworkerCandidate") - base, round % 2 ? -1 : 1);
+        assert.equal(new Set(block).size, ids.length);
+        assert.ok(block.indexOf("RobloxRemoteEvent") >= 10 && block.indexOf("RobloxRemoteEvent") <= 12);
+        return block.map((id, i) => ({id, trial:round+1, fixture:manifest.fixture,
+            engine:"0.749.0.7491426",session:"00000000-0000-0000-0000-000000000001",
+            values:Array(samples).fill(id === "NetworkerCandidate" ? 49000 : 50000),
+            context:{position:i+1, elapsed:round*24+i, frames:60, frameTotal:1, frameMax:0.02, memoryBefore:512, memoryAfter:516}}));
+    });
+    const log = rows => rows.map(row => "NETWORKER_TRANSPORT " + JSON.stringify(row)).join("\n");
+    const result = parse(log(records),manifest);
+    assert.equal(result.cases.length,24);
+    assert.equal(result.cases[0].trials.length,8);
+    assert.equal(summarizeSession(result).medianDifferenceMs,-1);
+    assert.equal(summarizeSession(result).unstable.incompleteControl,false);
+    assert.throws(() => parse(log([records[1],records[0],...records.slice(2)]),manifest),/block order/);
+    assert.throws(() => parse(log([{...records[0],context:{...records[0].context,frames:-1}},...records.slice(1)]),manifest),
+        /environment record/);
+});
