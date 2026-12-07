@@ -94,12 +94,13 @@ test("competitor feedback is separate, idempotent, and bound to the exact paired
     const old = ["<!-- scaffold-pr-benchmark:v1 "+head+" "+base+" "+run+" -->","### Benchmark Results",
         "<!-- /scaffold-pr-benchmark -->","","### Validation","CI"].join("\n");
     const prior = {id:5,body:old};
-    let currentHead = head;
+    let currentHead = head, currentBase = base;
     const writes = [];
     const api = async (method,route,data) => {
         if (method === "PATCH") { writes.push(data.body); prior.body = data.body; return; }
-        if (route.includes("/pulls/")) return {state:"open",head:{sha:currentHead,repo:{full_name:repository}},
-            base:{sha:base,ref:"source",repo:{full_name:repository}}};
+        if (route.includes("/pulls/")) return {state:"open",draft:false,head:{sha:currentHead,repo:{full_name:repository}},
+            base:{sha:"d".repeat(40),ref:"source",repo:{full_name:repository}}};
+        if (route.endsWith("/git/ref/heads/source")) return {object:{sha:currentBase}};
         return [prior];
     };
     await publish(meta,extra,env,api,()=>true,theme);
@@ -109,6 +110,11 @@ test("competitor feedback is separate, idempotent, and bound to the exact paired
     assert.equal(restore(old,prior.body,head,base),prior.body);
     assert.equal(restore(prior.body,prior.body,"c".repeat(40),base),old);
     currentHead = "c".repeat(40);
+    await publish(meta,extra,env,api,()=>true,theme);
+    assert.equal(writes.length,1);
+    currentHead = head;
+    currentBase = "d".repeat(40);
+    prior.body = old;
     await publish(meta,extra,env,api,()=>true,theme);
     assert.equal(writes.length,1);
     await assert.rejects(publish(meta,{...extra,engine:"another-engine"},env,api,()=>true,theme),/does not match/);

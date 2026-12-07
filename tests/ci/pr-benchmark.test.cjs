@@ -67,7 +67,10 @@ test("accepted workflow rechecks the role and current pair before building the S
     assert.match(review,/STUDIO_FIXTURE_ARTIFACT: \$\{\{ needs\.pr-benchmark\.outputs\.fixture \}\}/);
     const gates=fs.readFileSync(".github/components/quality/benchmark/current.sh","utf8");
     assert.match(gates,/\.head\.repo\.full_name == \$repo/);
-    assert.match(gates,/\.base\.sha == \$base and \.head\.sha == \$head/);
+    assert.match(gates,/git\/ref\/heads\/\$CI_DEFAULT_BRANCH/);
+    assert.match(gates,/\.draft == false/);
+    assert.match(gates,/\.head\.sha == \$head/);
+    assert.doesNotMatch(gates,/\.base\.sha/);
 });
 
 test("artifact retirement runs only after trusted closure resolution", () => {
