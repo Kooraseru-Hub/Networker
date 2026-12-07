@@ -204,7 +204,7 @@ async function live(env) {
 function accept({auth,artifact,manifestBytes,placeBytes,rawBytes,parse,validateSubmission,hash}) {
     const {repository,pr,base,actor,permission,run,attempt}=auth;
     const {fixtureVersion} = JSON.parse(manifestBytes.toString("utf8"));
-    check([1,2,3].includes(fixtureVersion), "Unsupported Studio transport fixture version");
+    check([1,2,3,4].includes(fixtureVersion), "Unsupported Studio transport fixture version");
     return validateSubmission({manifestBytes,placeBytes,rawBytes,parse,
         context:{repository,pr,schemaVersion:1,fixtureVersion,scope,...artifact,
             manifestSha256:hash(manifestBytes)},

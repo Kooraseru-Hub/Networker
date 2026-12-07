@@ -195,3 +195,33 @@ test("validated burst evidence distinguishes completed and incomplete workloads"
     rows[0].bursts[1].status = "measured";
     assert.throws(()=>parse(log(rows),manifest),/Invalid reliable burst/);
 });
+
+test("unreliable echo evidence keeps delivery and adapter availability distinct", () => {
+    const {schedule} = require("./transport/schedule.cjs");
+    const {parse} = require("./transport-results.cjs");
+    const {summarizeSession} = require("./session-summary.cjs");
+    const unreliable = ["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"];
+    const ids = [...unreliable,"ThirdParty"];
+    const execution = {...schedule(ids,"same fixture"),bursts:[16,64],unreliable};
+    const manifest = {version:1,schemaVersion:1,fixtureVersion:4,scope:"studio-reliable-round-trip",
+        fixture:"a".repeat(64),execution,cases:ids.map(id=>({id,trials:8,samples:16,unit:"us"}))};
+    const rows = execution.blocks.flatMap((block,round)=>block.map((id,index)=>({
+        id,trial:round+1,fixture:manifest.fixture,engine:"0.749.0.7491426",
+        session:"00000000-0000-0000-0000-000000000001",values:Array(16).fill(50000),
+        context:{position:index+1,elapsed:round*4+index,frames:3,frameTotal:0.05,frameMax:0.02,memoryBefore:100,
+            memoryAfter:200,engineMemoryBefore:500,engineMemoryAfter:505,heartbeatSeconds:0.012},
+        bursts:[16,64].map(messages=>({messages,echoed:messages,seconds:0.1,status:"measured"})),
+        ...(unreliable.includes(id)?{unreliable:[
+            {messages:16,echoed:8,seconds:1,status:"incomplete"},
+            {messages:64,echoed:0,seconds:0,status:"adapter-unavailable"},
+        ]}:{}),
+    })));
+    const log = records=>records.map(row=>"NETWORKER_TRANSPORT "+JSON.stringify(row)).join("\n");
+    const summary=summarizeSession(parse(log(rows),manifest));
+    assert.equal(summary.unreliable.find(row=>row.id==="ThirdParty").status,"unavailable");
+    assert.equal(summary.unreliable[0].workloads[0].echoFraction,0.5);
+    assert.equal(summary.unreliable[0].workloads[1].echoFraction,null);
+    const bad=rows.find(row=>row.id==="ThirdParty");
+    bad.unreliable=rows.find(row=>row.unreliable).unreliable;
+    assert.throws(()=>parse(log(rows),manifest),/Unexpected unreliable case/);
+});

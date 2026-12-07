@@ -31,7 +31,7 @@ function summarizeSession(result) {
         controlBlocks: controls.filter(control => Math.abs(control.medianMs - controlCenter) >= Math.max(5, controlCenter * 0.2)),
         incompleteControl: controls.length !== 8,
     };
-    const bursts = result.fixtureVersion === 3 ? result.cases.map(({id,trials}) => ({
+    const bursts = result.fixtureVersion >= 3 ? result.cases.map(({id,trials}) => ({
         id,
         workloads: [16,64].map(messages => {
             const blocks = trials.flatMap(trial => (trial.bursts ?? []).filter(row => row.messages === messages));
@@ -41,7 +41,19 @@ function summarizeSession(result) {
                 incomplete:blocks.filter(row => row.status !== "measured")};
         }),
     })) : undefined;
-    return {session: result.session, engine: result.engine, bursts,
+    const unreliable = result.fixtureVersion === 4 ? result.cases.map(({id,trials}) => {
+        if (!["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"].includes(id))
+            return {id,status:"unavailable",reason:"No equivalent unreliable fixture adapter"};
+        return {id,workloads:[16,64].map(messages=>{
+            const blocks=trials.flatMap(trial=>(trial.unreliable ?? []).filter(row=>row.messages===messages));
+            const eligible=blocks.filter(row=>["measured","incomplete"].includes(row.status));
+            const echoed=eligible.reduce((sum,row)=>sum+row.echoed,0);
+            const sent=eligible.length*messages;
+            return {messages, usableBursts:eligible.length, sent, echoed, echoFraction:sent?echoed/sent:null,
+                adapterFailures:blocks.filter(row=>!["measured","incomplete"].includes(row.status))};
+        })};
+    }) : undefined;
+    return {session: result.session, engine: result.engine, bursts, unreliable,
         paired, medianDifferenceMs: paired.length ? median(paired.map(pair => pair.differenceMs)) : null,
         controls, unstable,
         interpretation: "Descriptive paired block summaries from one session. All valid observations remain in the evidence."};

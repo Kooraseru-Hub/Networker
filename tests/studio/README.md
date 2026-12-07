@@ -83,3 +83,9 @@ Use the fixture driver for connected transport measurement and keep synchronous 
 ### Reliable burst throughput
 
 Fixture version 3 keeps the reliable round-trip control and adds bursts of 16 and 64 equivalent numeric messages. Each burst uses its own sequence range. It counts each echo once, allows out-of-order acknowledgements, and records elapsed time to the last echo. The evidence records incomplete bursts and adapter errors separately from completed round trips. The session bundle reports the median completed logical echoes per second for each burst size, plus the incomplete results. The metric covers the request/echo path and does not estimate one-way capacity or physical bandwidth.
+
+### Unreliable echo delivery and engine context
+
+Fixture version 4 exercises Networker source, candidate, and native UnreliableRemoteEvent on the same 16- and 64-message payload sequences. It counts distinct replies within one second. The reported fraction measures round-trip delivery within that window. One-way packet loss needs receipt instrumentation on each peer and a separate workload. Providers without an equivalent fixture adapter receive an explicit unavailable status.
+
+The reliable control blocks also record client engine heartbeat duration and total memory when tracking is available. These readings describe the runtime around the workload. They cannot attribute CPU time or heap allocation to individual messages. Both Networker revisions have distinct fixture endpoints on the transport instances they resolve from the DataModel. This measures a paired fixture alongside both registrations.
