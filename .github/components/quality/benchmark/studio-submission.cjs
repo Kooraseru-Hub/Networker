@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("node:fs/promises");
+const {createHash}=require("node:crypto");
 const {execFileSync} = require("node:child_process");
 const path = require("node:path");
 
@@ -20,10 +21,32 @@ function request(body) {
     if (typeof body !== "string" || Buffer.byteLength(body) > 62000) throw Error("Studio command is too large");
     const text = body.replaceAll("\r\n","\n").trim();
     if (text === "/benchmark studio prepare") return {mode:"prepare"};
+    const parts = /^\/benchmark studio submit ([1-9]\d{0,15}) ([1-9]\d{0,15}) parts ([1-9]\d{0,15}(?: [1-9]\d{0,15}){1,7})$/.exec(text);
+    if (parts) {
+        const ids = parts[3].split(" ").map(Number);
+        const run = Number(parts[1]), artifact = Number(parts[2]);
+        check([run,artifact,...ids].every(Number.isSafeInteger) && new Set(ids).size === ids.length,
+            "Invalid or repeated Studio output comment ID");
+        return {mode:"submit",run,artifact,parts:ids};
+    }
     const match = /^\/benchmark studio submit ([1-9]\d{0,15}) ([1-9]\d{0,15})\n+```(?:text)?\n([\s\S]+)\n```$/.exec(text);
     check(match && !match[3].includes("```") && [match[1],match[2]].every(x=>Number.isSafeInteger(Number(x))),
         "Use /benchmark studio submit RUN_ID ARTIFACT_ID followed by one fenced Studio output block");
     return {mode:"submit",run:Number(match[1]),artifact:Number(match[2]),raw:match[3]};
+}
+
+function collect(submission, command, read, root) {
+    if (!submission.parts) return submission;
+    const chunks = submission.parts.map(id => {
+        const part = read(root + "/issues/comments/" + id);
+        check(id < command.id && part?.id === id && part.issue_url === command.issue_url && part.user?.id === command.user.id &&
+            part.user?.type === "User" && typeof part.body === "string" && Buffer.byteLength(part.body) <= 62000,
+            "Studio output parts must be earlier comments by the submitting reviewer on this PR");
+        const match = /^```(?:text)?\n([\s\S]+)\n```$/.exec(part.body.replaceAll("\r\n","\n").trim());
+        check(match && !match[1].includes("```"),"Each Studio output part must be one fenced output block");
+        return match[1];
+    });
+    return {mode:submission.mode,run:submission.run,artifact:submission.artifact,raw:chunks.join("\n")};
 }
 
 function gh(endpoint) {
@@ -60,7 +83,7 @@ function authorize(env, event, read) {
         read(root+"/git/ref/heads/"+encodeURIComponent(branch))?.object?.sha===base,
         "Expected the current same-repository pull request and accepted source");
     return {repository,pr,base,head:pull.head.sha,run:Number(run),attempt:Number(attempt),
-        actor:user.login,permission:role.role_name,request:request(comment.body)};
+        actor:user.login,permission:role.role_name,request:collect(request(comment.body),comment,read,root)};
 }
 
 function bindArtifact(auth, branch, read) {
@@ -118,9 +141,10 @@ async function persist(auth,env) {
     const file=path.join(submissionDirectory,"studio-evidence.json");
     const {receipt}=JSON.parse(await fs.readFile(file,"utf8"));
     const {repository,pr,head,base,actor,run,attempt}=auth;
+    const rawSha256 = createHash("sha256").update(auth.request.raw,"utf8").digest("hex");
     check(receipt.repository===repository && receipt.pr===pr && receipt.base===base &&
         receipt.head===head && receipt.submission?.actor===actor && receipt.submission.run===run &&
-        receipt.submission.attempt===attempt && /^[a-f0-9]{64}$/.test(receipt.submission.rawSha256),
+        receipt.submission.attempt===attempt && receipt.submission.rawSha256 === rawSha256,
         "Validated evidence does not match this submission");
     const storage=require(path.resolve("build/studio-ci/packages/storage/storage.cjs"));
     await storage.withDrive(await storage.load(repository),repository,async store=>{
@@ -144,7 +168,7 @@ async function main(env, mode) {
     else throw Error("Unexpected Studio operation");
 }
 
-module.exports={request,authorize,bindArtifact,fixtureName,accept};
+module.exports={request,collect,authorize,bindArtifact,fixtureName,accept};
 if (require.main===module) main(process.env,process.argv[2]).catch(e=>{
     console.error(e.message); process.exitCode=1;
 });

@@ -61,7 +61,7 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         };
         const manifest = transport(output,mock,env,dir);
         const xml = fs.readFileSync(output,"utf8");
-        assert.deepEqual(names.sort(),["Comm","Red","Remo","RoExpress"]);
+        assert.deepEqual(names.sort(),["BitNet","ByteNet","Comm","Jolt","NetRay","QuickNet","Red","Remo","RoExpress","Satset","Warp"]);
         assert.equal(manifest.base,base);
         assert.equal(manifest.head,head);
         assert.equal(manifest.placeSha256,createHash("sha256").update(xml).digest("hex"));
