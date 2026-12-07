@@ -3,10 +3,11 @@
 type Field = number | Vector3 | boolean
 type Codec = { read Measure: (Field) -> number, read Write: (buffer, number, Field) -> number, read Read: (buffer, number) -> (Field, number) }
 type Codecs = { [string]: Codec }
-type Payload = { Target: number, Position: Vector3, Alive: boolean }
+type Key = string | number
+type Value = Field | { [Key]: Value }
 type Serializer = {
-	read Encode: (Payload) -> buffer,
-	read Decode: (buffer) -> { [string]: number | Vector3 | boolean },
+	read Encode: (Value) -> buffer,
+	read Decode: (buffer) -> Value,
 }
 
 type Factory = (Codecs, Codecs?) -> Serializer
@@ -22,8 +23,8 @@ local function childModule(parent: Instance, name: string): ModuleScript
 end
 
 --- Makes repeatable mixed records before either codec is timed.
-local function workload(trial: number): { Payload }
-	const inputs: { Payload } = {}
+local function workload(trial: number): { Value }
+	const inputs: { Value } = {}
 	const random = Random.new(42 + trial)
 	for index = 1, COUNT do
 		inputs[index] = {
@@ -35,11 +36,47 @@ local function workload(trial: number): { Payload }
 	return inputs
 end
 
+--- Keep the logical payloads identical within each pair while varying key shape and reuse.
+local function dynamicInputs(inputs: { Value }, shape: string): { Value }
+	const records: { Value } = table.create(COUNT)
+	for index, input in inputs do
+		assert(type(input) == "table")
+		const target, position, alive = input.Target, input.Position, input.Alive
+		if shape == "numeric-repeated" then
+			records[index] = { [1] = target, [3] = position, [5] = alive }
+		elseif shape == "numeric-unique" then
+			const key = index * 8
+			records[index] = { [key + 1] = target, [key + 3] = position, [key + 5] = alive }
+		elseif shape == "string-unique" then
+			records[index] = { ["Target" .. index] = target, ["Position" .. index] = position, ["Alive" .. index] = alive }
+		elseif shape == "mixed-flat" then
+			records[index] = { [1] = target, Position = position, [3] = alive }
+		else
+			records[index] = { [1] = target, Position = { [2] = position, Alive = alive } }
+		end
+	end
+	return records
+end
+
+--- Validate nested values and reject extra keys outside the timing window.
+local function equal(left: Value, right: Value): boolean
+	if type(left) ~= "table" or type(right) ~= "table" then return left == right end
+	for key, value in left do
+		if not equal(value, right[key]) then return false end
+	end
+	for key in right do
+		if left[key] == nil then return false end
+	end
+	return true
+end
+
 --- Times warmed encode and decode separately and checks every decoded record.
-local function measure(serializer: Serializer, inputs: { Payload }, expectedBytes: number?): (number, number, number)
-	serializer.Decode(serializer.Encode(inputs[1]))
+local function measure(serializer: Serializer, inputs: { Value }, expectedBytes: number?): (number, number, number)
+	for index = 1, 64 do
+		serializer.Decode(serializer.Encode(inputs[index]))
+	end
 	const encoded: { buffer } = {}
-	const decoded: { { [string]: number | Vector3 | boolean } } = {}
+	const decoded: { Value } = {}
 	const startEncode = os.clock()
 	for index, payload in inputs do
 		encoded[index] = serializer.Encode(payload)
@@ -56,7 +93,7 @@ local function measure(serializer: Serializer, inputs: { Payload }, expectedByte
 	local bytes = 0
 	for index, payload in inputs do
 		const actual = decoded[index]
-		assert(actual.Target == payload.Target and actual.Position == payload.Position and actual.Alive == payload.Alive)
+		assert(equal(actual, payload), "Decoded payload changed")
 		const n = buffer.len(encoded[index])
 		assert(not expectedBytes or n == expectedBytes)
 		bytes += n
@@ -77,12 +114,13 @@ local function run(subject: ModuleScript, trial: number): { [string]: number }
 	const create: Factory = load(childModule(internal, "Serialization"))
 	assert(type(network) == "table" and network.Types == codecs and type(create) == "function")
 	const inputs = workload(trial)
-	const dynamicEncode, dynamicDecode, dynamicBytes = measure(create(codecs), inputs)
+	const dynamic = create(codecs)
+	const dynamicEncode, dynamicDecode, dynamicBytes = measure(dynamic, inputs)
 	const explicitEncode, explicitDecode, explicitBytes = measure(
 		create(codecs, { Target = codecs.f64, Position = codecs.vector3, Alive = codecs.boolean }), inputs, 21
 	)
 
-	return {
+	const metrics: { [string]: number } = {
 		["import.cold_us"] = cold,
 		["dynamic.encode_ns"] = dynamicEncode,
 		["dynamic.decode_ns"] = dynamicDecode,
@@ -91,6 +129,14 @@ local function run(subject: ModuleScript, trial: number): { [string]: number }
 		["explicit.decode_ns"] = explicitDecode,
 		["explicit.bytes"] = explicitBytes,
 	}
+	for _, shape in {"numeric-repeated", "numeric-unique", "string-unique", "mixed-flat", "mixed-nested"} do
+		const encode, decode, bytes = measure(dynamic, dynamicInputs(inputs, shape))
+		const prefix = "dynamic." .. shape .. "."
+		metrics[prefix .. "encode_ns"] = encode
+		metrics[prefix .. "decode_ns"] = decode
+		metrics[prefix .. "bytes"] = bytes
+	end
+	return metrics
 end
 
 return table.freeze({ Run = run })

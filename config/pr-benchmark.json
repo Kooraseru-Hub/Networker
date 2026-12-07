@@ -15,6 +15,21 @@
     "dynamic.bytes",
     "explicit.encode_ns",
     "explicit.decode_ns",
-    "explicit.bytes"
+    "explicit.bytes",
+    "dynamic.numeric-repeated.encode_ns",
+    "dynamic.numeric-repeated.decode_ns",
+    "dynamic.numeric-repeated.bytes",
+    "dynamic.numeric-unique.encode_ns",
+    "dynamic.numeric-unique.decode_ns",
+    "dynamic.numeric-unique.bytes",
+    "dynamic.string-unique.encode_ns",
+    "dynamic.string-unique.decode_ns",
+    "dynamic.string-unique.bytes",
+    "dynamic.mixed-flat.encode_ns",
+    "dynamic.mixed-flat.decode_ns",
+    "dynamic.mixed-flat.bytes",
+    "dynamic.mixed-nested.encode_ns",
+    "dynamic.mixed-nested.decode_ns",
+    "dynamic.mixed-nested.bytes"
   ]
 }
