@@ -157,3 +157,28 @@ test("blocked Studio evidence preserves native controls, paired order and enviro
     assert.throws(() => parse(log([{...records[0],context:{...records[0].context,frames:-1}},...records.slice(1)]),manifest),
         /environment record/);
 });
+
+test("validated burst evidence distinguishes completed and incomplete workloads", () => {
+    const {schedule} = require("./transport/schedule.cjs");
+    const {parse} = require("./transport-results.cjs");
+    const {summarizeSession} = require("./session-summary.cjs");
+    const ids = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent"];
+    const execution = {...schedule(ids,"checked fixture"),bursts:[16,64]};
+    const manifest = {version:1,schemaVersion:1,fixtureVersion:3,scope:"studio-reliable-round-trip",
+        fixture:"a".repeat(64),execution,cases:ids.map(id=>({id,trials:8,samples:16,unit:"us"}))};
+    const rows = execution.blocks.flatMap((block,round)=>block.map((id,index)=>({
+        id, trial:round+1, fixture:manifest.fixture, engine:"0.749.0.7491426",
+        session:"00000000-0000-0000-0000-000000000001",
+        values:Array(16).fill(50000),
+        context:{position:index+1,elapsed:round*3+index,frames:3,frameTotal:0.05,frameMax:0.02,memoryBefore:100,memoryAfter:200},
+        bursts:[{messages:16,echoed:16,seconds:0.1,status:"measured"},
+            {messages:64,echoed:60,seconds:3,status:"incomplete"}],
+    })));
+    const log = records => records.map(row=>"NETWORKER_TRANSPORT "+JSON.stringify(row)).join("\n");
+    const {bursts} = summarizeSession(parse(log(rows),manifest));
+    assert.equal(bursts[0].workloads[0].medianEchoesPerSecond,160);
+    assert.equal(bursts[0].workloads[1].completed,0);
+    assert.equal(bursts[0].workloads[1].medianEchoesPerSecond,null);
+    rows[0].bursts[1].status = "measured";
+    assert.throws(()=>parse(log(rows),manifest),/Invalid reliable burst/);
+});

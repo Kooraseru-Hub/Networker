@@ -204,7 +204,7 @@ async function live(env) {
 function accept({auth,artifact,manifestBytes,placeBytes,rawBytes,parse,validateSubmission,hash}) {
     const {repository,pr,base,actor,permission,run,attempt}=auth;
     const {fixtureVersion} = JSON.parse(manifestBytes.toString("utf8"));
-    check([1,2].includes(fixtureVersion), "Unsupported Studio transport fixture version");
+    check([1,2,3].includes(fixtureVersion), "Unsupported Studio transport fixture version");
     return validateSubmission({manifestBytes,placeBytes,rawBytes,parse,
         context:{repository,pr,schemaVersion:1,fixtureVersion,scope,...artifact,
             manifestSha256:hash(manifestBytes)},
@@ -223,7 +223,7 @@ async function validate(auth, env) {
     await fs.mkdir(submissionDirectory,{recursive:true});
     await fs.writeFile(path.join(submissionDirectory,"studio-evidence.json"),
         JSON.stringify({receipt,manifest,raw:auth.request.raw})+"\n",{flag:"wx"});
-    if (manifest.fixtureVersion === 2) {
+    if (manifest.fixtureVersion >= 2) {
         const {summarizeSession}=require("../../../../tests/studio/session-summary.cjs");
         const summary=summarizeSession(parse(auth.request.raw,manifest));
         await fs.writeFile(path.join(submissionDirectory,"studio-session.json"),JSON.stringify(summary,null,2)+"\n",{flag:"wx"});

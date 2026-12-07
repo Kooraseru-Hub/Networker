@@ -10,7 +10,7 @@ const RunService = game:GetService("RunService")
 const Storage = game:GetService("ReplicatedStorage")
 const load: (ModuleScript) -> any = require
 const libraries: {string} = load(assert(script.Parent:FindFirstChild("TransportLibraries")) :: ModuleScript)
-const execution: {blocks: {{string}}, samples: number, warmup: number} =
+const execution: {blocks: {{string}}, samples: number, warmup: number, bursts: {number}} =
 	load(assert(script.Parent:FindFirstChild("TransportSchedule")) :: ModuleScript)
 
 type Wire = {
@@ -513,7 +513,9 @@ local function server()
 	end
 end
 
-type Receiver = { wire: Wire, received: number, receivedAt: number }
+type Burst = {first: number, size: number, count: number, completedAt: number?, seen: { [number]: boolean }}
+type BurstResult = {messages: number, echoed: number, seconds: number, status: string}
+type Receiver = { wire: Wire, received: number, receivedAt: number, burst: Burst? }
 
 --- Open each client adapter once after the matching server adapter is listening.
 local function connect(name: string): Receiver
@@ -528,6 +530,11 @@ local function connect(name: string): Receiver
 	state.wire.Listen(function(_, value)
 		state.received = value
 		state.receivedAt = os.clock()
+		const burst = state.burst
+		if not burst or value < burst.first or value >= burst.first + burst.size or burst.seen[value] then return end
+		burst.seen[value] = true
+		burst.count += 1
+		if burst.count == burst.size then burst.completedAt = state.receivedAt end
 	end)
 	return state
 end
@@ -552,6 +559,22 @@ local function measure(state: Receiver, trial: number, measured: number): {numbe
 	end
 
 	return samples
+end
+
+--- Measure completed reliable echoes in a fixed burst and retain missing echoes or adapter exceptions.
+local function measureBurst(state: Receiver, first: number, size: number): BurstResult
+	const burst: Burst = {first = first, size = size, count = 0, seen = {}}
+	state.burst = burst
+	task.wait()
+	const started = os.clock()
+	const ok = pcall(function()
+		for offset = 0, size - 1 do state.wire.Send(nil, first + offset) end
+		while not burst.completedAt and os.clock() - started < 3 do task.wait() end
+	end)
+	const elapsed = (burst.completedAt or os.clock()) - started
+	state.burst = nil
+	return {messages = size, echoed = burst.count, seconds = elapsed,
+		status = if not ok then "adapter-error" elseif burst.completedAt then "measured" else "incomplete"}
 end
 
 type TrialOutcome = { ok: boolean, result: {number} | string }
@@ -610,8 +633,20 @@ local function client()
 				frames = frames, frameTotal = totalDelta, frameMax = maxDelta,
 				memoryBefore = memoryBefore, memoryAfter = gcinfo()}
 			if outcome.ok then
+				const bursts: {BurstResult} = {}
+				for index, size in execution.bursts do
+					const state = connections[name]
+					const completed = runTrial(function()
+						bursts[index] = measureBurst(state, 1000 + trial * 1000 + index * 100, size)
+						return {}
+					end)
+					if not completed.ok then
+						state.burst = nil
+						bursts[index] = {messages = size, echoed = 0, seconds = 0, status = "adapter-timeout"}
+					end
+				end
 				emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine,
-					values = outcome.result, context = context})
+					values = outcome.result, context = context, bursts = bursts})
 			else
 				const detail = tostring(outcome.result):sub(1, 1000)
 				failures[name] = detail
