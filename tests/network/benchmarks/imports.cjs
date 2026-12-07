@@ -92,9 +92,11 @@ function moduleTree(sources) {
     const node = () => ({ head: null, children: new Map() });
     const tree = node();
     for (const [file, source] of sources) {
-        if (!file.split("/").every(part => segment.test(part.replaceAll("@","_"))) || !/\.lua[u]?$/.test(file) || /\.(client|server)\.lua[u]?$/.test(file) || typeof source !== "string" || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(source)) throw Error("Invalid module source");
-        const parts = file.replace(/\.lua[u]?$/, "").split("/");
-        const leaf = parts.pop();
+        const parts = file.split("/");
+        const filename = parts.pop();
+        const validName = filename === ".config.luau" || segment.test(filename.replaceAll("@","_"));
+        if (!validName || !parts.every(part => segment.test(part.replaceAll("@","_"))) || !/\.lua[u]?$/.test(file) || /\.(client|server)\.lua[u]?$/.test(file) || typeof source !== "string" || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(source)) throw Error("Invalid module source");
+        const leaf = filename.replace(/\.lua[u]?$/, "");
         let cursor = tree;
         for (const name of parts) {
             if (!cursor.children.has(name)) cursor.children.set(name, node());

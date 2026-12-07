@@ -43,10 +43,12 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         const root = path.join(dir,"source/Networker");
         fs.mkdirSync(root,{recursive:true});
         fs.writeFileSync(path.join(root,"init.luau"),"return 'BASE_PINNED_SOURCE'");
+        fs.writeFileSync(path.join(root,".config.luau"),'return {luau = {aliases = {NetworkerInternal = "./BasePrivate"}}}');
         git("add",".");
         git("commit","-qm","base");
         const base = git("rev-parse","HEAD");
         fs.writeFileSync(path.join(root,"init.luau"),"return 'CANDIDATE_PINNED_SOURCE'");
+        fs.writeFileSync(path.join(root,".config.luau"),'return {luau = {aliases = {NetworkerInternal = "./CandidatePrivate"}}}');
         git("commit","-qam","head");
         const head = git("rev-parse","HEAD");
         fs.writeFileSync(path.join(root,"init.luau"),"error('UNCOMMITTED_SOURCE')");
@@ -70,6 +72,8 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.match(xml,new RegExp(manifest.fixture));
         assert.match(xml,/NetworkerBase[\s\S]*BASE_PINNED_SOURCE[\s\S]*NetworkerCandidate[\s\S]*CANDIDATE_PINNED_SOURCE/);
         assert.doesNotMatch(xml,/UNCOMMITTED_SOURCE/);
+        assert.equal((xml.match(/<string name="Name">\.config<\/string>/g) ?? []).length, 2);
+        assert.match(xml,/NetworkerBase[\s\S]*BasePrivate[\s\S]*NetworkerCandidate[\s\S]*CandidatePrivate/);
         assert.match(xml,/class="ServerScriptService"[\s\S]*class="Script"[\s\S]*\.server\(\)/);
         assert.match(xml,/class="StarterPlayerScripts"[\s\S]*class="LocalScript"[\s\S]*\.client\(\)/);
         assert.match(xml,/RedFixture/);
@@ -126,4 +130,13 @@ test("exports only the completed session from the Studio client log",()=>{
     assert.equal(result(row,manifest),null);
     assert.equal(result(start+"\n"+row,manifest),null);
     assert.equal(result("irrelevant\n"+start+"\n[Output] "+row+"  -  Client\nNETWORKER_TRANSPORT_COMPLETE "+session,manifest),row+"\n");
+});
+
+test("Studio fixture carries the same package configuration used by tooling", () => {
+    const output = path.resolve("build/artifacts/tests/studio");
+    build(output);
+    const xml = fs.readFileSync(path.join(output, "Project.rbxmx"), "utf8");
+    assert.match(xml, /class="ModuleScript"><Properties><string name="Name">\.config<\/string>/);
+    assert.match(xml, /NetworkerInternal = &quot;\.\/Internal&quot;/);
+    assert.match(xml, /require\(&quot;@NetworkerInternal\/Value&quot;\)/);
 });
