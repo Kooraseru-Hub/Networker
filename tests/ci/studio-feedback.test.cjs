@@ -57,6 +57,10 @@ test("renders a pending section and never carries old evidence onto a new pair",
     const prior = summary.replace("### Validation", render(receipt(), {}, helpers) + "\n\n### Validation");
     assert.equal(restore(summary, prior, head, base), prior);
     assert.equal(restore(summary, prior, "c".repeat(40), base).includes("Submitted by"), false);
+    const historical = restore(summary, prior, head, "c".repeat(40));
+    assert.match(historical, /current eligibility needs revalidation/);
+    assert.match(historical, /Submitted by/);
+    assert.equal(restore(summary,historical,head,"c".repeat(40)),historical);
 });
 
 test("computes median and nearest-rank p95 from raw observations", () => {
