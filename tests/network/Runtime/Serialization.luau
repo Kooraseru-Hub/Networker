@@ -4,6 +4,10 @@ const NativeBuffer = require("@game/ReplicatedStorage/Networker/Internal/NativeB
 const ValidateCodec = require("@game/ReplicatedStorage/Networker/Internal/Codec")
 const Codecs = require("@game/ReplicatedStorage/Networker/Internal/Codecs")
 const CreateSerializer = require("@game/ReplicatedStorage/Networker/Internal/Serialization")
+const Values = require("@game/ReplicatedStorage/Networker/Internal/Value")
+
+type Key = Values.Key
+type Value = Values.Value
 
 return function(): boolean
 	-- Both pre-frozen built-in codecs and mutable custom codecs must load.
@@ -40,6 +44,36 @@ return function(): boolean
 
 	const dynamic = CreateSerializer(Codecs)
 	assert(dynamic.Decode(dynamic.Encode(nil)) == nil)
+
+	-- Dynamic table keys retain their scalar tags and exact payload bytes.
+	const stringKey = buffer.create(11)
+	buffer.writeu8(stringKey, 0, 1)
+	buffer.writeu16(stringKey, 1, 1)
+	buffer.writeu8(stringKey, 3, 6)
+	buffer.writeu16(stringKey, 4, 3)
+	buffer.writestring(stringKey, 6, "key")
+	buffer.writeu8(stringKey, 9, 3)
+	buffer.writeu8(stringKey, 10, 1)
+	assert(buffer.tostring(dynamic.Encode({ key = true })) == buffer.tostring(stringKey))
+
+	const numberKey = buffer.create(14)
+	buffer.writeu8(numberKey, 0, 1)
+	buffer.writeu16(numberKey, 1, 1)
+	buffer.writeu8(numberKey, 3, 2)
+	buffer.writef64(numberKey, 4, 1.5)
+	buffer.writeu8(numberKey, 12, 3)
+	assert(buffer.tostring(dynamic.Encode({ [1.5] = false })) == buffer.tostring(numberKey))
+
+	-- A table at the depth limit may be empty but cannot contain another entry.
+	local function nestedTable(depth: number): Value
+		local entries: { [Key]: Value } = {}
+		if depth > 0 then
+			entries[1] = nestedTable(depth - 1)
+		end
+		return entries
+	end
+	assert(dynamic.Decode(dynamic.Encode(nestedTable(16))) ~= nil)
+	assert(not pcall(dynamic.Encode, nestedTable(17)))
 	const nested = dynamic.Decode(dynamic.Encode({ ["items"] = { [1] = "first", [3] = true } }))
 	assert(type(nested) == "table")
 	const items = nested["items"]
