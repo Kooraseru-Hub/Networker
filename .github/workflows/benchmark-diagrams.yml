@@ -60,15 +60,20 @@ jobs:
           fi
       - name: load shared reporting package
         run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.reporting
-      - name: render verified benchmark diagrams
-        run: node .github/components/governance/branches/publish/benchmark-diagrams.cjs
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: inputs.mode == 'artifact'
         with:
           repository: Kooraseru-Hub/Template
           ref: 8d7705501522e7ac710b60354efd4b5e86291dbe
           path: build/studio-template
           persist-credentials: false
+      - name: install the shared benchmark renderer and theme
+        run: |
+          npm ci --prefix build/studio-template/.github/components/quality/benchmark --ignore-scripts --no-audit --no-fund
+          curl --fail --silent --show-error --location --retry 3 --max-time 30 \
+            'https://raw.githubusercontent.com/Kooraseru-Hub/.github/c971ee6387c451fccd3fe01f062065f249d29291/config/benchmark-theme.json' \
+            -o build/benchmark-theme.json
+      - name: render verified benchmark diagrams
+        run: node .github/components/governance/branches/publish/benchmark-diagrams.cjs
       - name: Stage retained Studio evidence for the accepted pair
         if: inputs.mode == 'artifact'
         env:
