@@ -39,3 +39,15 @@ PR Follow-up starts after Pull Request CI completes. Benchmark admission still r
 PR codec comparisons retain eight alternating pairs per workload and record size. Each imported library gets one independent Roblox task for root-module import diagnostics. Source import runs retain four independent trials. Keep dynamic results separate from the explicit-codec chart, and report each codec's own byte count.
 
 The current Open Cloud runner executes a server-side task. Finish transport coverage in a real Roblox client/server session before checking off a transport item.
+
+## Studio reliable round trip
+
+The Studio fixture derives its competitor cases from the 21-library roster and prepends both Networker revisions and native RemoteEvent. Raw evidence must provide eight trials for each case or an explicit adapter failure. The submission may span ordered fenced comments when the log exceeds the single-comment limit. Every measured row comes from a connected Studio server and client.
+
+- BridgeNet2 uses the v1.0.0 distributed model. The previous source pin contains an unfinished client bridge.
+- Zap, Blink and BlinkBlox compile the equivalent reliable u32 ping/pong schemas in `tests/studio/transport/generated` with pinned, digest-verified release compilers.
+- ByteNet Max uses a separate replication folder name inside the fixture so the two ByteNet builds can share a session without cross-wiring.
+- Packet uses the pinned reelplum Wally distribution of 5uphi's release with its default limits. Netty uses the author's Commons source.
+- RbxNet uses its compiled Luau release. Flamework uses the published event implementation, pinned roblox-ts runtime and runtime dependencies, with the fixture supplying event metadata and a u32 guard.
+
+Fixture assembly proves that the pinned packages and generated modules are present. Mark the items above complete only after measuring them in Studio and checking the published evidence.

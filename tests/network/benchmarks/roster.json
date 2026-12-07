@@ -10,26 +10,14 @@
     "RbxNet"
   ],
   "maintainers": {
-    "Packet": "5uphi"
+    "Packet": "5uphi",
+    "Netty": "Madonox"
   },
   "displayNames": {
-    "ByteNetMax": "ByteNet Max"
+    "ByteNetMax": "ByteNet Max",
+    "FlameworkNetworking": "Flamework Networking"
   },
-  "additional": [
-    {
-      "name": "RbxNet",
-      "repository": "roblox-aurora/rbx-net"
-    },
-    {
-      "name": "Flamework Networking",
-      "repository": "rbxts-flamework/networking"
-    },
-    {
-      "name": "Netty",
-      "maintainer": "Madonox",
-      "source": "https://devforum.roblox.com/t/netty-the-blazingly-fast-network-library/3184523"
-    }
-  ],
+  "additional": [],
   "seriesColors": {
     "Warp": "#fe9934"
   }

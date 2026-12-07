@@ -58,10 +58,34 @@ jobs:
       contents: read
       pull-requests: read
     with:
+      lane: studio
       pr: ${{ needs.resolve.outputs.pr }}
       base: ${{ needs.benchmark-access.outputs.base }}
       head: ${{ needs.benchmark-access.outputs.head }}
       ci_run: ${{ needs.resolve.outputs.run }}
+  codec-benchmark:
+    name: Measure PR codecs
+    needs: [resolve, benchmark-access]
+    if: needs.benchmark-access.outputs.allowed == 'true'
+    concurrency:
+      group: codec-benchmark-${{ needs.resolve.outputs.pr }}
+      queue: max
+      cancel-in-progress: false
+    uses: ./.github/workflows/pr-benchmark.yml
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    with:
+      lane: codec
+      pr: ${{ needs.resolve.outputs.pr }}
+      base: ${{ needs.benchmark-access.outputs.base }}
+      head: ${{ needs.benchmark-access.outputs.head }}
+      ci_run: ${{ needs.resolve.outputs.run }}
+    secrets:
+      ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+      RCLONE_OAUTH: ${{ secrets.RCLONE_OAUTH }}
+      RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
   preview:
     name: deploy preview
     needs: resolve
@@ -126,7 +150,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
   feedback:
     name: publish PR feedback
-    needs: [resolve, preview, benchmark-access, pr-benchmark]
+    needs: [resolve, preview, benchmark-access, pr-benchmark, codec-benchmark]
     if: always() && !cancelled() && needs.resolve.outputs.pr != ''
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -180,6 +204,8 @@ jobs:
           CI_STATUS: ${{ needs.resolve.outputs.status }}
           CI_RUN_ID: ${{ needs.resolve.outputs.run }}
           STUDIO_FIXTURE_ARTIFACT: ${{ needs.pr-benchmark.outputs.fixture }}
+          CODEC_ARTIFACT: ${{ needs.codec-benchmark.outputs.codec }}
+          CODEC_RESULT: ${{ needs.codec-benchmark.result }}
           PREVIEW_RESULT: ${{ needs.resolve.outputs.status != 'pending' && needs.preview.result || '' }}
         run: node .github/components/quality/code-review/summary.cjs
       - name: replace native review comments
@@ -205,6 +231,8 @@ jobs:
           CI_STATUS: ${{ needs.resolve.outputs.status }}
           CI_RUN_ID: ${{ needs.resolve.outputs.run }}
           STUDIO_FIXTURE_ARTIFACT: ${{ needs.pr-benchmark.outputs.fixture }}
+          CODEC_ARTIFACT: ${{ needs.codec-benchmark.outputs.codec }}
+          CODEC_RESULT: ${{ needs.codec-benchmark.result }}
           REVIEW_RESULT: failure
           PREVIEW_RESULT: ${{ needs.preview.result }}
         run: node .github/components/quality/code-review/summary.cjs

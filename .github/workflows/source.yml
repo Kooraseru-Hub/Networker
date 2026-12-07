@@ -137,8 +137,12 @@ jobs:
     permissions:
       contents: write
       actions: read
+      pull-requests: read
     with:
       mode: artifact
+    secrets:
+      RCLONE_OAUTH: ${{ secrets.RCLONE_OAUTH }}
+      RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
   benchmark:
     name: Benchmark
     needs: required

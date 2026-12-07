@@ -1,7 +1,7 @@
 "use strict";
 
 const fs = require("node:fs");
-const {display, libraryListing} = require("./library-listing.cjs");
+const {display, libraryListing, projects} = require("./library-listing.cjs");
 const maxSectionLength = 38000;
 
 const sha = /^[a-f0-9]{40}$/;
@@ -27,6 +27,22 @@ function block(head, base, run, attempt, contents) {
     return ["<!-- networker-studio:v1 " + head + " " + base + " " + run + " " + attempt + " -->",
         "### Competitor Benchmarks", "", contents, "", "<!-- /networker-studio -->"].join("\n");
 }
+const codecMark = /<!-- networker-codec:v1 -->[\s\S]*?<!-- \/networker-codec -->/;
+function codec(section, evidence, helpers) {
+    if (evidence === undefined) return section;
+    const clean = section.replace(new RegExp(codecMark.source + "\n{0,2}"), "");
+    if (!evidence || !repo.test(evidence.repository) || !validId(evidence.run) ||
+        !["success", "failure"].includes(evidence.result)) return clean;
+    const {badge, centered} = helpers ?? require("../reporting/summary-ui.cjs");
+    const run = "https://github.com/" + evidence.repository + "/actions/runs/" + evidence.run;
+    const url = validId(evidence.artifact) ? run + "/artifacts/" + evidence.artifact : run;
+    const success = evidence.result === "success" && validId(evidence.artifact);
+    const label = success ? "codec evidence" : validId(evidence.artifact) ? "partial codec evidence" : "codec run failed";
+    const link = centered([badge(evidence.theme,"download",label,success ? "workflow.2" : "warning.1",
+        success ? "lu:Package" : "lu:Clock",url)]);
+    return clean.replace("### Competitor Benchmarks\n\n", "### Competitor Benchmarks\n\n" +
+        ["<!-- networker-codec:v1 -->",link,"<!-- /networker-codec -->","",""].join("\n"));
+}
 function pending(info, helpers) {
     const warning = ["> [!WARNING]", "> **BENCHMARK NOT YET RUN**"];
     if (!info || !repo.test(info.repository || "") || !validId(info.run) || !validId(info.artifact))
@@ -40,12 +56,16 @@ function pending(info, helpers) {
         "PASTE OUTPUT HERE", "\`\`\`", "\`\`\`\`"].join("\n");
 }
 
-function restore(body, old, head, base, info, helpers) {
+function restore(body, old, head, base, info, helpers, codecEvidence) {
     if (!sha.test(head || "") || !sha.test(base || "")) return insert(body, "");
     const current = mark.exec(old || "");
     const same = current && current[1] === head && current[2] === base && current[0].length <= maxSectionLength;
-    return insert(body, same && (current[3] !== "0" || !info) ? current[0] :
-        block(head, base, 0, 0, pending(info,helpers)));
+    const section = same && (current[3] !== "0" || !info) ? current[0] :
+        block(head, base, 0, 0, pending(info,helpers));
+    const preserved = same && codecMark.exec(current[0])?.[0];
+    return insert(body, codec(codecEvidence === undefined && preserved && !codecMark.test(section) ?
+        section.replace("### Competitor Benchmarks\n\n","### Competitor Benchmarks\n\n"+preserved+"\n\n") :
+        section, codecEvidence, helpers));
 }
 
 function stats(trials) {
@@ -119,6 +139,8 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
     const asset=validId(delivery.artifact) ? "https://github.com/"+repository+"/actions/runs/"+
         submission.run+"/artifacts/"+delivery.artifact : null;
     const image=chartAddress(delivery.image,receipt,delivery.repositoryId);
+    const measured = new Set(cases.filter(row => row.status === "measured").map(row => row.id));
+    const measuredCompetitors = projects.filter(project => measured.has(project.name)).length;
     const actions=[
         badge(theme,"actions","benchmark run","workflow.1","githubactions",runUrl),
         ...(asset?[badge(theme,"download","benchmarks","workflow.2","lu:Package",asset)]:[]),
@@ -139,6 +161,7 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
         ]),
         "",
         "<details>", "<summary>All measured workloads</summary>", "",
+        `Studio RTT coverage: ${measuredCompetitors} of ${projects.length} competitors measured.`, "",
         ...(complete ? [] : ["Partial evidence. Timings from failed cases cover completed trials only.", ""]),
         table(["Case", "Samples", "Median (µs)", "P95 (µs)", "Result"], rows),
         ...(ratio && Number.isFinite(ratio) ? ["", "Candidate / source median: **" + format(ratio) + "×**. Lower is faster."] : []),
@@ -146,7 +169,7 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
         "Submitted by `" + submission.actor + "`. Not independently executed by CI.",
         "", "</details>", "",
         libraryListing(theme, helpers, {
-            measured: new Set(cases.filter(row => row.status === "measured").map(row => row.id)),
+            measured,
             failed: new Set(cases.filter(row => row.status === "failed").map(row => row.id)),
             resultUrl: asset || runUrl,
             studio: true,
@@ -185,7 +208,9 @@ async function publish(receipt, env, api, owned, theme, helpers) {
     if (previous && previous[1] === head && previous[2] === base &&
         (Number(previous[3]) > submission.run ||
             (Number(previous[3]) === submission.run && Number(previous[4]) > submission.attempt))) return "superseded";
-    const body = insert(match.body, section);
+    const priorCodec = previous && previous[1] === head && previous[2] === base && codecMark.exec(previous[0])?.[0];
+    const body = insert(match.body, priorCodec ?
+        section.replace("### Competitor Benchmarks\n\n","### Competitor Benchmarks\n\n"+priorCodec+"\n\n") : section);
     if (body === match.body) return "unchanged";
     if (body.length > 65000) throw Error("Refusing to exceed the pull request comment size limit");
     await api("PATCH", prefix + "/issues/comments/" + match.id, {body});

@@ -62,3 +62,31 @@ test("a follow-up artifact requires the trusted workflow path and exact pair",()
         [actions+"/runs/100"]:{...run,event:"workflow_run",path:".github/workflows/ci.yml"}
     })),/Untrusted/);
 });
+
+test("codec failure does not invalidate a successfully uploaded Studio fixture",()=>{
+    const a=authorize(env,event,read());
+    const run=facts[actions+"/runs/100"];
+    const jobs=actions+"/runs/100/attempts/1/jobs?per_page=100";
+    const failure={...run,event:"workflow_run",path:".github/workflows/review.yml",conclusion:"failure"};
+    assert.deepEqual(bindArtifact(a,"source",read({
+        [actions+"/runs/100"]:failure,[jobs]:{jobs:[
+            {name:"Measure PR codecs / Compare base and head in Roblox",conclusion:"failure"},
+            {name:"Prepare Studio fixture / Build reviewer fixture",conclusion:"success"}
+        ]}
+    })),{run:100,artifact:300});
+    assert.throws(()=>bindArtifact(a,"source",read({
+        [actions+"/runs/100"]:failure,[jobs]:{jobs:[{name:"Prepare Studio fixture / Build reviewer fixture",conclusion:"failure"}]}
+    })),/Untrusted/);
+});
+
+test("long evidence joins ordered chunks from the same reviewer and PR",()=>{
+    const {collect}=require("../../.github/components/quality/benchmark/studio-submission.cjs");
+    const command=request("/benchmark studio submit 100 300 parts 95 96");
+    const chunks=Object.fromEntries([95,96].map(id=>[root+"/issues/comments/"+id,
+        {...comment,id,body:"```text\nrow "+id+"\n```"}]));
+    assert.deepEqual(collect(command,comment,read(chunks),root),
+        {mode:"submit",run:100,artifact:300,raw:"row 95\nrow 96"});
+    const key=root+"/issues/comments/96";
+    assert.throws(()=>collect(command,comment,read({...chunks,[key]:{...chunks[key],user:{...user,id:18}}}),root),/submitting reviewer/);
+    assert.throws(()=>request("/benchmark studio submit 100 300 parts 95 95"),/repeated/);
+});
