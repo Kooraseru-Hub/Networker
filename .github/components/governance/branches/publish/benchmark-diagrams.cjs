@@ -2,6 +2,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const os = require("node:os");
 const { inputs, validateMeasurement } = require("../../../../../dependencies/packages/checks/testSuites/benchmark-cache.cjs");
 const { parse } = require("../../../../../tests/network/benchmarks/results.cjs");
 const CompetitorReport = require("../../../quality/benchmark/competitor-report.cjs");
@@ -177,16 +178,29 @@ function main() {
     check(JSON.stringify(results)===JSON.stringify(parse(fs.readFileSync(path.join(input,"matrix.log"),"utf8").trim().split(/\r?\n/))),"Matrix log and result mismatch");
     const comparisons=read("codec-comparisons.json");
     const specs=chartSpecs({measurement,results,comparisons,imports:read("imports.json")});
-    const echarts=require(path.resolve("build/studio-template/.github/components/quality/benchmark/node_modules/echarts"));
+    const renderer=path.resolve("build/studio-template/.github/components/quality/benchmark");
+    const echarts=require(path.join(renderer,"node_modules/echarts"));
+    const {render}=require(path.join(renderer,"render-extra.cjs"));
     const theme=JSON.parse(fs.readFileSync("build/benchmark-theme.json","utf8"));
-    const output=Object.fromEntries(Object.entries(specs).map(([name,spec]) => [name,renderSvg(spec,measurement,echarts,theme)]));
-    output["competitors.md"] = "# Competitor Benchmarks\n\n" + CompetitorReport.report(comparisons,measurement.engine) + "\n";
+    const output={};
+    const temporary=fs.mkdtempSync(path.join(os.tmpdir(),"networker-codec-overview-"));
+    try {
+        fs.writeFileSync(path.join(temporary,"comparison-extra.json"),JSON.stringify(CompetitorReport.chartSpec(comparisons)));
+        render(temporary,theme);
+        output["codec-overview.svg"]=fs.readFileSync(path.join(temporary,"comparison-extra.svg"),"utf8");
+    } finally {
+        fs.rmSync(temporary,{recursive:true,force:true});
+    }
+    Object.assign(output,Object.fromEntries(Object.entries(specs).map(([name,spec]) => [name,renderSvg(spec,measurement,echarts,theme)])));
+    output["competitors.md"] = "# Competitor Benchmarks\n\n" +
+        "![Paired codec encode timings in nanoseconds per record](codec-overview.svg)\n\n" +
+        CompetitorReport.report(comparisons,measurement.engine) + "\n";
     const root="build/benchmark-publication";
     check(!fs.existsSync(root),"Benchmark staging directory already exists");
     const directory=path.join(root,"main","benchmarks");
     fs.mkdirSync(directory,{recursive:true});
     for (const [name,body] of Object.entries(output)) fs.writeFileSync(path.join(directory,name),body,{flag:"wx"});
-    console.log("Staged "+Object.keys(output).length+" SVG diagrams for generated main");
+    console.log("Staged "+Object.keys(output).length+" benchmark files for generated main");
 }
 
 module.exports={chartSpecs,median,renderSvg};
