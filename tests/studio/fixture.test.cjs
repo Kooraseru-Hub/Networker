@@ -77,6 +77,8 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.match(xml,/CommFixture/);
         assert.match(xml,/dependency notice/);
         assert.match(xml,/ByteMaxStorage/);
+        assert.ok(fs.statSync(path.join(dir,"studio-log.cjs")).isFile());
+        assert.ok(fs.statSync(path.join(dir,"transport-results.cjs")).isFile());
         assert.deepEqual(transport(output,mock,env,dir),manifest);
         const partial = transport(output,spec => {
             if (spec.name === "Red") throw Error("test failed import");
@@ -110,4 +112,18 @@ test("transport result parser retains raw observations and explicit failures, no
     assert.throws(() => parse(log([{...rows[0],fixture:"c".repeat(64)}]),manifest),/does not match/);
     assert.throws(() => parse(log([{...rows[0],values:Array(31).fill(1)}]),manifest),/Invalid transport trial/);
     assert.throws(() => parse(log([...rows,failed,{...failed,trial:2}]),manifest),/Invalid transport trial/);
+});
+
+
+test("exports only the completed session from the Studio client log",()=>{
+    const {result}=require("./studio-log.cjs");
+    const fixture="a".repeat(64), session="11111111-2222-3333-4444-555555555555";
+    const manifest={version:1,schemaVersion:1,fixtureVersion:1, scope:"studio-reliable-round-trip",
+        fixture,cases:[{id:"Warp",trials:8,samples:32,unit:"us"}]};
+    const row="NETWORKER_TRANSPORT "+JSON.stringify({fixture,session,id:"Warp",trial:1,
+        engine:"0.749.0.7491426",error:"timeout"});
+    const start="NETWORKER_TRANSPORT_START "+fixture+" "+session;
+    assert.equal(result(row,manifest),null);
+    assert.equal(result(start+"\n"+row,manifest),null);
+    assert.equal(result("irrelevant\n"+start+"\n[Output] "+row+"  -  Client\nNETWORKER_TRANSPORT_COMPLETE "+session,manifest),row+"\n");
 });

@@ -21,6 +21,12 @@ function request(body) {
     if (typeof body !== "string" || Buffer.byteLength(body) > 62000) throw Error("Studio command is too large");
     const text = body.replaceAll("\r\n","\n").trim();
     if (text === "/benchmark studio prepare") return {mode:"prepare"};
+    const attachment = /^\/benchmark studio submit ([1-9]\d{0,15}) ([1-9]\d{0,15}) file\n+\[[^\r\n\]]{1,200}\]\((https:\/\/github\.com\/user-attachments\/files\/\d{1,20}\/[A-Za-z0-9._-]{1,160}\.txt)\)$/.exec(text);
+    if (attachment) {
+        const run = Number(attachment[1]), artifact = Number(attachment[2]);
+        check([run,artifact].every(Number.isSafeInteger), "Invalid Studio fixture artifact IDs");
+        return {mode:"submit",run,artifact,file:attachment[3]};
+    }
     const parts = /^\/benchmark studio submit ([1-9]\d{0,15}) ([1-9]\d{0,15}) parts ([1-9]\d{0,15}(?: [1-9]\d{0,15}){1,7})$/.exec(text);
     if (parts) {
         const ids = parts[3].split(" ").map(Number);
@@ -47,6 +53,40 @@ function collect(submission, command, read, root) {
         return match[1];
     });
     return {mode:submission.mode,run:submission.run,artifact:submission.artifact,raw:chunks.join("\n")};
+}
+
+async function readAttachment(file, fetchFile = fetch) {
+    const limit = 512 * 1024;
+    let url = new URL(file);
+    check(url.origin === "https://github.com" &&
+        /^\/user-attachments\/files\/\d{1,20}\/[A-Za-z0-9._-]{1,160}\.txt$/.test(url.pathname) &&
+        !url.search && !url.hash && !url.username && !url.password, "Expected a GitHub PR text attachment");
+    const signal = AbortSignal.timeout(20000);
+    for (let i = 0; i < 4; i++) {
+        const response = await fetchFile(url, {redirect:"manual", signal});
+        if ([301,302,303,307,308].includes(response.status)) {
+            const location = response.headers.get("location");
+            await response.body?.cancel();
+            check(location, "Missing GitHub attachment redirect");
+            url = new URL(location,url);
+            check(url.protocol === "https:" && !url.port && !url.username && !url.password &&
+                (["objects.githubusercontent.com","user-attachments.githubusercontent.com","media.githubusercontent.com"].includes(url.hostname) ||
+                    /^github-production-(?:repository-file|user-asset)-[a-z0-9]+\.s3\.amazonaws\.com$/.test(url.hostname)),
+                "Untrusted GitHub attachment download destination");
+            continue;
+        }
+        check(response.ok && response.body && Number(response.headers.get("content-length")) <= limit,
+            "Studio attachment is unavailable or exceeds 512 KiB");
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of response.body) {
+            size += chunk.byteLength;
+            check(size <= limit, "Studio attachment exceeds 512 KiB");
+            chunks.push(chunk);
+        }
+        return new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks));
+    }
+    throw Error("Too many GitHub attachment redirects");
 }
 
 function gh(endpoint) {
@@ -157,6 +197,7 @@ async function persist(auth,env) {
 
 async function main(env, mode) {
     const auth=await live(env);
+    if (auth.request.file && mode !== "resolve") auth.request.raw = await readAttachment(auth.request.file);
     if (mode==="resolve") {
         if (auth.request.mode==="submit") bindArtifact(auth,env.CI_DEFAULT_BRANCH,gh);
         const values={mode:auth.request.mode,pr:auth.pr,base:auth.base,head:auth.head,
@@ -168,7 +209,7 @@ async function main(env, mode) {
     else throw Error("Unexpected Studio operation");
 }
 
-module.exports={request,collect,authorize,bindArtifact,fixtureName,accept};
+module.exports={request,collect,readAttachment,authorize,bindArtifact,fixtureName,accept};
 if (require.main===module) main(process.env,process.argv[2]).catch(e=>{
     console.error(e.message); process.exitCode=1;
 });

@@ -51,9 +51,14 @@ function pending(info, helpers) {
     const url="https://github.com/"+info.repository+"/actions/runs/"+info.run+"/artifacts/"+info.artifact;
     return [...warning, "> A reviewer needs to run this fixture in Roblox Studio and submit the client output.",
         "", centered([badge(info.theme,"download","Studio fixture","workflow.2","lu:Package",url)]), "",
-        "Open \`Transport.rbxlx\`, start **Server & Clients** with one client, then wait for \`NETWORKER_TRANSPORT_COMPLETE\` in the client Output. Post a new PR comment with all \`NETWORKER_TRANSPORT \` lines from that run:",
-        "", "\`\`\`\`text", "/benchmark studio submit "+info.run+" "+info.artifact, "", "\`\`\`text",
-        "PASTE OUTPUT HERE", "\`\`\`", "\`\`\`\`"].join("\n");
+        "Open `Transport.rbxlx` and start **Server & Clients** with one client.",
+        "",
+        "From a terminal in the extracted folder, run `node studio-log.cjs Transport.rbxlx.json`.",
+        "In the **server** Studio Command Bar, run:",
+        "", "```luau", "require(game.ReplicatedStorage.NetworkerTests.TransportBenchmark).start()", "```",
+        "",
+        "Save the output when the terminal prompts. Post a new PR comment with this command on the first line, then attach the saved .txt file on the next line:",
+        "", "```text", "/benchmark studio submit "+info.run+" "+info.artifact+" file", "```"].join("\n");
 }
 
 function restore(body, old, head, base, info, helpers, codecEvidence) {
