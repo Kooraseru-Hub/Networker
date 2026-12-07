@@ -29,6 +29,37 @@ function attempts(entries, prefix) {
     }).sort((a,b) => b.run - a.run || b.attempt - a.attempt);
 }
 
+function combine(evidence) {
+    const eligible = evidence.filter(row => row.spec && row.receipt.session);
+    const first = eligible.find(row => row.receipt.complete) ?? eligible[0];
+    if (!first) return null;
+    const {receipt, spec} = first;
+    const cohort = receipt.complete ? eligible.filter(row => row.receipt.complete &&
+        row.receipt.fixture === receipt.fixture && row.receipt.engine === receipt.engine) : [first];
+    const names = spec.series.map(row => row.name);
+    const series = names.map(name => ({name,samples:[]}));
+    const sessions = new Set();
+    const included = [];
+    let sampleCount = 0;
+
+    for (const row of cohort) {
+        if (sessions.has(row.receipt.session)) continue;
+        const byName = new Map(row.spec.series.map(entry => [entry.name,entry.samples]));
+        if (byName.size !== names.length || names.some(name => !byName.has(name))) {
+            throw Error("Studio session inventory disagrees with its fixture");
+        }
+        const size = names.reduce((sum,name) => sum + byName.get(name).length, 0);
+        if (sampleCount + size > 65536 || series.some(item => item.samples.length + byName.get(item.name).length > 16384))
+            break;
+        for (const item of series) item.samples.push(...byName.get(item.name));
+        sampleCount += size;
+        sessions.add(row.receipt.session);
+        included.push({session:row.receipt.session,run:row.entry.run,attempt:row.entry.attempt,digest:row.entry.digest});
+    }
+    if (!included.length) throw Error("Studio evidence exceeds chart capacity");
+    return {receipt, spec:{...spec,series}, included, cohortSize:new Set(cohort.map(row=>row.receipt.session)).size};
+}
+
 async function stage(store, pair, revision) {
     const {repository, pr, base, head} = pair;
     const prefix = ["benchmarks","studio","pr",pr,base,head].join("/");
@@ -36,6 +67,7 @@ async function stage(store, pair, revision) {
     if (!entries.length) return false;
     const temp = await fs.mkdtemp(path.join(os.tmpdir(),"networker-studio-publication-"));
     try {
+        const evidence = [];
         for (const entry of entries) {
             const file = path.join(temp, "evidence.json");
             await store.get(entry.key,file,entry.digest);
@@ -44,18 +76,20 @@ async function stage(store, pair, revision) {
             if (receipt?.repository !== repository || receipt.pr !== pr || receipt.base !== base || receipt.head !== head ||
                 receipt.submission?.run !== entry.run || receipt.submission?.attempt !== entry.attempt)
                 throw Error("Studio archive receipt does not match the merged benchmark pair");
-            const spec = chartSpec(receipt);
-            if (!receipt.complete || !spec) continue;
-            await fs.writeFile(path.join(temp,"comparison-extra.json"),JSON.stringify(spec)+"\n",{flag:"wx"});
-            execFileSync("bash",[template,temp,"extra"],{stdio:"inherit"});
-            await fs.copyFile(path.join(temp,"comparison-extra.svg"),path.join(staging,"studio.svg"));
-            await fs.writeFile(path.join(staging,"studio.json"),JSON.stringify({
-                revision, pr, base, head, engine:receipt.engine, run:entry.run, attempt:entry.attempt,
-                scope:receipt.scope, series:spec.series.map(row => row.name),
-            },null,2)+"\n",{flag:"wx"});
-            return true;
+            evidence.push({entry, receipt, spec:chartSpec(receipt)});
         }
-        return false;
+        const combined = combine(evidence);
+        if (!combined) return false;
+        const {receipt,spec,included,cohortSize} = combined;
+        await fs.writeFile(path.join(temp,"comparison-extra.json"),JSON.stringify(spec)+"\n",{flag:"wx"});
+        execFileSync("bash",[template,temp,"extra"],{stdio:"inherit"});
+        await fs.copyFile(path.join(temp,"comparison-extra.svg"),path.join(staging,"studio.svg"));
+        await fs.writeFile(path.join(staging,"studio.json"),JSON.stringify({
+            revision, pr, base, head, engine:receipt.engine, run:receipt.submission.run, attempt:receipt.submission.attempt,
+            scope:receipt.scope, series:spec.series.map(row => row.name), complete:receipt.complete,
+            fixture:receipt.fixture, sessions:included, comparableSessions:cohortSize,
+        },null,2)+"\n",{flag:"wx"});
+        return true;
     } finally {
         await fs.rm(temp,{recursive:true,force:true});
     }
@@ -82,10 +116,10 @@ async function main(env) {
     const published = await storage.withDrive(await storage.load(repository),repository,
         store => stage(store,{repository,pr:pull.number,base,head},revision),env);
     console.log(published ? "Staged verified Studio chart for generated main" :
-        "No complete Studio evidence for this accepted pair");
+        "No chartable Studio evidence for this accepted pair");
 }
 
-module.exports = {lookup, attempts};
+module.exports = {lookup, attempts, combine};
 if (require.main === module) main(process.env).catch(error => {
     console.error(error.message);
     process.exitCode = 1;
