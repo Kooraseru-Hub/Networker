@@ -68,13 +68,18 @@ function chartSpec(comparisons, options) {
     const rows = overview(summarize(comparisons, options)).filter(row => row.scope === "explicit-valid-payload-codec");
     if (!rows.length && options?.partial) return null;
     return {
-        version: 1,
-        categories: operations,
-        series: ["Networker", ...rows.map(row => display(row.rival))],
-        seriesColors: [null, ...rows.map(row => roster.seriesColors[row.rival] ?? null)],
-        panels: [{title: "Mixed payload / 2048 records", values: [
-            [1, 1], ...rows.map(row => [ratio(row.encode), ratio(row.decode)]),
-        ]}],
+        version: 3,
+        kind: "paired-bars",
+        title: "Mixed payload / 2048 records",
+        unit: "ns/record",
+        reference: "Networker",
+        panels: operations.map(name => ({
+            name,
+            rows: rows.map(row => {
+                const [reference, value] = row[name.toLowerCase()];
+                return {name: display(row.rival), value, reference};
+            }),
+        })),
     };
 }
 
@@ -123,7 +128,7 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, impor
     return [
         ...(links.length ? [centered(links), ""] : []),
         ...(image ? ['<p align="center"><img width="100%" src="' + esc(image) +
-            '" alt="Encode and decode time relative to each rival’s matched Networker sample"></p>', ""] : []),
+            '" alt="Encode and decode time for each rival and its matched Networker sample"></p>', ""] : []),
         '<p align="center">Mixed payload<br>2,048 records<br>Roblox <code>' + esc(engine) + '</code><br>8 paired trials</p>',
         '<p align="center">Networker / rival means (rival ÷ matched Networker).<br>Lower is faster.</p>',
         "",
