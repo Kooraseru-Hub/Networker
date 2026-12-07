@@ -115,7 +115,7 @@ jobs:
         if: steps.request.outputs.mode == 'submit'
         with:
           repository: Kooraseru-Hub/Template
-          ref: 8d7705501522e7ac710b60354efd4b5e86291dbe
+          ref: 781dc070e90344826b72974570cc1d413dfed5f2
           path: build/studio-template
           persist-credentials: false
       - name: Render Studio evidence with Template ECharts
@@ -160,7 +160,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Kooraseru-Hub/Template
-          ref: 8d7705501522e7ac710b60354efd4b5e86291dbe
+          ref: 781dc070e90344826b72974570cc1d413dfed5f2
           path: build/studio-template
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

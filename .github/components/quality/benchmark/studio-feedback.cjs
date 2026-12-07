@@ -88,10 +88,13 @@ function stats(trials) {
     const samples = trials.flatMap(trial => trial.values ?? []).sort((a, b) => a - b);
     if (!samples.length) return null;
     const mid = Math.floor(samples.length / 2);
+    const percentile = fraction => samples[Math.ceil(fraction * samples.length) - 1];
     return {
         count: samples.length,
         median: samples.length % 2 ? samples[mid] : samples[mid - 1] / 2 + samples[mid] / 2,
-        p95: samples[Math.ceil(0.95 * samples.length) - 1],
+        p95: percentile(0.95),
+        p99: percentile(0.99),
+        iqr: percentile(0.75) - percentile(0.25),
     };
 }
 
@@ -144,8 +147,10 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
         return [
             ["left", esc(Object.hasOwn(labels, row.id) ? labels[row.id] : display(row.id))],
             ["right", result ? format(result.count) : ""],
-            ["right", result ? format(result.median) : ""],
-            ["right", result ? format(result.p95) : ""],
+            ["right", result ? format(result.median / 1000) : ""],
+            ["right", result ? format(result.p95 / 1000) : ""],
+            ["right", result ? format(result.p99 / 1000) : ""],
+            ["right", result ? format(result.iqr / 1000) : ""],
             ["left", row.status === "failed" ? "Stopped at trial " + row.trials.length : "Measured"],
         ];
     });
@@ -171,11 +176,11 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
             historical ? ["Benchmark inputs match the current PR. The original revisions are listed below.",""] : []),
         ...(historical ? ["Fixture base `"+base+"` · candidate `"+head+"`",""] : []),
         ...(image ? ['<p align="center"><img width="100%" src="'+esc(image)+
-            '" alt="Studio median and P95 round-trip time relative to Networker source"></p>',"",
+            '" alt="Studio round-trip latency distribution in milliseconds"></p>',"",
         ] : []),
         '<p align="center">Reliable client-server round trip<br>Roblox Studio <code>'+esc(engine)+
             '</code></p>',
-        ...(image ? ['<p align="center">Ratios relative to Networker source. Lower is faster.</p>'] : []),
+        ...(image ? ['<p align="center">The preview shows Networker and the native control. Open report.html from the benchmark bundle to inspect every measured library.</p>'] : []),
         "",
         centered([
             badge(theme, "studio", complete ? "submitted" : "partial", complete ? "success.1" : "warning.1",
@@ -185,8 +190,8 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
         "<details>", "<summary>All measured workloads</summary>", "",
         `Studio RTT coverage: ${measuredCompetitors} of ${projects.length} competitors measured.`, "",
         ...(complete ? [] : ["Partial evidence. Timings from failed cases cover completed trials only.", ""]),
-        table(["Case", "Samples", "Median (µs)", "P95 (µs)", "Result"], rows),
-        ...(ratio && Number.isFinite(ratio) ? ["", "Candidate / source median: **" + format(ratio) + "×**. Lower is faster."] : []),
+        table(["Case", "Samples", "Median (ms)", "P95 (ms)", "P99 (ms)", "IQR (ms)", "Result"], rows),
+        ...(ratio && Number.isFinite(ratio) ? ["", "Candidate / source median: **" + format(ratio) + "×**. Descriptive result from one Studio session."] : []),
         "",
         "Submitted by `" + submission.actor + "`. Not independently executed by CI.",
         "", "</details>", "",
