@@ -56,12 +56,12 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
             BENCHMARK_HEAD:head,BENCHMARK_BUILDER:head};
         const mock = spec => {
             names.push(spec.name);
-            return {sources:new Map([["init.luau","return {}"]]),license:"fixture notice",
+            return {sources:new Map([["init.luau","return {}"],...spec.name === "ByteNetMax" ? [["replicated/values.luau", 'return "BytenetStorage", "BytenetStorage"']] : []]),license:"fixture notice",
                 dependencies:[{name:"Dependency",sources:new Map([["init.luau","return {}"]]),license:"dependency notice"}]};
         };
         const manifest = transport(output,mock,env,dir);
         const xml = fs.readFileSync(output,"utf8");
-        assert.deepEqual(names.sort(),["Comm","Red","Remo","RoExpress"]);
+        assert.deepEqual(names.sort(),["BitNet","Blink","BlinkBlox","BridgeNet2","ByteNet","ByteNetMax","Comm","FlameworkNetworking","Jolt","NetRay","Netty","Packet","QuickNet","RbxNet","Red","Remo","RoExpress","Satset","VirtualNet","Warp","Zap"]);
         assert.equal(manifest.base,base);
         assert.equal(manifest.head,head);
         assert.equal(manifest.placeSha256,createHash("sha256").update(xml).digest("hex"));
@@ -76,6 +76,7 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.match(xml,/RemoFixture/);
         assert.match(xml,/CommFixture/);
         assert.match(xml,/dependency notice/);
+        assert.match(xml,/ByteMaxStorage/);
         assert.deepEqual(transport(output,mock,env,dir),manifest);
         const partial = transport(output,spec => {
             if (spec.name === "Red") throw Error("test failed import");

@@ -58,11 +58,12 @@ test("accepted workflow rechecks the role and current pair before building the S
     assert.match(review,/uses: \.\/\.github\/workflows\/benchmark-access\.yml/);
     assert.match(review,/if: needs\.benchmark-access\.outputs\.allowed == 'true'/);
     assert.doesNotMatch(review,/queue-benchmark|auto\.cjs dispatch/);
-    const measure=bench.split("\n  fixture:")[1];
+    const measure=bench.split("\n  fixture:")[1].split("\n  measure:")[0];
     assert.doesNotMatch(measure,/environment:|git (checkout|switch)|APP_PRIVATE_KEY/);
     assert.match(measure,/access\.cjs require[\s\S]*current\.sh[\s\S]*git fetch --no-tags origin "refs\/pull\/\$BENCHMARK_PR\/head"/);
     assert.match(measure,/env -u GH_TOKEN node tests\/studio\/transport\.cjs/);
-    assert.doesNotMatch(bench+review,/ROBLOX(?:_TEST)?_API_KEY|RCLONE_OAUTH/);
+    assert.doesNotMatch(measure,/ROBLOX(?:_TEST)?_API_KEY|RCLONE_OAUTH/);
+    assert.match(bench,/inputs\.lane == 'codec'[\s\S]*access\.cjs require[\s\S]*paired\.cjs/);
     assert.match(review,/STUDIO_FIXTURE_ARTIFACT: \$\{\{ needs\.pr-benchmark\.outputs\.fixture \}\}/);
     const gates=fs.readFileSync(".github/components/quality/benchmark/current.sh","utf8");
     assert.match(gates,/\.head\.repo\.full_name == \$repo/);

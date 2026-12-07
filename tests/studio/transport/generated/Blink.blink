@@ -1,0 +1,5 @@
+option ServerOutput = "./BlinkServer.luau"
+option ClientOutput = "./BlinkClient.luau"
+option RemoteScope = "NetworkerBenchmarkBlink"
+event Ping { From: Client, Type: Reliable, Call: ManyAsync, Data: u32 }
+event Pong { From: Server, Type: Reliable, Call: ManyAsync, Data: u32 }

@@ -8,13 +8,15 @@ const path = require("node:path");
 const {fetchPackage, instance, moduleTree, packageInstances} = require("../network/benchmarks/imports.cjs");
 const {competitors} = require("../network/benchmarks/competitors.json");
 
+const {fetchStudioPackage} = require("./transport-packages.cjs");
+
 const root = path.resolve(__dirname, "../..");
 const owned = "source/Networker/";
 const sha = /^[a-f0-9]{40}$/;
 const schemaVersion = 1, fixtureVersion = 1, scope = "studio-reliable-round-trip";
-const targets = ["Red", "Remo", "Comm", "RoExpress"];
-const cases = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", ...targets]
-    .map(id => ({id, trials:8, samples:32, unit:"us"}));
+const pins = competitors.filter(spec => spec.kind !== "engine");
+const libraries = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", ...pins.map(pin => pin.name)];
+const cases = libraries.map(id => ({id, trials:8, samples:32, unit:"us"}));
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const source = (name, code) => instance(name, {head:code, children:new Map()});
 const container = (kind, name, children) => '<Item class="' + kind + '"><Properties><string name="Name">' +
@@ -57,15 +59,18 @@ function identity(env, directory) {
     return {version:1,schemaVersion,fixtureVersion,repository,pr,base,head,builder,scope,cases};
 }
 
-function transport(output, fetch = fetchPackage, env = process.env, directory = root) {
+function fetchProvider(pin, directory) {
+    return pin.asset ? fetchStudioPackage(pin, directory) : fetchPackage(pin,directory);
+}
+
+function transport(output, fetch = fetchProvider, env = process.env, directory = root) {
     const manifest = identity(env,directory);
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), "networker-transport-"));
     try {
-        const pins = targets.map(name => {
-            const pin = competitors.find(spec => spec.name === name);
-            if (!pin?.import || !sha.test(pin.revision)) throw Error("Missing Studio package pin: " + name);
-            return pin;
-        });
+        for (const pin of pins) {
+            if (!(pin.import && sha.test(pin.revision) || pin.asset))
+                throw Error("Missing Studio package pin: " + pin.name);
+        }
         const packages = pins.map(spec => {
             const {name} = spec;
             let imported;
@@ -75,15 +80,24 @@ function transport(output, fetch = fetchPackage, env = process.env, directory = 
                 console.warn(name + " fixture unavailable: " + (error.code || error.name || "import error"));
                 return source(name + "FixtureError", 'return "Pinned package could not be prepared"');
             }
+            if (name === "ByteNetMax") {
+                // ByteNet and ByteNet Max publish identical folder names. Isolate only the
+                // fixture's replication identity and preserve all data and scheduling paths.
+                const file = "replicated/values.luau";
+                const code = imported.sources.get(file);
+                if (code?.split('"BytenetStorage"').length !== 3)
+                    throw Error("Unexpected ByteNet Max replication folder contract");
+                imported.sources.set(file, code.replaceAll('"BytenetStorage"', '"ByteMaxStorage"'));
+            }
             const notices = [imported, ...imported.dependencies].map((dep, index) => source("License" + index,
                 "return " + JSON.stringify(dep.license))).join("");
             return packageInstances(name, imported) + container("Folder", name + "Licenses", notices);
         }).join("");
-        manifest.pins = Object.fromEntries(pins.map(pin => [pin.name, {repository:pin.repository,revision:pin.revision,
-            dependencies:(pin.import.dependencies ?? []).map(({name,repository,revision}) => ({name,repository,revision}))}]));
+        manifest.pins = Object.fromEntries(pins.map(pin => [pin.name, {repository:pin.repository,revision:pin.revision,release:pin.release,assetDigest:pin.asset?.digest,
+            dependencies:(pin.import?.dependencies ?? []).map(({name,repository,revision}) => ({name,repository,revision}))}]));
         const modules = instance("NetworkerBase",moduleTree(readModules(manifest.base,directory))) +
             instance("NetworkerCandidate",moduleTree(readModules(manifest.head,directory))) + packages;
-        const driver = container("Folder","NetworkerTests",source("TransportBenchmark",
+        const driver = container("Folder","NetworkerTests",source("TransportLibraries","return "+JSON.stringify(libraries).replace("[","{").replace("]","}"))+source("TransportBenchmark",
             fs.readFileSync(path.join(__dirname,"transport","Driver.luau"),"utf8")));
         const workspace = '<Item class="Workspace"><Properties><string name="Name">Workspace</string><token name="UseNewLuauTypeSolver">2</token></Properties></Item>';
         const client = container("StarterPlayer","StarterPlayer",

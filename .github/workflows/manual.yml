@@ -144,9 +144,32 @@ jobs:
       contents: read
       pull-requests: read
     with:
+      lane: studio
       pr: ${{ format('{0}', inputs.pr) }}
       base: ${{ needs.benchmark-access.outputs.base }}
       head: ${{ needs.benchmark-access.outputs.head }}
+  codec-benchmark:
+    name: Measure PR codecs
+    needs: benchmark-access
+    if: inputs.target == 'pr-benchmark' && needs.benchmark-access.outputs.allowed == 'true'
+    concurrency:
+      group: codec-benchmark-${{ inputs.pr }}
+      queue: max
+      cancel-in-progress: false
+    uses: ./.github/workflows/pr-benchmark.yml
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    with:
+      lane: codec
+      pr: ${{ format('{0}', inputs.pr) }}
+      base: ${{ needs.benchmark-access.outputs.base }}
+      head: ${{ needs.benchmark-access.outputs.head }}
+    secrets:
+      ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+      RCLONE_OAUTH: ${{ secrets.RCLONE_OAUTH }}
+      RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
   preview-pr-summary:
     name: Preview PR summary without posting
     if: inputs.target == 'preview-pr-summary'

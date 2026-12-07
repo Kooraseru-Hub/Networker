@@ -106,9 +106,10 @@ test("persistent storage is an explicit accepted-branch operation, not a prerequ
  assert.doesNotMatch(review.replace(benchmark,""),/RCLONE_OAUTH|RCLONE_CLIENT_SECRET/);
  assert.match(benchmark,/needs: \[resolve, benchmark-access\][\s\S]*allowed == 'true'/);
  const runner=workflow("pr-benchmark");
- assert.match(runner,/if: github\.ref_name == github\.event\.repository\.default_branch/);
- assert.doesNotMatch(runner,/RCLONE_OAUTH|RCLONE_CLIENT_SECRET|secrets: inherit|ref: \$\{\{ inputs\.head/);
- assert.doesNotMatch(benchmark,/secrets\./);
+ assert.match(runner,/if: inputs\.lane == 'codec' && github\.ref_name == github\.event\.repository\.default_branch/);
+ assert.doesNotMatch(runner.split("\n  fixture:")[1].split("\n  measure:")[0],/RCLONE_OAUTH|RCLONE_CLIENT_SECRET|ROBLOX_API_KEY/);
+ assert.doesNotMatch(runner,/secrets: inherit|ref: \$\{\{ inputs\.head/);
+ assert.doesNotMatch(benchmark.split("\n  codec-benchmark:")[0],/secrets\./);
  const studio=workflow("studio-benchmark");
  const validation=studio.indexOf("studio-submission.cjs validate");
  const persistence=studio.indexOf("studio-submission.cjs persist");
@@ -134,7 +135,7 @@ test("external publication has explicit confirmation and protected credential jo
  const review=workflow("review");
  const benchmark=review.split("\n  pr-benchmark:\n")[1].split("\n  preview:\n")[0];
  assert.doesNotMatch(review.replace(benchmark,""),/secrets\.(ROBLOX_API_KEY|DEVFORUM_USER_API_KEY)/);
- assert.doesNotMatch(benchmark,/ROBLOX_API_KEY/);
+ assert.doesNotMatch(benchmark.split("\n  codec-benchmark:")[0],/ROBLOX_API_KEY/);
  assert.doesNotMatch(benchmark,/DEVFORUM_USER_API_KEY|secrets: inherit/);
 });
 
@@ -154,7 +155,11 @@ test("trusted summary and preview writers use the same scoped App identity",()=>
 test("automatic benchmark credentials are confined to a protected accepted-source reusable job",()=>{
  const source=workflow("source");
  const benchmark=source.split("\n  benchmark:\n")[1].split("\n  report:\n")[0];
- const remaining=source.replace("\n  benchmark:\n"+benchmark,"");
+ const promotion=source.split("\n  benchmark-publication:\n")[1].split("\n  benchmark:\n")[0];
+ const remaining=source.replace("\n  benchmark:\n"+benchmark,"").replace(promotion,"");
+ assert.match(promotion,/needs: \[required, benchmark\]/);
+ assert.match(promotion,/RCLONE_OAUTH: \$\{\{ secrets\.RCLONE_OAUTH \}\}/);
+ assert.doesNotMatch(promotion,/ROBLOX_API_KEY/);
  assert.match(source,/^  push:\n    branches: \[source\]/m);
  assert.match(benchmark,/needs: required/);
  assert.match(benchmark,/if: github\.ref_name == github\.event\.repository\.default_branch/);

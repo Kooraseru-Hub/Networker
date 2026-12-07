@@ -9,12 +9,41 @@ const Players = game:GetService("Players")
 const RunService = game:GetService("RunService")
 const Storage = game:GetService("ReplicatedStorage")
 const load: (ModuleScript) -> any = require
-const libraries = {"NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", "Red", "Remo", "Comm", "RoExpress"}
+const libraries: {string} = load(assert(script.Parent:FindFirstChild("TransportLibraries")) :: ModuleScript)
 
 type Wire = {
 	Send: (Player?, number) -> (),
 	Listen: ((Player?, number) -> ()) -> (),
 }
+
+type RemoteStyle = {
+	FireClient: (RemoteStyle, Player, number) -> (),
+	FireServer: (RemoteStyle, number) -> (),
+	OnServerEvent: {Connect: (any, (Player?, number) -> ()) -> ()},
+	OnClientEvent: {Connect: (any, (number) -> ()) -> ()},
+}
+
+local endpointName = "TransportBenchmark"
+
+--- Adapt libraries with Roblox-style event methods without bypassing their transport.
+local function remoteWire(event: RemoteStyle): Wire
+	if RunService:IsServer() then
+		return {
+			Send = function(player, value) event:FireClient(assert(player), value) end,
+			Listen = function(callback) event.OnServerEvent:Connect(callback) end,
+		}
+	end
+	return {
+		Send = function(_, value) event:FireServer(value) end,
+		Listen = function(callback)
+			event.OnClientEvent:Connect(function(value) callback(nil, value) end)
+		end,
+	}
+end
+
+local function provider(name: string): any
+	return load(assert(Storage:FindFirstChild(name)) :: ModuleScript)
+end
 
 --- Mount the normal reliable networking path on either side of the playtest.
 local function open(name: string): Wire
@@ -148,6 +177,241 @@ local function open(name: string): Wire
 		}
 	end
 
+	if name == "QuickNet" then
+		const quick = provider(name)
+		return remoteWire(quick:register(endpointName, quick.Data.NumberU32))
+	end
+
+	if name == "BitNet" then
+		const bitnet = provider(name)({})
+		return remoteWire(bitnet.event({Args = bitnet.types.tuple(bitnet.types.u32)}))
+	end
+
+	if name == "Jolt" then
+		const jolt = provider(name)
+		if RunService:IsServer() then
+			const channel = jolt.Server(endpointName)
+			return {
+				Send = function(player, value) channel:Fire(assert(player), value) end,
+				Listen = function(callback) channel:Connect(callback) end,
+			}
+		end
+		const channel = jolt.Client(endpointName)
+		return {
+			Send = function(_, value) channel:Fire(value) end,
+			Listen = function(callback)
+				channel:Connect(function(value: number) callback(nil, value) end)
+			end,
+		}
+	end
+
+	if name == "ByteNet" or name == "ByteNetMax" then
+		const library = provider(name)
+		const packet = library.defineNamespace(endpointName, function()
+			return {Echo = library.definePacket({value = library.uint32, reliabilityType = "reliable"})}
+		end).Echo
+		return {
+			Send = function(player, value)
+				if player then packet.sendTo(value, player) else packet.send(value) end
+			end,
+			Listen = function(callback)
+				packet.listen(function(value: number, player: Player?) callback(player, value) end)
+			end,
+		}
+	end
+
+	if name == "Satset" then
+		const library = provider(name)
+		library.start()
+		const packet = library.definePacket({name = endpointName, schema = {sequence = library.Types.u32}})
+		return {
+			Send = function(player, value)
+				const data = {sequence = value}
+				if player then packet:fireClient(player, data) else packet:fireServer(data) end
+			end,
+			Listen = function(callback)
+				packet:listen(function(data: {sequence: number}, player: Player?) callback(player, data.sequence) end)
+			end,
+		}
+	end
+
+	if name == "Warp" then
+		const library = provider(name)
+		if RunService:IsServer() then
+			const server = library.Server()
+			return {
+				Send = function(player, value) server.Fire(endpointName, true, assert(player), value) end,
+				Listen = function(callback) server.Connect(endpointName, callback) end,
+			}
+		end
+		const client = library.Client()
+		return {
+			Send = function(_, value) client.Fire(endpointName, true, value) end,
+			Listen = function(callback)
+				client.Connect(endpointName, function(value: number) callback(nil, value) end)
+			end,
+		}
+	end
+
+	if name == "Zap" or name == "Blink" or name == "BlinkBlox" then
+		const network = provider(name)
+		if RunService:IsServer() then
+			return {
+				Send = function(player, value) network.Pong.Fire(assert(player), value) end,
+				Listen = function(callback) network.Ping.On(callback) end,
+			}
+		end
+		return {
+			Send = function(_, value) network.Ping.Fire(value) end,
+			Listen = function(callback)
+				network.Pong.On(function(value: number) callback(nil, value) end)
+			end,
+		}
+	end
+
+	if name == "BridgeNet2" then
+		const bridge = provider(name).ReferenceBridge(endpointName)
+		if RunService:IsServer() then
+			return {
+				Send = function(player, value) bridge:Fire(assert(player), value) end,
+				Listen = function(callback) bridge:Connect(callback) end,
+			}
+		end
+		return {
+			Send = function(_, value) bridge:Fire(value) end,
+			Listen = function(callback)
+				bridge:Connect(function(value: number) callback(nil, value) end)
+			end,
+		}
+	end
+
+	if name == "Packet" then
+		const packet = provider(name)
+		const endpoint = packet(endpointName, packet.NumberU32)
+		if RunService:IsServer() then
+			return {
+				Send = function(player, value) endpoint:FireClient(assert(player), value) end,
+				Listen = function(callback) endpoint.OnServerEvent:Connect(callback) end,
+			}
+		end
+		return {
+			Send = function(_, value) endpoint:Fire(value) end,
+			Listen = function(callback)
+				endpoint.OnClientEvent:Connect(function(value: number) callback(nil, value) end)
+			end,
+		}
+	end
+
+	if name == "FlameworkNetworking" then
+		const server = RunService:IsServer()
+		const incoming, outgoing = if server then "Ping" else "Pong", if server then "Pong" else "Ping"
+		const event = provider(name)("NetworkerBenchmarkFlamework")
+		const function isU32(value: unknown): boolean
+			return type(value) == "number" and value >= 0 and value <= 4294967295 and value % 1 == 0
+		end
+		const metadata = {
+			incomingIds = {incoming}, outgoingIds = {outgoing}, namespaceIds = {},
+			incomingUnreliable = {}, outgoingUnreliable = {},
+			incoming = {[incoming] = {{isU32}}}, namespaces = {},
+		}
+		if server then
+			const handler = event:createServer({}, metadata)
+			return {
+				Send = function(player, value) handler.Pong:fire(assert(player), value) end,
+				Listen = function(callback) handler.Ping:connect(callback) end,
+			}
+		end
+		const handler = event:createClient({}, metadata)
+		return {
+			Send = function(_, value) handler.Ping:fire(value) end,
+			Listen = function(callback)
+				handler.Pong:connect(function(value: number) callback(nil, value) end)
+			end,
+		}
+	end
+
+	if name == "RbxNet" then
+		const net = provider(name)
+		const endpoints = net.CreateDefinitions({
+			BenchmarkPing = net.Definitions.ClientToServerEvent(),
+			BenchmarkPong = net.Definitions.ServerToClientEvent(),
+		})
+		if RunService:IsServer() then
+			const ping, pong = endpoints.Server:Get("BenchmarkPing"), endpoints.Server:Get("BenchmarkPong")
+			return {
+				Send = function(player, value) pong:SendToPlayer(assert(player), value) end,
+				Listen = function(callback) ping:Connect(callback) end,
+			}
+		end
+		const ping, pong = endpoints.Client:Get("BenchmarkPing"), endpoints.Client:Get("BenchmarkPong")
+		return {
+			Send = function(_, value) ping:SendToServer(value) end,
+			Listen = function(callback)
+				pong:Connect(function(value: number) callback(nil, value) end)
+			end,
+		}
+	end
+
+	if name == "Netty" then
+		const netty = provider(name).Netty
+		if RunService:IsServer() then
+			const server = netty.Server
+			return {
+				Send = function(player, value) server.FireClient(assert(player), endpointName, value) end,
+				Listen = function(callback)
+					server.RegisterEvent(endpointName, callback)
+					server.Start()
+				end,
+			}
+		end
+		const client = netty.Client
+		return {
+			Send = function(_, value) client.FireServer(endpointName, value) end,
+			Listen = function(callback)
+				client.RegisterEvent(endpointName, function(value: number) callback(nil, value) end)
+				client.Start()
+			end,
+		}
+	end
+
+	if name == "VirtualNet" then
+		const library = provider(name)
+		const packet = library.packet(endpointName, "u32", {lane = "reliable"})
+		if RunService:IsServer() then
+			return {
+				Send = function(player, value) packet.send(assert(player), value) end,
+				Listen = function(callback) packet.on(callback) end,
+			}
+		end
+		return {
+			Send = function(_, value) packet.send(value) end,
+			Listen = function(callback)
+				packet.on(function(value: number) callback(nil, value) end)
+			end,
+		}
+	end
+
+	if name == "NetRay" then
+		const library = provider(name)
+		if RunService:IsServer() then
+			const event = library:RegisterEvent(endpointName)
+			return {
+				Send = function(player, value) event:FireClient(assert(player), {sequence = value}) end,
+				Listen = function(callback)
+					event:OnEvent(function(player: Player, data: {sequence: number}) callback(player, data.sequence) end)
+				end,
+			}
+		end
+		const event = assert(library:GetEvent(endpointName))
+		return {
+			Send = function(_, value) event:FireServer({sequence = value}) end,
+			Listen = function(callback)
+				event:OnEvent(function(data: {sequence: number}) callback(nil, data.sequence) end)
+			end,
+		}
+	end
+
+	assert(name == "Red", "Unknown transport adapter")
 	-- Red's public Event API carries the same numeric payload as Networker.
 	const group = assert(Storage:FindFirstChild("RedFixture"))
 	const Red = load(assert(group:FindFirstChild("Red")) :: ModuleScript)
@@ -230,7 +494,7 @@ local function measure(state: Receiver, trial: number): {number}
 		if index > 8 then
 			const elapsed = (state.receivedAt - started) * 1e6
 			assert(elapsed > 0, "non-positive round-trip time")
-			table.insert(samples, elapsed)
+			table.insert(samples, math.max(1, math.round(elapsed)))
 		end
 	end
 
