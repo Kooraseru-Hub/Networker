@@ -9,7 +9,7 @@ test("benchmark diagrams are the only accepted-source writer for Networker's gen
     const config = fs.readFileSync("config/targets.toml", "utf8");
     assert.match(config, /\[github\.source_publication\][^[]*targets = \["releases"\]/);
     const automatic = job("source", "benchmark-publication");
-    assert.match(automatic, /needs: \[required, benchmark\]/);
+    assert.match(automatic, /needs: \[required, benchmark, destinations\]/);
     assert.match(automatic, /mode: artifact/);
     assert.match(automatic, /RCLONE_OAUTH:/);
     assert.doesNotMatch(automatic, /ROBLOX_API_KEY/);

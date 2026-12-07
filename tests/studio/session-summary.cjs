@@ -7,7 +7,7 @@ function median(values) {
 }
 
 function summarizeSession(result) {
-    if (result.fixtureVersion !== 2) return null;
+    if (result.fixtureVersion < 2) return null;
     const successful = id => result.cases.find(row => row.id === id)?.trials.filter(trial => trial.values) ?? [];
     const base = new Map(successful("NetworkerBase").map(trial => [trial.trial, median(trial.values)]));
     const paired = successful("NetworkerCandidate").flatMap(trial => {
@@ -31,7 +31,17 @@ function summarizeSession(result) {
         controlBlocks: controls.filter(control => Math.abs(control.medianMs - controlCenter) >= Math.max(5, controlCenter * 0.2)),
         incompleteControl: controls.length !== 8,
     };
-    return {session: result.session, engine: result.engine,
+    const bursts = result.fixtureVersion === 3 ? result.cases.map(({id,trials}) => ({
+        id,
+        workloads: [16,64].map(messages => {
+            const blocks = trials.flatMap(trial => (trial.bursts ?? []).filter(row => row.messages === messages));
+            const rates = blocks.filter(row => row.status === "measured").map(row => row.messages / row.seconds);
+            return {messages, attempted:blocks.length, completed:rates.length,
+                medianEchoesPerSecond:rates.length ? median(rates) : null,
+                incomplete:blocks.filter(row => row.status !== "measured")};
+        }),
+    })) : undefined;
+    return {session: result.session, engine: result.engine, bursts,
         paired, medianDifferenceMs: paired.length ? median(paired.map(pair => pair.differenceMs)) : null,
         controls, unstable,
         interpretation: "Descriptive paired block summaries from one session. All valid observations remain in the evidence."};

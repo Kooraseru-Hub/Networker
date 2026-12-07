@@ -108,6 +108,7 @@ jobs:
       contents: read
     outputs:
       targets: ${{ steps.plan.outputs.targets }}
+      benchmarks: ${{ steps.plan.outputs.benchmarks }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -131,8 +132,8 @@ jobs:
       confirmed: true
   benchmark-publication:
     name: Benchmark diagrams
-    needs: [required, benchmark]
-    if: github.ref_name == github.event.repository.default_branch
+    needs: [required, benchmark, destinations]
+    if: github.ref_name == github.event.repository.default_branch && needs.destinations.outputs.benchmarks == 'true'
     uses: ./.github/workflows/benchmark-diagrams.yml
     permissions:
       contents: write
@@ -145,8 +146,8 @@ jobs:
       RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
   benchmark:
     name: Benchmark
-    needs: required
-    if: github.ref_name == github.event.repository.default_branch
+    needs: [required, destinations]
+    if: github.ref_name == github.event.repository.default_branch && needs.destinations.outputs.benchmarks == 'true'
     uses: ./.github/workflows/benchmark.yml
     permissions:
       contents: read

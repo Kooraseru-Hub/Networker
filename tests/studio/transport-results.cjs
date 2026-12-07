@@ -36,8 +36,22 @@ function checkContext(record, blocks, previous) {
     return {index, elapsed};
 }
 
+function checkBursts(record, sizes) {
+    if (record.error !== undefined && record.bursts === undefined) return;
+    if (!Array.isArray(record.bursts) || record.bursts.length !== sizes.length || record.error !== undefined ||
+        record.bursts.some((row, index) => row?.messages !== sizes[index] ||
+            !Number.isInteger(row.echoed) || row.echoed < 0 || row.echoed > row.messages ||
+            !["measured", "adapter-error", "incomplete", "adapter-timeout"].includes(row.status) ||
+            !Number.isFinite(row.seconds) || row.seconds < 0 ||
+            (row.status === "measured" && (row.echoed !== row.messages || row.seconds <= 0)) ||
+            (row.status === "incomplete" && (row.echoed >= row.messages || row.seconds <= 0)) ||
+            (row.status === "adapter-timeout" && (row.echoed !== 0 || row.seconds !== 0)))) {
+        throw Error("Invalid reliable burst observations");
+    }
+}
+
 function parse(log, manifest) {
-    if (manifest?.version !== 1 || manifest.schemaVersion !== 1 || ![1, 2].includes(manifest.fixtureVersion) ||
+    if (manifest?.version !== 1 || manifest.schemaVersion !== 1 || ![1, 2, 3].includes(manifest.fixtureVersion) ||
         manifest.scope !== scope || !digest.test(manifest.fixture || "") || !Array.isArray(manifest.cases) ||
         !manifest.cases.length || !manifest.cases.every(spec => name.test(spec?.id || "") &&
             spec.trials === 8 && spec.samples === (manifest.fixtureVersion === 1 ? 32 : 16) && spec.unit === "us") ||
@@ -46,7 +60,10 @@ function parse(log, manifest) {
 
     const rows = new Map(manifest.cases.map(spec => [spec.id, []]));
     const specs = new Map(manifest.cases.map(spec => [spec.id, spec]));
-    const blocks = manifest.fixtureVersion === 2 ? schedule(manifest) : null;
+    const blocks = manifest.fixtureVersion >= 2 ? schedule(manifest) : null;
+    const burstSizes = manifest.fixtureVersion === 3 ? manifest.execution.bursts : null;
+    if (manifest.fixtureVersion === 3 && JSON.stringify(burstSizes) !== "[16,64]")
+        throw Error("Invalid reliable burst workload");
     let session, engine, previous = {index: 0, elapsed: 0};
     for (const line of log.split(/\r?\n/)) {
         const offset = line.indexOf(marker);
@@ -70,8 +87,9 @@ function parse(log, manifest) {
                 !Array.isArray(record.values) || record.values.length !== specs.get(record.id).samples || !record.values.every(positive)))
             throw Error("Invalid transport trial for " + record.id);
         if (blocks) previous = checkContext(record, blocks, previous);
+        if (burstSizes) checkBursts(record, burstSizes);
         const evidence = failed ? {trial:record.trial,error:record.error} : {trial:record.trial,values:record.values};
-        trials.push(blocks ? {...evidence, context: record.context} : evidence);
+        trials.push(blocks ? {...evidence, context: record.context, ...(burstSizes && record.bursts ? {bursts:record.bursts} : {})} : evidence);
     }
     if (!session) throw Error("No live transport results found");
     if ([...rows.values()].some(trials => !trials.length || (!trials.at(-1).error && trials.length !== 8)))

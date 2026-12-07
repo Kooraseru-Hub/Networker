@@ -14,7 +14,7 @@ const {schedule, trials, samples} = require("./transport/schedule.cjs");
 const root = path.resolve(__dirname, "../..");
 const owned = "source/Networker/";
 const sha = /^[a-f0-9]{40}$/;
-const schemaVersion = 1, fixtureVersion = 2, scope = "studio-reliable-round-trip";
+const schemaVersion = 1, fixtureVersion = 3, scope = "studio-reliable-round-trip";
 const pins = competitors.filter(spec => spec.kind !== "engine");
 const libraries = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", ...pins.map(pin => pin.name)];
 const cases = libraries.map(id => ({id, trials, samples, unit:"us"}));
@@ -58,7 +58,7 @@ function identity(env, directory) {
         base === head || git(["rev-parse","HEAD"],directory).trim() !== builder)
         throw Error("Expected an exact same-repository PR pair and checked-out trusted builder");
     return {version:1,schemaVersion,fixtureVersion,repository,pr,base,head,builder,scope,cases,
-        execution:schedule(libraries, [repository, pr, base, head, builder].join("/"))};
+        execution:{...schedule(libraries, [repository, pr, base, head, builder].join("/")), bursts:[16,64]}};
 }
 
 function fetchProvider(pin, directory) {
@@ -101,7 +101,7 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
             instance("NetworkerCandidate",moduleTree(readModules(manifest.head,directory))) + packages;
         const blocks = JSON.stringify(manifest.execution.blocks).replaceAll("[", "{").replaceAll("]", "}");
         const execution = "return {blocks=" + blocks + ", warmup=" + manifest.execution.warmup +
-            ", samples=" + manifest.execution.samples + "}";
+            ", samples=" + manifest.execution.samples + ", bursts={" + manifest.execution.bursts.join(",") + "}}";
         const driver = container("Folder","NetworkerTests",source("TransportLibraries","return "+JSON.stringify(libraries).replace("[","{").replace("]","}"))+
             source("TransportSchedule", execution) + source("TransportBenchmark",
             fs.readFileSync(path.join(__dirname,"transport","Driver.luau"),"utf8")));

@@ -239,7 +239,7 @@
       "provider": "git-source",
       "options": {
         "repository": "Kooraseru-Hub/.github",
-        "commit": "542668d0fa750c6df82751a8bc53e27d4ba8aca2",
+        "commit": "adf8d62e1eecea74a6eee56788ea7b576bfea0f5",
         "sourcePath": "rules",
         "packagePath": "packages/organization-rules"
       }

@@ -1,8 +1,8 @@
 -- source/Networker/Types/vector2.luau
 --!strict
 
-const Values = require("../Internal/Value")
-const NativeBuffer = require("../Internal/NativeBuffer")
+const Values = require("@NetworkerInternal/Value")
+const NativeBuffer = require("@NetworkerInternal/NativeBuffer")
 
 type Value = Values.Value
 
