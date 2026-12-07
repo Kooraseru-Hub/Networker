@@ -30,6 +30,8 @@
     "dynamic.mixed-flat.bytes",
     "dynamic.mixed-nested.encode_ns",
     "dynamic.mixed-nested.decode_ns",
-    "dynamic.mixed-nested.bytes"
+    "dynamic.mixed-nested.bytes",
+    "dynamic.roundtrip-16.ns",
+    "dynamic.roundtrip-1024.ns"
   ]
 }
