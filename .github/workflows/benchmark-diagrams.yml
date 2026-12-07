@@ -63,7 +63,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Kooraseru-Hub/Template
-          ref: 781dc070e90344826b72974570cc1d413dfed5f2
+          ref: e164cdd4ad458d554e8fe15b69160b600b55dd6c
           path: build/studio-template
           persist-credentials: false
       - name: install the shared benchmark renderer and theme
