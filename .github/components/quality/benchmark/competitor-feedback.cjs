@@ -45,8 +45,11 @@ async function publish(primary, extra, env, api, owned, theme) {
     const prefix = "/repos/" + repository;
     const current = async () => {
         const p = await api("GET",prefix + "/pulls/" + pr,undefined,false,env.GH_READ_TOKEN);
-        return p?.state === "open" && p.head?.sha === head && p.base?.sha === base &&
-            p.base?.ref === env.CI_DEFAULT_BRANCH && p.base?.repo?.full_name === repository && p.head?.repo?.full_name === repository;
+        if (p?.state !== "open" || p.draft !== false || p.head?.sha !== head ||
+            p.base?.ref !== env.CI_DEFAULT_BRANCH || p.base?.repo?.full_name !== repository ||
+            p.head?.repo?.full_name !== repository) return false;
+        const ref = await api("GET",prefix + "/git/ref/heads/" + encodeURIComponent(p.base.ref),undefined,false,env.GH_READ_TOKEN);
+        return ref?.object?.sha === base;
     };
     if (!await current()) return;
     const pairedMarker = "<!-- scaffold-pr-benchmark:v1 " + head + " " + base + " " + run + " -->";
