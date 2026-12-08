@@ -2,7 +2,7 @@
 
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
-const {fixture,script} = require("../../.github/components/quality/benchmark/competitors-pr.cjs");
+const {fixture,script,measureImports} = require("../../.github/components/quality/benchmark/competitors-pr.cjs");
 const {summarize,report,chartSpec,prReport} = require("../../.github/components/quality/benchmark/competitor-report.cjs");
 const {restore,publish} = require("../../.github/components/quality/benchmark/competitor-feedback.cjs");
 const {parseCodec,engine,competitors,prCompetitors} = require("../network/benchmarks/codec-results.cjs");
@@ -211,4 +211,26 @@ test("accepted-source codec runs keep measuring after an isolated provider failu
     assert.equal(result.cases.find(row => row.name === "Warp").status, "failed");
     assert.equal(result.cases.find(row => row.name === "BridgeNet2").status, "unavailable");
     assert.equal(result.comparisons.length, comparisonCompetitors.length - 1);
+});
+
+test("PR imports retry only a mismatched engine and validate the fresh task nonce", async () => {
+    const calls = [];
+    const session = {
+        async runTask(bytes, code) {
+            const nonce = /[a-f0-9]{32}/.exec(code)[0];
+            calls.push({name: bytes, nonce});
+            if (bytes === "ByteNet-import" && calls.filter(call => call.name === bytes).length === 1)
+                return ["BENCHMARK_ENGINE older.1"];
+            const matrix = require("../network/benchmarks/import-matrix.cjs");
+            const prefix = "IMPORT_" + nonce + " ";
+            const rows = ["COLD 0.001", ...matrix.counts.map(count => "WARM " + count + " 0.001"), "COMPLETE"];
+            return ["BENCHMARK_ENGINE " + engineId, ...rows.map(row => prefix + row)];
+        },
+    };
+    const rows = await measureImports(session, name => name, engineId, head, {destination:{},placeVersion:"17"}, base);
+    const bytenet = calls.filter(call => call.name === "ByteNet-import");
+    assert.equal(bytenet.length, 2);
+    assert.notEqual(bytenet[0].nonce, bytenet[1].nonce);
+    assert.equal(calls.length, rows.length + 1);
+    assert.equal(rows.find(row => row.name === "ByteNet").status, "measured");
 });

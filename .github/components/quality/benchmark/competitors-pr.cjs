@@ -7,6 +7,7 @@ const {execFileSync} = require("node:child_process");
 const path = require("node:path");
 const {fetchPackage,moduleTree} = require("../../../../tests/network/benchmarks/imports.cjs");
 const {comparisonCompetitors: competitors,parseCodec,engine} = require("../../../../tests/network/benchmarks/codec-results.cjs");
+const {measureOnEngine} = require("../../../../tests/network/benchmarks/cloud.cjs");
 const ImportMatrix = require("../../../../tests/network/benchmarks/import-matrix.cjs");
 const {competitors: pins} = require("../../../../tests/network/benchmarks/competitors.json");
 const {chartSpec, prReport} = require("./competitor-report.cjs");
@@ -114,9 +115,11 @@ async function measureImports(session, readFixture, engineId, head, settings, tr
                 rows.push({...prior,revision:spec.revision,reusedFrom:caseOrigin(previous,prior)});
                 continue;
             }
-            const nonce = randomBytes(16).toString("hex");
-            const lines = await session.runTask(bytes, importScript(spec.name, nonce));
-            if (engine(lines) !== engineId) throw Error("Roblox engine changed before import measurement");
+            let nonce;
+            const lines = await measureOnEngine(() => {
+                nonce = randomBytes(16).toString("hex");
+                return session.runTask(bytes, importScript(spec.name, nonce));
+            }, engineId, "Root import " + spec.name);
             rows.push({name: spec.name, revision: spec.revision, trial: 1, fingerprint, ...ImportMatrix.parse(lines, nonce)});
         } catch (error) {
             rows.push({name:spec.name,revision:spec.revision,trial:1,status:"task-failed",detail:error.message});
@@ -140,7 +143,8 @@ async function measure(settings,env) {
             if (remaining <= 0) throw Error("Competitor benchmark deadline reached");
             active ??= await openBinary({env:{...env,GITHUB_EVENT_NAME:"workflow_dispatch"},
                 destination:settings.destination,version:settings.placeVersion,
-                maxTasks:competitors.length + (pinnedImports.length + 1) * importTrials,timeoutMs:remaining});
+                // The shared engine check allows up to three attempts for a mismatched case.
+                maxTasks:3 * (competitors.length + (pinnedImports.length + 1) * importTrials),timeoutMs:remaining});
             try {
                 return await active.runTask(bytes, code);
             } catch (error) {
@@ -166,8 +170,7 @@ async function measure(settings,env) {
                 comparisons.push({...prior,reusedFrom:caseOrigin(previous,prior)});
                 continue;
             }
-            const lines = await session.runTask(bytes,runScript);
-            if (engine(lines) !== paired.engine) throw Error("Roblox engine changed before competitor comparison");
+            const lines = await measureOnEngine(() => session.runTask(bytes,runScript), paired.engine, "Codec comparison " + name);
             comparisons.push({...parseCodec(lines,name),fingerprint});
         } catch (error) {
             failures.push({name,scope:"codec",detail:error.message});
@@ -204,5 +207,5 @@ async function main(env) {
     else throw Error("Expected prepare or measure");
 }
 
-module.exports = {fixture,packageNode,script,engine,caseKey};
+module.exports = {fixture,packageNode,script,engine,caseKey,measureImports};
 if (require.main === module) main(process.env).catch(error => { console.error(error.message); process.exitCode = 1; });
