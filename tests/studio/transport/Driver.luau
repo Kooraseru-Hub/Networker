@@ -8,9 +8,10 @@ const HttpService = game:GetService("HttpService")
 const Players = game:GetService("Players")
 const RunService = game:GetService("RunService")
 const Storage = game:GetService("ReplicatedStorage")
+const Stats = game:GetService("Stats")
 const load: (ModuleScript) -> any = require
 const libraries: {string} = load(assert(script.Parent:FindFirstChild("TransportLibraries")) :: ModuleScript)
-const execution: {blocks: {{string}}, samples: number, warmup: number, bursts: {number}} =
+const execution: {blocks: {{string}}, samples: number, warmup: number, bursts: {number}, unreliable: {string}} =
 	load(assert(script.Parent:FindFirstChild("TransportSchedule")) :: ModuleScript)
 
 type Wire = {
@@ -48,7 +49,7 @@ local function provider(name: string): any
 end
 
 --- Mount the normal reliable networking path on either side of the playtest.
-local function open(name: string): Wire
+local function open(name: string, useUnreliable: boolean?): Wire
 	const missing = Storage:FindFirstChild(name .. "FixtureError")
 	if missing and missing:IsA("ModuleScript") then
 		error(load(missing))
@@ -58,7 +59,10 @@ local function open(name: string): Wire
 		const package = assert(Storage:FindFirstChild(name)) :: ModuleScript
 		const networker = load(package)
 		-- Equal-length names prevent both revisions claiming the same reliable endpoint.
-		const endpoint = networker.Event(if name == "NetworkerBase" then "TransportBenchmark-A" else "TransportBenchmark-B")
+		const endpointSuffix = if name == "NetworkerBase" then "-A" else "-B"
+		const create = if useUnreliable then networker.UnreliableEvent else networker.Event
+		const family = if useUnreliable then "TransportBenchmarkUnreliable" else "TransportBenchmark"
+		const endpoint = create(family .. endpointSuffix)
 		return {
 			Send = function(player: Player?, value: number)
 				if player then endpoint:Send(player, value) else endpoint:Send(value, nil) end
@@ -76,12 +80,16 @@ local function open(name: string): Wire
 	end
 
 	if name == "RobloxRemoteEvent" then
+		const remoteName = if useUnreliable then "TransportBenchmarkNativeUnreliable" else "TransportBenchmarkNative"
 		if RunService:IsServer() then
-			const remote = Instance.new("RemoteEvent")
-			remote.Name = "TransportBenchmarkNative"
+			const remote = if useUnreliable then Instance.new("UnreliableRemoteEvent") else Instance.new("RemoteEvent")
+			remote.Name = remoteName
 			remote.Parent = Storage
+			const send = if remote:IsA("RemoteEvent")
+				then function(player: Player?, value: number) remote:FireClient(assert(player), value) end
+				else function(player: Player?, value: number) remote:FireClient(assert(player), value) end
 			return {
-				Send = function(player, value) remote:FireClient(assert(player), value) end,
+				Send = send,
 				Listen = function(callback)
 					remote.OnServerEvent:Connect(function(player: Player, value: unknown)
 						if type(value) == "number" then callback(player, value) end
@@ -89,10 +97,13 @@ local function open(name: string): Wire
 				end,
 			}
 		end
-		const remote = assert(Storage:WaitForChild("TransportBenchmarkNative", 5))
-		assert(remote:IsA("RemoteEvent"), "native baseline has wrong remote type")
+		const remote = assert(Storage:WaitForChild(remoteName, 5))
+		assert(remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent"), "native baseline has wrong remote type")
+		const send = if remote:IsA("RemoteEvent")
+			then function(_: Player?, value: number) remote:FireServer(value) end
+			else function(_: Player?, value: number) remote:FireServer(value) end
 		return {
-			Send = function(_, value) remote:FireServer(value) end,
+			Send = send,
 			Listen = function(callback)
 				remote.OnClientEvent:Connect(function(value: unknown)
 					if type(value) == "number" then callback(nil, value) end
@@ -448,7 +459,6 @@ local function emit(value: { [string]: unknown })
 	print("NETWORKER_TRANSPORT " .. HttpService:JSONEncode(value))
 end
 
---- Echo each payload through the same library, without a side-channel acknowledgement.
 local startAttribute = "NetworkerTransportStart"
 local startRemoteName = "NetworkerTransportStartRequest"
 
@@ -475,6 +485,19 @@ local function awaitStart(): string
 	end
 end
 
+--- Install the echo on its own delivery lane and report initialization failures independently.
+local function installEcho(name: string, unreliable: boolean?)
+	const key = if unreliable then name .. "Unreliable" else name
+	const ok, problem = pcall(function()
+		const wire = open(name, unreliable)
+		wire.Listen(function(player, value)
+			if player and #Players:GetPlayers() == 1 then wire.Send(player, value) end
+		end)
+		Storage:SetAttribute("TransportReady" .. key, true)
+	end)
+	if not ok then Storage:SetAttribute("TransportFailed" .. key, tostring(problem)) end
+end
+
 --- Initialize BridgeNet2 before a player joins so its pinned PlayerAdded handler can register the inbound queue.
 local function prepareBridgeNet2()
 	assert(#Players:GetPlayers() == 0, "BridgeNet2 must initialize before the client joins")
@@ -498,18 +521,10 @@ local function server()
 	awaitStart()
 	for _, name in libraries do
 		if name == "BridgeNet2" and not bridgeOk then continue end
-		task.spawn(function()
-			const ok, problem = pcall(function()
-				const wire = open(name)
-				wire.Listen(function(player, value)
-					if player and #Players:GetPlayers() == 1 then wire.Send(player, value) end
-				end)
-				Storage:SetAttribute("TransportReady" .. name, true)
-			end)
-			if not ok then
-				Storage:SetAttribute("TransportFailed" .. name, tostring(problem))
-			end
-		end)
+		task.spawn(installEcho, name, false)
+	end
+	for _, name in execution.unreliable do
+		task.spawn(installEcho, name, true)
 	end
 end
 
@@ -518,15 +533,16 @@ type BurstResult = {messages: number, echoed: number, seconds: number, status: s
 type Receiver = { wire: Wire, received: number, receivedAt: number, burst: Burst? }
 
 --- Open each client adapter once after the matching server adapter is listening.
-local function connect(name: string): Receiver
+local function connect(name: string, unreliable: boolean?): Receiver
+	const key = if unreliable then name .. "Unreliable" else name
 	const deadline = os.clock() + 15
-	while not Storage:GetAttribute("TransportReady" .. name) do
-		assert(not Storage:GetAttribute("TransportFailed" .. name), tostring(Storage:GetAttribute("TransportFailed" .. name)))
+	while not Storage:GetAttribute("TransportReady" .. key) do
+		assert(not Storage:GetAttribute("TransportFailed" .. key), tostring(Storage:GetAttribute("TransportFailed" .. key)))
 		assert(os.clock() < deadline, "server adapter did not become ready")
 		task.wait()
 	end
 
-	const state: Receiver = {wire = open(name), received = 0, receivedAt = 0}
+	const state: Receiver = {wire = open(name, unreliable), received = 0, receivedAt = 0}
 	state.wire.Listen(function(_, value)
 		state.received = value
 		state.receivedAt = os.clock()
@@ -562,14 +578,14 @@ local function measure(state: Receiver, trial: number, measured: number): {numbe
 end
 
 --- Measure completed reliable echoes in a fixed burst and retain missing echoes or adapter exceptions.
-local function measureBurst(state: Receiver, first: number, size: number): BurstResult
+local function measureBurst(state: Receiver, first: number, size: number, timeout: number): BurstResult
 	const burst: Burst = {first = first, size = size, count = 0, seen = {}}
 	state.burst = burst
 	task.wait()
 	const started = os.clock()
 	const ok = pcall(function()
 		for offset = 0, size - 1 do state.wire.Send(nil, first + offset) end
-		while not burst.completedAt and os.clock() - started < 3 do task.wait() end
+		while not burst.completedAt and os.clock() - started < timeout do task.wait() end
 	end)
 	const elapsed = (burst.completedAt or os.clock()) - started
 	state.burst = nil
@@ -596,6 +612,24 @@ local function runTrial(action: () -> {number}): TrialOutcome
 	return {ok = false, result = "adapter exceeded the Studio trial deadline"}
 end
 
+--- Collect every requested burst, with a bounded wait on both reliability modes.
+local function measureBursts(state: Receiver?, trial: number, timeout: number): {BurstResult}
+	const results: {BurstResult} = {}
+	for index, size in execution.bursts do
+		const finished = runTrial(function()
+			assert(state)
+			results[index] = measureBurst(state, 1000 + trial * 1000 + index * 100, size, timeout)
+			return {}
+		end)
+		if not finished.ok then
+			if state then state.burst = nil end
+			results[index] = {messages = size, echoed = 0, seconds = 0,
+				status = if state then "adapter-timeout" else "adapter-unavailable"}
+		end
+	end
+	return results
+end
+
 --- Warm up outside the measured blocks and retain failures independently.
 local function client()
 	assert(RunService:IsStudio() and RunService:IsClient() and Players.LocalPlayer, "Studio client required")
@@ -605,6 +639,7 @@ local function client()
 	print("NETWORKER_TRANSPORT_START " .. fixture .. " " .. session)
 	const failures: { [string]: string } = {}
 	const connections: { [string]: Receiver } = {}
+	const unreliableConnections: { [string]: Receiver } = {}
 	for _, name in execution.blocks[1] do
 		const outcome = runTrial(function()
 			const state = connect(name)
@@ -614,6 +649,15 @@ local function client()
 		if not outcome.ok then failures[name] = tostring(outcome.result):sub(1, 1000) end
 	end
 
+	for _, name in execution.unreliable do
+		runTrial(function()
+			const state = connect(name, true)
+			unreliableConnections[name] = state
+			measureBurst(state, 900, 4, 1)
+			return {}
+		end)
+	end
+
 	const started = os.clock()
 	for trial, block in execution.blocks do
 		for position, name in block do
@@ -621,6 +665,7 @@ local function client()
 			if previous and trial ~= 1 then continue end
 			local frames, totalDelta, maxDelta = 0, 0, 0
 			const memoryBefore = gcinfo()
+			const engineBefore = if Stats.MemoryTrackingEnabled then Stats:GetTotalMemoryUsageMb() else nil
 			const observed = RunService.Heartbeat:Connect(function(delta)
 				frames += 1
 				totalDelta += delta
@@ -631,22 +676,16 @@ local function client()
 			observed:Disconnect()
 			const context = {position = position, elapsed = os.clock() - started,
 				frames = frames, frameTotal = totalDelta, frameMax = maxDelta,
-				memoryBefore = memoryBefore, memoryAfter = gcinfo()}
+				memoryBefore = memoryBefore, memoryAfter = gcinfo(),
+				engineMemoryBefore = engineBefore,
+				engineMemoryAfter = if Stats.MemoryTrackingEnabled then Stats:GetTotalMemoryUsageMb() else nil,
+				heartbeatSeconds = Stats.HeartbeatTime}
 			if outcome.ok then
-				const bursts: {BurstResult} = {}
-				for index, size in execution.bursts do
-					const state = connections[name]
-					const completed = runTrial(function()
-						bursts[index] = measureBurst(state, 1000 + trial * 1000 + index * 100, size)
-						return {}
-					end)
-					if not completed.ok then
-						state.burst = nil
-						bursts[index] = {messages = size, echoed = 0, seconds = 0, status = "adapter-timeout"}
-					end
-				end
+				const bursts = measureBursts(connections[name], trial, 3)
+				const unreliable = if table.find(execution.unreliable, name)
+					then measureBursts(unreliableConnections[name], trial, 1) else nil
 				emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine,
-					values = outcome.result, context = context, bursts = bursts})
+					values = outcome.result, context = context, bursts = bursts, unreliable = unreliable})
 			else
 				const detail = tostring(outcome.result):sub(1, 1000)
 				failures[name] = detail
