@@ -220,6 +220,7 @@ async function publish(receipt, env, api, owned, theme, helpers,
     if (!match || !/^### Validation$/m.test(match.body))
         throw Error("The current bot-owned pull request summary is not available");
     if (!await current()) return "stale";
+    const previous = mark.exec(match.body);
     if (previous && previous[1] === head && previous[2] === base &&
         (Number(previous[3]) > submission.run ||
             (Number(previous[3]) === submission.run && Number(previous[4]) > submission.attempt))) return "superseded";
