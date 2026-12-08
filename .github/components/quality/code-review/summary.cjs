@@ -95,7 +95,7 @@ async function sync({repository,pr,sha,status,run,reviewResult,previewResult,the
   const fixture = studioFixture && SHA.test(baseSha ?? "") && studioFixture.base === baseSha && studioFixture.head === sha ?
     {...studioFixture,repository,pr,theme:resolvedTheme} : undefined;
   const codec = codecEvidence && codecEvidence.base === baseSha && codecEvidence.head === sha ?
-    {...codecEvidence,repository,theme:resolvedTheme} : undefined;
+    {...codecEvidence,repository,pr,theme:resolvedTheme} : undefined;
   const body = Studio.restore(withoutCloud,prior?.body,sha,baseSha,fixture,undefined,codec);
   if(previous){
     if(previous.body!==body)await request("PATCH",base+"/issues/comments/"+previous.id,{body});
@@ -119,5 +119,6 @@ if(require.main===module){
   if(!appSlug){console.error("Missing authenticated feedback App identity");process.exitCode=1;}
   else sync({repository:process.env.GITHUB_REPOSITORY,pr:process.env.PR_NUMBER,sha:process.env.REQUEST_SHA,status:process.env.CI_STATUS,run:process.env.CI_RUN_ID,reviewResult:process.env.REVIEW_RESULT,previewResult:process.env.PREVIEW_RESULT,appSlug,legacyToken:process.env.GH_LEGACY_TOKEN,readToken:process.env.GH_READ_TOKEN,codecEvidence:["success","failure"].includes(process.env.CODEC_RESULT) ? {base:process.env.GITHUB_SHA,
     head:process.env.REQUEST_SHA,run:Number(process.env.GITHUB_RUN_ID),artifact:Number(process.env.CODEC_ARTIFACT),
-    result:process.env.CODEC_RESULT} : undefined,studioFixture:process.env.STUDIO_FIXTURE_ARTIFACT ? {base:process.env.GITHUB_SHA,head:process.env.REQUEST_SHA,run:Number(process.env.GITHUB_RUN_ID),artifact:Number(process.env.STUDIO_FIXTURE_ARTIFACT)} : undefined},api).catch(e=>{console.error(e.message);process.exitCode=1});
+    result:process.env.CODEC_RESULT,image:process.env.CODEC_IMAGE,
+    repositoryId:process.env.GITHUB_REPOSITORY_ID,attempt:process.env.GITHUB_RUN_ATTEMPT} : undefined,studioFixture:process.env.STUDIO_FIXTURE_ARTIFACT ? {base:process.env.GITHUB_SHA,head:process.env.REQUEST_SHA,run:Number(process.env.GITHUB_RUN_ID),artifact:Number(process.env.STUDIO_FIXTURE_ARTIFACT)} : undefined},api).catch(e=>{console.error(e.message);process.exitCode=1});
 }
