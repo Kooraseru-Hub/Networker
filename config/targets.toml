@@ -12,7 +12,7 @@ repository = "current"
 # organization = "example-org"
 
 [github.source_publication]
-# GitHub releases are configured by accepted source; main is owned by the benchmark renderer.
+# Publish GitHub releases from accepted source.
 targets = ["releases"]
 
 # Cloudflare Pages is the only preview host; ci/run-preview-* refs are temporary.
@@ -23,3 +23,7 @@ shared = true
 pull_requests = true
 branches = true
 retention_days = 14
+
+[ci.capabilities]
+# Networker benchmarks connected transport through Studio evidence.
+benchmarks = false

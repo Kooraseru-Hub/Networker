@@ -12,7 +12,7 @@ on:
         type: string
         default: ''
       confirm_publication:
-        description: Authorize live releases, branches, Pages or storage
+        description: Authorize live releases, Pages or storage
         type: boolean
         default: false
       record:
@@ -340,24 +340,10 @@ jobs:
           name: external-publication-result
           path: build/external/result.json
           if-no-files-found: warn
-  benchmark-publication:
-    name: Benchmark diagrams
-    needs: authorize
-    if: github.ref_name == github.event.repository.default_branch && inputs.confirm_publication && inputs.target == 'branches'
-    uses: ./.github/workflows/benchmark-diagrams.yml
-    permissions:
-      contents: write
-      actions: read
-      pull-requests: read
-    with:
-      mode: cache
-    secrets:
-      RCLONE_OAUTH: ${{ secrets.RCLONE_OAUTH }}
-      RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
   report:
     name: execution report
     if: ${{ always() }}
-    needs: [validate, build, required, authorize, github, storage, external-rehearsal, roblox, devforum, benchmark-publication, publication-required]
+    needs: [validate, build, required, authorize, github, storage, external-rehearsal, roblox, devforum, publication-required]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -381,7 +367,7 @@ jobs:
   publication-required:
     name: Publication Required
     if: ${{ always() }}
-    needs: [required, authorize, github, storage, external-rehearsal, roblox, devforum, benchmark-publication]
+    needs: [required, authorize, github, storage, external-rehearsal, roblox, devforum]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -396,7 +382,6 @@ jobs:
           case "$TARGET" in
             rehearse) ;;
             releases|pages) [[ "$CONFIRMED" == true ]]; selected+=(authorize github);;
-            branches) [[ "$CONFIRMED" == true ]]; selected+=(authorize benchmark-publication);;
             storage) [[ "$CONFIRMED" == true ]]; selected+=(authorize storage);;
             roblox|devforum)
               selected+=(external-rehearsal)

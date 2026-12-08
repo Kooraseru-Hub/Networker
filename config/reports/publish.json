@@ -42,10 +42,6 @@
     "publication-required": {
       "label": "Publication Required",
       "jobName": "Publication Required"
-    },
-    "benchmark-publication": {
-      "label": "Benchmark diagrams",
-      "jobName": "Benchmark diagrams"
     }
   },
   "repairs": {
@@ -81,9 +77,6 @@
     },
     "authorize publication": {
       "failure": "Check the exact reviewed source SHA and the selected live-publication confirmation. Never retry a stale authorization."
-    },
-    "Benchmark diagrams": {
-      "failure": "Inspect the verified measurement and SVG renderer. Use Manual target branches to retry publication from the cache."
     }
   }
 }

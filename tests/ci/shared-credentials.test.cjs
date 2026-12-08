@@ -103,13 +103,13 @@ test("persistent storage is an explicit accepted-branch operation, not a prerequ
  assert.doesNotMatch(storage,/rclone (?:sync|purge|delete)|GITHUB_STEP_SUMMARY/);
  for(const name of ["ci","build","validate","preview"])assert.doesNotMatch(workflow(name),/RCLONE_OAUTH|RCLONE_CLIENT_SECRET/);
  const review=workflow("review"),benchmark=review.split("\n  pr-benchmark:\n")[1].split("\n  preview:\n")[0];
- assert.doesNotMatch(review.replace(benchmark,""),/RCLONE_OAUTH|RCLONE_CLIENT_SECRET/);
+ assert.doesNotMatch(review,/RCLONE_OAUTH|RCLONE_CLIENT_SECRET/);
  assert.match(benchmark,/needs: \[resolve, benchmark-access\][\s\S]*allowed == 'true'/);
  const runner=workflow("pr-benchmark");
- assert.match(runner,/if: inputs\.lane == 'codec' && github\.ref_name == github\.event\.repository\.default_branch/);
- assert.doesNotMatch(runner.split("\n  fixture:")[1].split("\n  measure:")[0],/RCLONE_OAUTH|RCLONE_CLIENT_SECRET|ROBLOX_API_KEY/);
+ assert.match(runner,/if: github\.ref_name == github\.event\.repository\.default_branch/);
+ assert.doesNotMatch(runner,/RCLONE_OAUTH|RCLONE_CLIENT_SECRET|ROBLOX_API_KEY/);
  assert.doesNotMatch(runner,/secrets: inherit|ref: \$\{\{ inputs\.head/);
- assert.doesNotMatch(benchmark.split("\n  codec-benchmark:")[0],/secrets\./);
+ assert.doesNotMatch(benchmark,/secrets\./);
  const studio=workflow("studio-benchmark");
  const validation=studio.indexOf("studio-submission.cjs validate");
  const persistence=studio.indexOf("studio-submission.cjs persist");

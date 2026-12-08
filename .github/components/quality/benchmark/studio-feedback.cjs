@@ -22,7 +22,7 @@ function insert(body, section) {
     const clean = (body || "").replace(new RegExp(mark.source + "\n{0,2}", "g"), "").trimEnd();
     const at = /^### Validation$/m.exec(clean);
     return !section || !at ? clean :
-        clean.slice(0, at.index).trimEnd() + "\n\n" + section + "\n\n" + clean.slice(at.index);
+        clean.slice(0, at.index).trimEnd() + "\n\n" + section.replace(codecMark, "").replace(/(### Competitor Benchmarks\n)\n+/, "$1\n") + "\n\n" + clean.slice(at.index);
 }
 function block(head, base, run, attempt, contents) {
     return ["<!-- networker-studio:v1 " + head + " " + base + " " + run + " " + attempt + " -->",
@@ -30,29 +30,6 @@ function block(head, base, run, attempt, contents) {
 }
 const codecMark = /<!-- networker-codec:v1 -->[\s\S]*?<!-- \/networker-codec -->/;
 const historicalNotice = "> Source advanced after this Studio report was published. The measurements below remain available with their original comparison; current eligibility needs revalidation.";
-function codec(section, evidence, helpers) {
-    if (evidence === undefined) return section;
-    const clean = section.replace(new RegExp(codecMark.source + "\n{0,2}"), "");
-    if (!evidence || !repo.test(evidence.repository) || !validId(evidence.run) ||
-        !["success", "failure"].includes(evidence.result)) return clean;
-    const {badge, centered, esc} = helpers ?? require("../reporting/summary-ui.cjs");
-    const run = "https://github.com/" + evidence.repository + "/actions/runs/" + evidence.run;
-    const url = validId(evidence.artifact) ? run + "/artifacts/" + evidence.artifact : run;
-    const success = evidence.result === "success" && validId(evidence.artifact);
-    const label = success ? "codec evidence" : validId(evidence.artifact) ? "partial codec evidence" : "codec run failed";
-    const link = centered([badge(evidence.theme,"download",label,success ? "workflow.2" : "warning.1",
-        success ? "lu:Package" : "lu:Clock",url)]);
-    const host = /^https:\/\/r([1-9]\d*)-bench-pr-([1-9]\d*)\.[a-z0-9-]+\.pages\.dev/.exec(evidence.image ?? "");
-    const imagePath = "/" + evidence.repository + "/" + evidence.head + "/" + evidence.run + "-" +
-        evidence.attempt + "/comparison-extra.svg";
-    const showImage = success && host && host[1] === evidence.repositoryId && host[2] === evidence.pr &&
-        sha.test(evidence.head ?? "") && /^[1-9]\d*$/.test(evidence.attempt ?? "") &&
-        evidence.image === host[0] + imagePath;
-    const image = showImage ? '<p align="center"><img width="100%" src="' + esc(evidence.image) +
-        '" alt="Absolute encode timings for each competitor and its matched Networker sample"></p>' : "";
-    return clean.replace("### Competitor Benchmarks\n\n", "### Competitor Benchmarks\n\n" +
-        ["<!-- networker-codec:v1 -->",link,image,"<!-- /networker-codec -->","",""].join("\n"));
-}
 function pending(info, helpers) {
     const warning = ["> [!WARNING]", "> **BENCHMARK NOT YET RUN**"];
     if (!info || !repo.test(info.repository || "") || !validId(info.run) || !validId(info.artifact))
@@ -74,7 +51,7 @@ function pending(info, helpers) {
         "", "```text", "/benchmark studio submit "+info.run+" "+info.artifact+" file", "[file here]", "```"].join("\n");
 }
 
-function restore(body, old, head, base, info, helpers, codecEvidence) {
+function restore(body, old, head, base, info, helpers) {
     if (!sha.test(head || "") || !sha.test(base || "")) return insert(body, "");
     const current = mark.exec(old || "");
     const same = current && current[1] === head && current[2] === base && current[0].length <= maxSectionLength;
@@ -82,14 +59,11 @@ function restore(body, old, head, base, info, helpers, codecEvidence) {
         current[0].length + historicalNotice.length + 2 <= maxSectionLength) {
         const historical = current[0].includes(historicalNotice) ? current[0] : current[0].replace(
             "### Competitor Benchmarks\n\n","### Competitor Benchmarks\n\n"+historicalNotice+"\n\n");
-        return insert(body,codec(historical,codecEvidence,helpers));
+        return insert(body,historical);
     }
     const section = same && (current[3] !== "0" || !info) ? current[0] :
         block(head, base, 0, 0, pending(info,helpers));
-    const preserved = same && codecMark.exec(current[0])?.[0];
-    return insert(body, codec(codecEvidence === undefined && preserved && !codecMark.test(section) ?
-        section.replace("### Competitor Benchmarks\n\n","### Competitor Benchmarks\n\n"+preserved+"\n\n") :
-        section, codecEvidence, helpers));
+    return insert(body, section);
 }
 
 function stats(trials) {
@@ -250,11 +224,7 @@ async function publish(receipt, env, api, owned, theme, helpers,
     if (previous && previous[1] === head && previous[2] === base &&
         (Number(previous[3]) > submission.run ||
             (Number(previous[3]) === submission.run && Number(previous[4]) > submission.attempt))) return "superseded";
-    const sameCodecPair = previous && previous[1] === head &&
-        (previous[2] === base || (previous[2] === receipt.base && previous[1] === receipt.head));
-    const priorCodec = sameCodecPair && codecMark.exec(previous[0])?.[0];
-    const body = insert(match.body, priorCodec ?
-        section.replace("### Competitor Benchmarks\n\n","### Competitor Benchmarks\n\n"+priorCodec+"\n\n") : section);
+    const body = insert(match.body, section);
     if (body === match.body) return "unchanged";
     if (body.length > 65000) throw Error("Refusing to exceed the pull request comment size limit");
     await api("PATCH", prefix + "/issues/comments/" + match.id, {body});
