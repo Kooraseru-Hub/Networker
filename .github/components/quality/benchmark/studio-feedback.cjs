@@ -35,15 +35,23 @@ function codec(section, evidence, helpers) {
     const clean = section.replace(new RegExp(codecMark.source + "\n{0,2}"), "");
     if (!evidence || !repo.test(evidence.repository) || !validId(evidence.run) ||
         !["success", "failure"].includes(evidence.result)) return clean;
-    const {badge, centered} = helpers ?? require("../reporting/summary-ui.cjs");
+    const {badge, centered, esc} = helpers ?? require("../reporting/summary-ui.cjs");
     const run = "https://github.com/" + evidence.repository + "/actions/runs/" + evidence.run;
     const url = validId(evidence.artifact) ? run + "/artifacts/" + evidence.artifact : run;
     const success = evidence.result === "success" && validId(evidence.artifact);
     const label = success ? "codec evidence" : validId(evidence.artifact) ? "partial codec evidence" : "codec run failed";
     const link = centered([badge(evidence.theme,"download",label,success ? "workflow.2" : "warning.1",
         success ? "lu:Package" : "lu:Clock",url)]);
+    const host = /^https:\/\/r([1-9]\d*)-bench-pr-([1-9]\d*)\.[a-z0-9-]+\.pages\.dev/.exec(evidence.image ?? "");
+    const imagePath = "/" + evidence.repository + "/" + evidence.head + "/" + evidence.run + "-" +
+        evidence.attempt + "/comparison-extra.svg";
+    const showImage = success && host && host[1] === evidence.repositoryId && host[2] === evidence.pr &&
+        sha.test(evidence.head ?? "") && /^[1-9]\d*$/.test(evidence.attempt ?? "") &&
+        evidence.image === host[0] + imagePath;
+    const image = showImage ? '<p align="center"><img width="100%" src="' + esc(evidence.image) +
+        '" alt="Absolute encode timings for each competitor and its matched Networker sample"></p>' : "";
     return clean.replace("### Competitor Benchmarks\n\n", "### Competitor Benchmarks\n\n" +
-        ["<!-- networker-codec:v1 -->",link,"<!-- /networker-codec -->","",""].join("\n"));
+        ["<!-- networker-codec:v1 -->",link,image,"<!-- /networker-codec -->","",""].join("\n"));
 }
 function pending(info, helpers) {
     const warning = ["> [!WARNING]", "> **BENCHMARK NOT YET RUN**"];

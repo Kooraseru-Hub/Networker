@@ -23,6 +23,7 @@ const paths = [
     "tests/network/benchmarks/Workloads.luau",
     "tests/network/benchmarks/competitors.json",
     "tests/network/benchmarks/codec-results.cjs",
+    "tests/network/benchmarks/cloud.cjs",
     "tests/network/benchmarks/import-matrix.cjs",
     "tests/network/benchmarks/imports.cjs",
 ];
