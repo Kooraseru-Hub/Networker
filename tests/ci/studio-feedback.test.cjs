@@ -166,13 +166,10 @@ test("restores the shared Libraries dropdown without claiming unrun Studio compe
     assert.equal(restore(summary, body, head, base), summary.replace("### Validation", body + "\n\n### Validation"));
 });
 
-test("embeds only the codec SVG published for the exact attempt", () => {
+test("drops a legacy codec chart when restoring the Studio fixture", () => {
     const body = "### Summary\n\n### Validation";
-    const theme = require("./fixtures/badge-theme.json");
-    const image = "https://r123-bench-pr-29.preview.pages.dev/" + repository + "/" + head + "/47-2/comparison-extra.svg";
-    const evidence = {repository, repositoryId:"123", pr:"29", head, base, run:47, attempt:"2", artifact:59,
-        result:"success", theme, image};
-    assert.ok(restore(body, "", head, base, undefined, undefined, evidence).includes('src="' + image + '"'));
-    for (const rejected of [{image:undefined}, {attempt:"1"}, {pr:"30"}, {result:"failure"}])
-        assert.doesNotMatch(restore(body, "", head, base, undefined, undefined, {...evidence,...rejected}), /<img width="100%"/);
+    const pending = restore(body, "", head, base);
+    const old = pending.replace("### Competitor Benchmarks\n\n",
+        "### Competitor Benchmarks\n\n<!-- networker-codec:v1 -->\ncodec chart\n<!-- /networker-codec -->\n\n");
+    assert.equal(restore(body, old, head, base), pending);
 });
