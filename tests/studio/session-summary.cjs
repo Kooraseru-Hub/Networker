@@ -37,7 +37,7 @@ function summarizeSession(result) {
             const blocks = trials.flatMap(trial => (trial.bursts ?? []).filter(row => row.messages === messages));
             const rates = blocks.filter(row => row.status === "measured").map(row => row.messages / row.seconds);
             return {messages, attempted:blocks.length, completed:rates.length,
-                medianEchoesPerSecond:rates.length ? median(rates) : null,
+                medianEchoesPerSecond:rates.length ? median(rates) : null, rates,
                 incomplete:blocks.filter(row => row.status !== "measured")};
         }),
     })) : undefined;

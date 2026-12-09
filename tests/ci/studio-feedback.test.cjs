@@ -69,9 +69,9 @@ test("computes median and nearest-rank p95 from raw observations", () => {
     assert.deepEqual(stats(samples([2, 100, 4, 1])), {count: 4, median: 3, p95: 100, p99: 100, iqr: 3});
     assert.equal(stats([{trial: 1, error: "unavailable"}]), null);
     const body = render(receipt(), {}, helpers);
-    assert.match(body, /Networker \(source\) \| 5 \| 0\.01 \| 0\.012 \| 0\.012 \| 0\.002 \| Measured/);
-    assert.match(body, /Networker \(candidate\) \| 5 \| 0\.007 \| 0\.009 \| 0\.009 \| 0\.002 \| Measured/);
-    assert.match(body, /Candidate \/ source median: \*\*0\.7×\*\*/);
+    assert.match(body, /<th>Source<\/th><th>Candidate<\/th><th>Change<\/th>/);
+    assert.match(body, /<td align="left">Median<\/td><td>0\.010<\/td><td>0\.007<\/td><td>-0\.003<\/td>/);
+    assert.match(body, /Candidate median RTT was lower in 1\/1 paired trials/);
     assert.match(body, /Not independently executed by CI/);
 });
 
@@ -84,9 +84,9 @@ test("retains successful trials in partial evidence, without exposing reviewer-s
     r.cases[2].trials = [{trial: 1, error: "no client"}];
     const body = render(r, {}, helpers);
     assert.match(body, /Partial evidence/);
-    assert.match(body, /Networker \(candidate\) \| 5 \| 0\.007 \| 0\.009 \| 0\.009 \| 0\.002 \| Stopped at trial 2/);
-    assert.match(body, /Roblox RemoteEvent \|  \|  \|  \|  \|  \| Stopped at trial 1/);
-    assert.doesNotMatch(body, /<img|everyone|Candidate \/ source median/);
+    assert.match(body, /Partial \(stopped at trial 2\)/);
+    assert.match(body, /Partial \(stopped at trial 1\)/);
+    assert.doesNotMatch(body, /<img src=\x27anywhere|everyone/);
 });
 
 test("patches the existing App summary once and preserves unrelated sections", async () => {
@@ -94,7 +94,7 @@ test("patches the existing App summary once and preserves unrelated sections", a
     assert.equal(await publish(receipt(), env, f.api, owned, {}, helpers), "published");
     assert.equal(f.patches.length, 1);
     assert.doesNotMatch(f.patches[0], /BENCHMARK NOT YET RUN/);
-    assert.equal((f.patches[0].match(/## Competitor Benchmarks/g)||[]).length,1);
+    assert.equal((f.patches[0].match(/^### Competitor Benchmarks$/gm)||[]).length,1);
     assert.match(f.patches[0], /### Documentation\n\nKept\./);
     const again = fake(f.patches[0]);
     assert.equal(await publish(receipt(), env, again.api, owned, {}, helpers), "unchanged");
@@ -150,9 +150,9 @@ test("chart-first rendering uses an exact hosted chart and bundle link only",()=
     assert.match(body,/Reliable 64/);
     assert.match(body,/7\/8/);
     assert.match(body,/128\/128/);
-    assert.ok(body.indexOf('<img width="100%"')<body.indexOf("Case | Samples"));
+    assert.ok(body.indexOf('<img width="100%"')<body.indexOf("RTT statistics (ms)"));
     assert.match(body,/artifacts\/508/);
-    assert.match(body,/Studio round-trip latency distribution/);
+    assert.match(body,/Networker source and candidate RTT distributions/);
     assert.doesNotMatch(render(r,{},helpers,{image,repositoryId:"89"}),/<img width=/);
 });
 
@@ -162,7 +162,7 @@ test("restores the shared Libraries dropdown without claiming unrun Studio compe
         r.cases.push({id, unit:"us", status:"measured", trials:samples([9, 10])});
     const theme = require("./fixtures/badge-theme.json");
     const body = render(r, theme);
-    assert.ok(body.indexOf("### Results by library") < body.indexOf("<summary>Libraries</summary>"));
+    assert.ok(body.indexOf("### Competitor Benchmarks") < body.indexOf("<summary>Libraries</summary>"));
     const libraries = body.split("<summary>Libraries</summary>")[1].split("</details>")[0];
     assert.equal((libraries.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0].match(/<tr>/g) || []).length, 21);
     assert.equal((libraries.match(/alt="run: measured"/g) || []).length, 4);
@@ -180,4 +180,35 @@ test("drops a legacy codec chart when restoring the Studio fixture", () => {
     const old = pending.replace("## Competitor Benchmarks\n\n",
         "## Competitor Benchmarks\n\n<!-- networker-codec:v1 -->\ncodec chart\n<!-- /networker-codec -->\n\n");
     assert.equal(restore(body, old, head, base), pending);
+});
+
+
+test("descriptive report retains real observations and stable roster colors",()=>{
+    const {describe,makeModel,histogram,palette,chartOptions,reportTables}=require("../../.github/components/quality/benchmark/studio-report.cjs");
+    const sample=describe([1,2,2,5]);
+    assert.equal(sample.mean,2.5);
+    assert.equal(sample.median,2);
+    assert.deepEqual(sample.mode,[2]);
+    assert.equal(sample.modeCount,2);
+    assert.equal(sample.p95,5);
+    assert.equal(sample.mad,0.5);
+    assert.equal(describe([3]).sd,null);
+    assert.equal(describe([]),null);
+    const r=receipt();
+    const model=makeModel(r,{bursts:[{id:"NetworkerBase",workloads:[{attempted:2,completed:2,medianEchoesPerSecond:3,rates:[2,4]}]}]});
+    assert.equal(model.source.rates[0].stats.mean,3);
+    assert.deepEqual(model.competitors.map(row=>row.id).sort(),["NetworkerCandidate","RobloxRemoteEvent"]);
+    assert.equal(histogram([0,1,2,3],0,3,1).counts.reduce((a,b)=>a+b,0),4);
+    const theme={base:"#58a6ff",candidate:"#d2a8ff",threshold:"#e3b341",width:960,fontFamily:"Arial",foreground:"#e6edf3",muted:"#9da7b3",border:"#30363d",seriesPalette:{hueStart:43,hueStep:137.50776405003785,saturation:74,lightness:[66,72,61]}};
+    const colors=palette(theme,["Warp","Jolt","RobloxRemoteEvent"],{Warp:"#fe9934"});
+    assert.equal(colors.Warp,"#fe9934");
+    assert.equal(new Set(Object.values(colors)).size,5);
+    const charts=chartOptions(model,theme,colors);
+    assert.ok(Object.values(charts).every(({option})=>option.backgroundColor==="transparent"));
+    assert.ok(charts["competitor-histograms"].option.series.every(s=>s.showSymbol===false));
+    assert.equal(charts["competitor-histograms"].option.series.length,4);
+    const tables=reportTables(model);
+    assert.match(tables.self,/Mean AD/);
+    assert.match(tables.self,/Median AD/);
+    assert.doesNotMatch(tables.competitors,/Networker \(source\)/);
 });
