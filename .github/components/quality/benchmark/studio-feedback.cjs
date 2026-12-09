@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {display, libraryListing, projects} = require("./library-listing.cjs");
 const {makeModel, reportTables, summarize}=require("./studio-report.cjs");
-const maxSectionLength = 55000;
+const maxSectionLength = 60000;
 
 const sha = /^[a-f0-9]{40}$/;
 const digest = /^[a-f0-9]{64}$/;
