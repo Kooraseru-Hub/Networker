@@ -86,7 +86,7 @@ sudo pacman -S --needed github-cli unzip
 Run the command below from the folder where you want the result saved. Use Command Prompt on Windows or your usual terminal on macOS or Linux. The launcher verifies the fixture, starts the Studio playtest, and prints the result path.
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw+json" "repos/Kooraseru-Hub/Networker/contents/tests/studio/studio-launch.cjs?ref=26bf47a3b729764592640d4dd29283594fc764ec" > networker-studio-launch.cjs && node networker-studio-launch.cjs {{pr}} {{run}} {{artifact}} {{head}} {{base}}
+gh api -H "Accept: application/vnd.github.raw+json" "repos/Kooraseru-Hub/Networker/contents/tests/studio/studio-launch.cjs?ref=d533aa6479f8e05465bc9d5bc277da98f0babf51" > networker-studio-launch.cjs && node networker-studio-launch.cjs {{pr}} {{run}} {{artifact}} {{head}} {{base}}
 ```
 
 <details>
