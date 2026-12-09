@@ -4,7 +4,7 @@
 
 {{fixtureBadge}}
 
-Open `Transport.rbxlx`, start **Test (F5)**, and leave the **Client** tab selected.
+Open `Transport.rbxlx` in Studio.
 
 Open a terminal in the extracted fixture folder and run `node --version`. If that fails, install [Node.js LTS](https://nodejs.org/en/download) and reopen the terminal. On Windows, choose the installer for your CPU architecture.
 
@@ -20,11 +20,7 @@ If Studio uses a custom log location, pass the log folder or client `.log` expli
 node studio-log.cjs Transport.rbxlx.json "/path/to/Roblox/logs" --live
 ```
 
-In the **Client** Studio Command Bar, run:
-
-```luau
-require(game.ReplicatedStorage.NetworkerTests.TransportBenchmark).start()
-```
+Press **Test (F5)** in Studio. The benchmark starts automatically when the client joins.
 
 The collector saves `{{filename}}` and prints its absolute path. Omit `--live` to recover a completed session. If several sessions match, choose the session ID shown in Studio.
 

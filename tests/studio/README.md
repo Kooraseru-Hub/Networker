@@ -10,8 +10,7 @@ Use the prepared benchmark artifact for the current PR pair. Only open
 reviewed fixture code in Studio: the place contains both PR revisions and
 the pinned competitor modules. No Roblox credentials are submitted to CI.
 
-1. Extract the complete fixture ZIP. Open `Transport.rbxlx` in Studio and start
-   **Test (F5)**. Leave the **Client** tab selected.
+1. Extract the complete fixture ZIP and open `Transport.rbxlx` in Studio.
 2. Open a terminal in the extracted folder and run `node --version`. If the
    command fails, install [Node.js LTS](https://nodejs.org/en/download) and reopen
    your terminal. On Windows, use the installer for your CPU architecture.
@@ -23,11 +22,7 @@ the pinned competitor modules. No Roblox credentials are submitted to CI.
    the quoted log directory or client log file after `Transport.rbxlx.json`.
 
    Omit `--live` to recover an already completed session.
-3. Run this in the **Client** Studio Command Bar once the client has joined:
-
-   ```luau
-   require(game.ReplicatedStorage.NetworkerTests.TransportBenchmark).start()
-   ```
+3. Start **Test (F5)**. The benchmark starts automatically when the client joins.
 
 4. The collector validates the case inventory, saves the finished session's
    benchmark rows in the extracted folder, and prints the file path. Restart
