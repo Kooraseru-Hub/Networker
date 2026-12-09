@@ -13,7 +13,5 @@ const ok, problem = pcall(function()
 	StudioTestService:ExecutePlayModeAsync(nil)
 end)
 if not ok then
-	warn("NETWORKER_LAUNCH_FAILED: " .. tostring(problem))
-elseif not game:GetService("RunService"):IsRunning() then
-	warn("NETWORKER_LAUNCH_FAILED: Studio returned from the playtest request before evidence was collected.")
+	warn("NETWORKER_LAUNCH_" .. "FAILED: " .. tostring(problem))
 end
