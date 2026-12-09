@@ -37,6 +37,11 @@ function render(receipt,env) {
     if (spec) fs.writeFileSync(path.join(directory,specName),JSON.stringify(spec)+"\n",{flag:"wx"});
     execFileSync("npm",["ci","--prefix",template,"--ignore-scripts","--no-audit","--no-fund"],{stdio:"inherit"});
     const echarts=require(require.resolve("echarts",{paths:[template]}));
+    fs.copyFileSync(require.resolve("echarts/dist/echarts.min.js",{paths:[template]}),path.join(directory,"echarts.min.js"));
+    for (const name of ["LICENSE","NOTICE"]) {
+        const asset=path.join(path.dirname(require.resolve("echarts/package.json",{paths:[template]})),name);
+        if (fs.existsSync(asset)) fs.copyFileSync(asset,path.join(directory,"ECharts-"+name));
+    }
     const theme=JSON.parse(execFileSync("curl",["--fail","--silent","--show-error","--location","--retry","3","--max-time","30",
         "https://raw.githubusercontent.com/Kooraseru-Hub/.github/c971ee6387c451fccd3fe01f062065f249d29291/config/benchmark-theme.json"],{encoding:"utf8"}));
     const sessionPath=path.join(directory,"studio-session.json");

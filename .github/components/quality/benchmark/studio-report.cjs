@@ -138,11 +138,21 @@ function chartOptions(model,theme,colors) {
     if (selfRows.length) {
         const opt=base("Reliable round-trip latency","Empirical cumulative distribution");
         opt.legend={top:55,left:24,icon:"rect",data:selfRows.map(row=>row.name),textStyle:{color:theme.foreground}};
-        opt.grid={left:70,right:55,top:90,bottom:45};
-        opt.xAxis={...axis,type:"value",min:0,max:bins[0][1],name:"RTT (ms)",nameLocation:"middle",nameGap:27};
-        opt.yAxis={...axis,type:"value",min:0,max:100,axisLabel:{...axis.axisLabel,formatter:"{value}%"}};
-        opt.series=selfRows.map(row=>{const sorted=[...row.samples].sort((a,b)=>a-b);return {name:row.name,type:"line",step:"end",showSymbol:false,symbol:"none",lineStyle:{color:colors[row.id],type:row.id==="NetworkerBase"?"dashed":"solid"},itemStyle:{color:colors[row.id]},data:[[0,0],...sorted.map((v,i)=>[v,100*(i+1)/sorted.length]),[bins[0][1],100]]};});
-        charts["source-distribution"]={height:335,option:opt};
+        const hi=bins[0][1],tailMin=Math.max(0,Math.floor(Math.min(...selfRows.map(row=>row.stats.p90))/5)*5);
+        for (const [i,[lo,lower]] of [[0,0],[tailMin,90]].entries()) {
+            const left=64+i*460;
+            opt.title.push({text:i?"Upper 10% of samples":"Full distribution",left,top:86,textStyle:{fontSize:13,color:theme.foreground}});
+            opt.grid.push({left,top:117,width:378,height:170});
+            opt.xAxis.push({...axis,gridIndex:i,type:"value",min:lo,max:hi,name:"RTT (ms)",nameLocation:"middle",nameGap:27});
+            opt.yAxis.push({...axis,gridIndex:i,type:"value",min:lower,max:100,axisLabel:{...axis.axisLabel,formatter:"{value}%"}});
+            for (const row of selfRows) {
+                const sorted=[...row.samples].sort((a,b)=>a-b);
+                opt.series.push({name:row.name,type:"line",xAxisIndex:i,yAxisIndex:i,step:"end",showSymbol:false,symbol:"none",
+                    lineStyle:{color:colors[row.id],type:row.id==="NetworkerBase"?"dashed":"solid"},itemStyle:{color:colors[row.id]},
+                    data:[[0,0],...sorted.map((v,j)=>[v,100*(j+1)/sorted.length]),[hi,100]]});
+            }
+        }
+        charts["source-distribution"]={height:350,option:opt};
     }
     if (competitors.length) {
         const opt=base("Reliable RTT distributions","Common frequency scale within each column");
@@ -197,17 +207,23 @@ function reportTables(model,compact=false) {
     const details=(title,body)=>"<details>\n<summary>"+title+"</summary>\n\n"+body+"\n\n</details>";
     const state=row=>row.status==="failed"?"Partial (stopped at trial "+row.failedAt+")":"Measured";
     const selfFields=fields.filter(([_,k])=>!compact||["n","mean","median","p95","p99","max","sd","mad"].includes(k));
-    const self=details("RTT statistics (ms)",table(["Statistic",...model.self.map(r=>r.name)],selfFields.map(([label,k])=>[label,...model.self.map(r=>stat(r.stats,k))])));
+    const delta=(a,b)=>typeof a==="number"&&typeof b==="number"?(b-a>=0?"+":"")+(b-a).toFixed(3):"N/A";
+    const compare=(s,c,fields)=>table(["Statistic","Source","Candidate","Change"],fields.map(([label,k])=>[label,stat(s,k),stat(c,k),delta(s?.[k],c?.[k])]));
+    const self=details("RTT statistics (ms)",compare(model.source?.stats,model.candidate?.stats,selfFields));
+    const headline=table(["Metric","Source","Candidate","Change"],[
+        ...[["Median RTT (ms)","median"],["P95 RTT (ms)","p95"],["P99 RTT (ms)","p99"],["Standard deviation (ms)","sd"],["IQR (ms)","iqr"]].map(([label,k])=>[label,stat(model.source?.stats,k),stat(model.candidate?.stats,k),delta(model.source?.stats?.[k],model.candidate?.stats?.[k])]),
+        ...[0,1].filter(j=>model.self.some(r=>r.rates[j].median!==null)).map(j=>[j?"64-message paced rate (echoes/s)":"16-message rate (echoes/s)",format(model.source?.rates[j].median),format(model.candidate?.rates[j].median),delta(model.source?.rates[j].median,model.candidate?.rates[j].median)]),
+    ]);
     const echoFields=fields.filter(([_,k])=>k!=="total");
     const rateCols=compact?echoFields.filter(([_,k])=>["n","mean","median","sd","min","max"].includes(k)):echoFields;
     const echoRate=(rows,j)=>table(["Library",...rateCols.map(x=>x[0])],rows.map(r=>[r.name,...rateCols.map(([_,k])=>!r.rates[j].stats&&k==="median"?format(r.rates[j].median):stat(r.rates[j].stats,k))]));
-    const selfRates=[0,1].filter(j=>model.self.some(r=>r.rates[j].median!==null)).map(j=>details(`${j?64:16}-message echo rate statistics (echoes/s)`,echoRate(model.self,j))).join("\n\n");
+    const selfRates=[0,1].filter(j=>model.self.some(r=>r.rates[j].median!==null)).map(j=>details(`${j?64:16}-message echo rate statistics (echoes/s)`,compare(model.source?.rates[j].stats,model.candidate?.rates[j].stats,rateCols))).join("\n\n");
     const groups=compact?[fields.filter(([_,k])=>["n","mean","median","p95","p99","max","sd","mad"].includes(k))]:[fields.slice(0,11),fields.slice(11)];
     const competitorStats=groups.map((g,i)=>details(i?"Dispersion and sample statistics (ms)":"RTT location and percentiles (ms)",table(["Library",...g.map(x=>x[0])],model.competitors.map(r=>[r.name,...g.map(([_,k])=>stat(r.stats,k))])))).join("\n\n");
     const competitorRates=[0,1].filter(j=>model.competitors.some(r=>r.rates[j].median!==null)).map(j=>details(`${j?64:16}-message echo rate statistics (echoes/s)`,echoRate(model.competitors,j))).join("\n\n");
     const delivery=(rows)=>details("Delivery results",table(["Library","Reliable 16","Reliable 64","Unreliable echoes","Result"],rows.map(r=>[r.name,...r.rates.map(w=>w.attempted?w.completed+"/"+w.attempted:"N/A"),r.unreliable.sent?r.unreliable.echoed+"/"+r.unreliable.sent:"N/A",state(r)])));
     const note="Median uses the middle observations. Other percentiles use nearest rank. Standard deviation uses n-1. Mean AD and median AD are absolute deviations from their respective centers. Mode uses exact recorded values; N/A indicates no repeated value.";
-    return {self:[self,selfRates,delivery(model.self)].filter(Boolean).join("\n\n"),competitors:[competitorStats,competitorRates,delivery(model.competitors),note].filter(Boolean).join("\n\n")};
+    return {headline,self:[self,selfRates,delivery(model.self)].filter(Boolean).join("\n\n"),competitors:[competitorStats,competitorRates,delivery(model.competitors),note].filter(Boolean).join("\n\n")};
 }
 
 function summarize(model) {
@@ -248,8 +264,10 @@ function writeReport(directory,receipt,session,theme,echarts,fs,path) {
     if (self.length) fs.writeFileSync(path.join(directory,"comparison-extra.svg"),composeSvg(self,theme.width));
     if (competitors.length) fs.writeFileSync(path.join(directory,"delivery.svg"),composeSvg(competitors,theme.width));
     fs.writeFileSync(path.join(directory,"descriptive-statistics.json"),JSON.stringify({model,colors},null,2)+"\n");
-    const tables=reportTables(model),img=name=>images[name]?`<img width="100%" src="${name}.svg" alt="${name}">`:"";
-    fs.writeFileSync(path.join(directory,"report.html"),"<!doctype html><html><head><meta charset=\"utf-8\"><title>Studio benchmark report</title><style>body{font-family:system-ui;background:#0d1117;color:#e6edf3;max-width:1100px;margin:auto;padding:24px}table{border-collapse:collapse}td,th{border:1px solid #30363d;padding:5px}details{margin:16px 0;overflow:auto}img{display:block;margin:16px 0}</style></head><body><h1>Studio benchmark report</h1><h2>Networker Benchmarks</h2><p>"+summarize(model)+"</p>"+["source-histogram","source-paired","source-distribution"].map(img).join("")+tables.self+"<h2>Competitor Benchmarks</h2>"+["competitor-histograms","competitor-latency","competitor-rate"].map(img).join("")+tables.competitors+"</body></html>");
+    const tables=reportTables(model),img=name=>images[name]?`<div data-chart="${name}"><img width="100%" src="${name}.svg" alt="${name}"></div>`:"";
+    const data=JSON.stringify(specs).replaceAll("<","\\u003c");
+    const interactive='<script src="echarts.min.js"></script><script>const specs='+data+';if(window.echarts){for(const node of document.querySelectorAll("[data-chart]")){const spec=specs[node.dataset.chart];if(!spec)continue;const original=node.firstElementChild;const target=document.createElement("div");target.style.width="100%";target.style.height=spec.height+"px";node.append(target);try{const chart=echarts.init(target,null,{renderer:"svg"});const option=spec.option;option.tooltip={trigger:"axis"};for(const series of option.series){series.silent=false;if(series.label){series.label.formatter=p=>typeof p.value==="number"?Number(p.value.toFixed(3)).toString():"";}}chart.setOption(option);original.hidden=true;window.addEventListener("resize",()=>chart.resize());}catch(error){target.remove();}}}</script>';
+    fs.writeFileSync(path.join(directory,"report.html"),"<!doctype html><html><head><meta charset=\"utf-8\"><title>Studio benchmark report</title><style>body{font-family:system-ui;background:#0d1117;color:#e6edf3;max-width:1100px;margin:auto;padding:24px}table{border-collapse:collapse}td,th{border:1px solid #30363d;padding:5px}details{margin:16px 0;overflow:auto}img{display:block;margin:16px 0}</style></head><body><h1>Studio benchmark report</h1><h2>Networker Benchmarks</h2><p>"+summarize(model)+"</p>"+tables.headline+["source-histogram","source-paired","source-distribution"].map(img).join("")+tables.self+"<h2>Competitor Benchmarks</h2>"+["competitor-histograms","competitor-latency","competitor-rate"].map(img).join("")+tables.competitors+interactive+"</body></html>");
     return {model,images,hasChart:self.length>0,hasDelivery:competitors.length>0};
 }
 

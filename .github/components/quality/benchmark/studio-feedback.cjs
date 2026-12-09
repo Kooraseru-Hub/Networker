@@ -146,7 +146,7 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
         centered([badge(theme,"studio",complete?"submitted":"partial",complete?"success.1":"warning.1",complete?"lu:Check":"lu:Clock",runUrl)]),"",
         '<p align="center">Roblox Studio <code>'+esc(engine)+'</code><br>'+measuredCompetitors+'/'+projects.length+' competitors measured</p>',"",
         ...(complete?[]:["Partial evidence. Timings from failed cases cover completed trials only.",""]),
-        "### Networker Benchmarks","",summarize(model),"",
+        "### Networker Benchmarks","",summarize(model),"",tables.headline,"",
         ...(image?[imageTag(image,"Networker source and candidate RTT distributions and paired change"),""]:[]),
         tables.self,"",
         "### Competitor Benchmarks","",

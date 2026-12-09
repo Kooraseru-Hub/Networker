@@ -69,8 +69,8 @@ test("computes median and nearest-rank p95 from raw observations", () => {
     assert.deepEqual(stats(samples([2, 100, 4, 1])), {count: 4, median: 3, p95: 100, p99: 100, iqr: 3});
     assert.equal(stats([{trial: 1, error: "unavailable"}]), null);
     const body = render(receipt(), {}, helpers);
-    assert.match(body, /<th>Networker \(source\)<\/th>/);
-    assert.match(body, /<td align="left">Median<\/td><td>0\.010<\/td><td>0\.007<\/td>/);
+    assert.match(body, /<th>Source<\/th><th>Candidate<\/th><th>Change<\/th>/);
+    assert.match(body, /<td align="left">Median<\/td><td>0\.010<\/td><td>0\.007<\/td><td>-0\.003<\/td>/);
     assert.match(body, /Candidate median RTT was lower in 1\/1 paired trials/);
     assert.match(body, /Not independently executed by CI/);
 });
