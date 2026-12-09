@@ -21,8 +21,11 @@ function chartSpec(receipt) {
         samples: row.trials.flatMap(trial => trial.values.map(value => value / 1000)),
     }));
     const featured = new Set([reportLabels.NetworkerCandidate, reportLabels.NetworkerBase, reportLabels.RobloxRemoteEvent]);
-    const focus = series.filter(row => featured.has(row.name)).map(row => row.name);
-    if (focus.length === 1) focus.push(series[1].name);
+    const median = row => [...row.samples].sort((a,b) => a-b)[Math.floor(row.samples.length / 2)];
+    const competitors = series.filter(row => !featured.has(row.name));
+    const orderedCompetitors = competitors.sort((a,b) => median(a) - median(b));
+    const focus = [...new Set([...series.filter(row => featured.has(row.name)),
+        ...orderedCompetitors.slice(0,1), ...orderedCompetitors.slice(-2)].map(row => row.name))];
     return {version:2,kind:"ecdf",title:"Studio reliable round-trip latency",unit:"ms",
         baseline:reportLabels.NetworkerBase,focus,series};
 }
@@ -32,7 +35,57 @@ function render(receipt,env) {
     if (!spec) return;
     fs.writeFileSync(path.join(directory,specName),JSON.stringify(spec)+"\n",{flag:"wx"});
     execFileSync("bash",[path.join(template,"render.sh"),directory,"extra"],{stdio:"inherit"});
+    renderDelivery();
     fs.appendFileSync(env.GITHUB_OUTPUT,"has_chart=true\n");
+}
+
+function renderDelivery() {
+    const session = JSON.parse(fs.readFileSync(path.join(directory,"studio-session.json"),"utf8"));
+    if (!session?.bursts?.length) return;
+    const evidence = JSON.parse(fs.readFileSync(path.join(directory,"studio-evidence.json"),"utf8"));
+    const echarts = require(require.resolve("echarts",{paths:[template]}));
+    const theme = JSON.parse(execFileSync("curl",["--fail","--silent","--show-error","--location","--retry","3","--max-time","30",
+        "https://raw.githubusercontent.com/Kooraseru-Hub/.github/c971ee6387c451fccd3fe01f062065f249d29291/config/benchmark-theme.json"],{encoding:"utf8"}));
+    const label = id => Object.hasOwn(reportLabels,id) ? reportLabels[id] : id;
+    const reliable = session.bursts;
+    const unreliable = (session.unreliable ?? []).filter(row => row.workloads?.some(workload => workload.sent));
+    const reliableHeight = reliable.length * 22 + 100;
+    const height = reliableHeight + (unreliable.length ? 160 : 0);
+    const axis = {axisLabel:{color:theme.foreground},splitLine:{lineStyle:{color:theme.border}}};
+    const pace = evidence.manifest.execution?.reliableGroup ? "Paced reliable delivery" : "Reliable burst delivery";
+    const chart = echarts.init(null,null,{renderer:"svg",ssr:true,width:theme.width,height});
+    try {
+        chart.setOption({
+            animation:false,backgroundColor:theme.background,
+            textStyle:{fontFamily:theme.fontFamily,color:theme.foreground},
+            color:[theme.candidate,theme.baseline || "#e3b341"],
+            title:[{text:pace+" (completed blocks)",left:"center",textStyle:{color:theme.foreground}},
+                ...(unreliable.length ? [{text:"Unreliable round-trip echo delivery",left:"center",top:reliableHeight,textStyle:{color:theme.foreground}}] : [])],
+            legend:{top:32,data:["16 messages","64 messages"],textStyle:{color:theme.foreground}},
+            grid:[{top:66,bottom:height-reliableHeight+37,left:160,right:45},
+                ...(unreliable.length ? [{top:reliableHeight+43,bottom:36,left:160,right:45}] : [])],
+            xAxis:[{...axis,type:"value",min:0,max:8,interval:2},
+                ...(unreliable.length ? [{...axis,type:"value",gridIndex:1,min:0,max:105,axisLabel:{color:theme.foreground,formatter:"{value}%"}}] : [])],
+            yAxis:[{...axis,type:"category",inverse:true,data:reliable.map(row=>label(row.id))},
+                ...(unreliable.length ? [{...axis,type:"category",gridIndex:1,inverse:true,data:unreliable.map(row=>label(row.id))}] : [])],
+            series:[0,1].flatMap(index => {
+                const name = (index ? "64" : "16") + " messages";
+                return [
+                    {name,type:"bar",barMaxWidth:7,itemStyle:index?{decal:{symbol:"rect",dashArrayX:[1,0],dashArrayY:[2,2]}}:{},
+                        data:reliable.map(row=>row.workloads[index]?.attempted ? row.workloads[index].completed : null)},
+                    ...(unreliable.length ? [{name,type:"scatter",xAxisIndex:1,yAxisIndex:1,
+                        symbol:index?"diamond":"circle",symbolSize:index?10:15,
+                        symbolOffset:[0,index?4:-4],data:unreliable.map(row=>row.workloads[index]?.echoFraction == null ? null :
+                            [row.workloads[index].echoFraction*100,label(row.id)])}] : []),
+                ];
+            }),
+        });
+        fs.writeFileSync(path.join(directory,"delivery.svg"),chart.renderToSVGString());
+    } finally {
+        chart.dispose();
+    }
+    fs.appendFileSync(path.join(directory,"report.html"),
+        '<h2>Delivery</h2><img width="100%" src="delivery.svg" alt="Reliable burst completion and unreliable echo delivery">');
 }
 
 async function publish(receipt,env) {
@@ -60,8 +113,11 @@ async function publish(receipt,env) {
     const settingsData=settings("config/benchmark-previews.toml",env);
     if (!settingsData.enabled || !settingsData.shared) throw Error("Expected the existing shared benchmark preview");
     const svg=fs.readFileSync(path.join(directory,svgName),"utf8");
+    const files={"comparison.svg":svg};
+    const delivery=path.join(directory,"delivery.svg");
+    if (fs.existsSync(delivery)) files["comparison-extra.svg"]=fs.readFileSync(delivery,"utf8");
     const url=await publishValidated({repository,repositoryId:env.GITHUB_REPOSITORY_ID,pr:String(pr),head:receipt.head,
-        run:String(submission.run),attempt:String(submission.attempt)},{"comparison.svg":svg},
+        run:String(submission.run),attempt:String(submission.attempt)},files,
         (alias,staging)=>cloudflareDeploy(settingsData,{alias,sha:head},{...env,GITHUB_OUTPUT:"",PREVIEW_DIRECTORY:staging}));
     fs.appendFileSync(env.GITHUB_OUTPUT,"image="+url+"\n");
 }

@@ -11,7 +11,7 @@ const Storage = game:GetService("ReplicatedStorage")
 const Stats = game:GetService("Stats")
 const load: (ModuleScript) -> any = require
 const libraries: {string} = load(assert(script.Parent:FindFirstChild("TransportLibraries")) :: ModuleScript)
-const execution: {blocks: {{string}}, samples: number, warmup: number, bursts: {number}, unreliable: {string}} =
+const execution: {blocks: {{string}}, samples: number, warmup: number, bursts: {number}, reliableGroup: number, reliableSpacing: number, unreliable: {string}} =
 	load(assert(script.Parent:FindFirstChild("TransportSchedule")) :: ModuleScript)
 
 type Wire = {
@@ -578,14 +578,21 @@ local function measure(state: Receiver, trial: number, measured: number): {numbe
 end
 
 --- Measure completed reliable echoes in a fixed burst and retain missing echoes or adapter exceptions.
-local function measureBurst(state: Receiver, first: number, size: number, timeout: number): BurstResult
+local function measureBurst(state: Receiver, first: number, size: number, timeout: number, paced: boolean?): BurstResult
 	const burst: Burst = {first = first, size = size, count = 0, seen = {}}
 	state.burst = burst
 	task.wait()
+	if paced then task.wait(execution.reliableSpacing) end
 	const started = os.clock()
 	const ok = pcall(function()
-		for offset = 0, size - 1 do state.wire.Send(nil, first + offset) end
-		while not burst.completedAt and os.clock() - started < timeout do task.wait() end
+		for offset = 0, size - 1 do
+			if paced and offset > 0 and offset % execution.reliableGroup == 0 then
+				task.wait(execution.reliableSpacing)
+			end
+			state.wire.Send(nil, first + offset)
+		end
+		const lastSent = os.clock()
+		while not burst.completedAt and os.clock() - lastSent < timeout do task.wait() end
 	end)
 	const elapsed = (burst.completedAt or os.clock()) - started
 	state.burst = nil
@@ -613,12 +620,12 @@ local function runTrial(action: () -> {number}): TrialOutcome
 end
 
 --- Collect every requested burst, with a bounded wait on both reliability modes.
-local function measureBursts(state: Receiver?, trial: number, timeout: number): {BurstResult}
+local function measureBursts(state: Receiver?, trial: number, timeout: number, paced: boolean?): {BurstResult}
 	const results: {BurstResult} = {}
 	for index, size in execution.bursts do
 		const finished = runTrial(function()
 			assert(state)
-			results[index] = measureBurst(state, 1000 + trial * 1000 + index * 100, size, timeout)
+			results[index] = measureBurst(state, 1000 + trial * 1000 + index * 100, size, timeout, paced)
 			return {}
 		end)
 		if not finished.ok then
@@ -682,7 +689,7 @@ local function client()
 				engineMemoryAfter = if Stats.MemoryTrackingEnabled then Stats:GetTotalMemoryUsageMb() else nil,
 				heartbeatSeconds = Stats.HeartbeatTime}
 			if outcome.ok then
-				const bursts = measureBursts(connections[name], trial, 3)
+				const bursts = measureBursts(connections[name], trial, 3, true)
 				const unreliable = if table.find(execution.unreliable, name)
 					then measureBursts(unreliableConnections[name], trial, 1) else nil
 				emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine,

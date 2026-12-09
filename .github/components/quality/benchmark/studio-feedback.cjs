@@ -122,6 +122,18 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
     const runUrl = "https://github.com/" + repository + "/actions/runs/" + submission.run +
         "/attempts/" + submission.attempt;
     const format = n => n.toLocaleString("en-US", {maximumSignificantDigits: 3});
+    const reliable = new Map((delivery.session?.bursts ?? []).map(row => [row.id,row.workloads]));
+    const unreliable = new Map((delivery.session?.unreliable ?? []).map(row => [row.id,row.workloads]));
+    const burstCell = (id, index) => {
+        const item = reliable.get(id)?.[index];
+        return item?.attempted ? item.completed + "/" + item.attempted : "—";
+    };
+    const echoCell = id => {
+        const workloads = unreliable.get(id) ?? [];
+        const sent = workloads.reduce((sum,item)=>sum+item.sent,0);
+        const echoed = workloads.reduce((sum,item)=>sum+item.echoed,0);
+        return sent ? echoed + "/" + sent : "—";
+    };
     const rows = cases.map(row => {
         const result = stats(row.trials);
         return [
@@ -129,8 +141,9 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
             ["right", result ? format(result.count) : ""],
             ["right", result ? format(result.median / 1000) : ""],
             ["right", result ? format(result.p95 / 1000) : ""],
-            ["right", result ? format(result.p99 / 1000) : ""],
-            ["right", result ? format(result.iqr / 1000) : ""],
+            ...(delivery.session ? [
+                ["right",burstCell(row.id,0)], ["right",burstCell(row.id,1)], ["right",echoCell(row.id)],
+            ] : []),
             ["left", row.status === "failed" ? "Stopped at trial " + row.trials.length : "Measured"],
         ];
     });
@@ -140,6 +153,7 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
     const asset=validId(delivery.artifact) ? "https://github.com/"+repository+"/actions/runs/"+
         submission.run+"/artifacts/"+delivery.artifact : null;
     const image=chartAddress(delivery.image,receipt,delivery.repositoryId);
+    const deliveryImage=image && delivery.hasDelivery ? image.replace(/comparison\.svg$/,"comparison-extra.svg") : null;
     const comparison=delivery.comparison ?? {base,head,status:"comparable"};
     const historical=base!==comparison.base || head!==comparison.head;
     const measured = new Set(cases.filter(row => row.status === "measured").map(row => row.id));
@@ -160,21 +174,25 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
         ] : []),
         '<p align="center">Reliable client-server round trip<br>Roblox Studio <code>'+esc(engine)+
             '</code></p>',
-        ...(image ? ['<p align="center">The preview shows Networker and the native control. Open report.html from the benchmark bundle to inspect every measured library.</p>'] : []),
+        ...(image ? ['<p align="center">The latency preview shows selected comparisons. Open report.html to interact with all measured series.</p>'] : []),
         "",
         centered([
             badge(theme, "studio", complete ? "submitted" : "partial", complete ? "success.1" : "warning.1",
                 complete ? "lu:Check" : "lu:Clock", runUrl),
         ]),
         "",
-        "<details>", "<summary>All measured workloads</summary>", "",
+        ...(deliveryImage ? ['<p align="center"><img width="100%" src="'+esc(deliveryImage)+
+            '" alt="Reliable completion and unreliable echo delivery"></p>',""] : []),
+        "### Results by library", "",
         `Studio RTT coverage: ${measuredCompetitors} of ${projects.length} competitors measured.`, "",
         ...(complete ? [] : ["Partial evidence. Timings from failed cases cover completed trials only.", ""]),
-        table(["Case", "Samples", "Median (ms)", "P95 (ms)", "P99 (ms)", "IQR (ms)", "Result"], rows),
+        table(["Case", "Samples", "Median RTT (ms)", "P95 RTT (ms)",
+            ...(delivery.session ? ["Reliable 16", "Reliable 64", "Unreliable echoes"] : []), "Result"], rows),
+        ...(delivery.session ? ["", "Reliable columns show completed blocks over attempted blocks. Unreliable echoes show replies over sends for supported adapters."] : []),
         ...(ratio && Number.isFinite(ratio) ? ["", "Candidate / source median: **" + format(ratio) + "×**. Descriptive result from one Studio session."] : []),
         "",
         "Submitted by `" + submission.actor + "`. Not independently executed by CI.",
-        "", "</details>", "",
+        "",
         libraryListing(theme, helpers, {
             measured,
             failed: new Set(cases.filter(row => row.status === "failed").map(row => row.id)),
@@ -188,7 +206,7 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
 }
 
 async function publish(receipt, env, api, owned, theme, helpers,
-    comparison={base:receipt.base,head:receipt.head,status:"comparable"}) {
+    comparison={base:receipt.base,head:receipt.head,status:"comparable"}, diagnostics={}) {
     verifyReceipt(receipt);
     const {pr, repository, submission} = receipt;
     const {base, head, status} = comparison;
@@ -210,7 +228,7 @@ async function publish(receipt, env, api, owned, theme, helpers,
     };
     if (!await current()) return "stale";
     const section = render(receipt, theme ?? await require("../reporting/badges.cjs").load(repository), helpers,
-        {comparison,image:env.STUDIO_CHART_IMAGE,repositoryId:env.GITHUB_REPOSITORY_ID,artifact:Number(env.STUDIO_EVIDENCE_ARTIFACT)});
+        {...diagnostics,comparison,image:env.STUDIO_CHART_IMAGE,repositoryId:env.GITHUB_REPOSITORY_ID,artifact:Number(env.STUDIO_EVIDENCE_ARTIFACT)});
     const comments = await api("GET", prefix + "/issues/" + pr + "/comments?per_page=100",
         undefined, true, env.GH_READ_TOKEN);
     const exact = "/commit/" + head + ")";
@@ -236,7 +254,10 @@ if (require.main === module) {
         if (!file) throw Error("Expected validated Studio benchmark receipt path");
         const {api, owned} = require("../code-review/summary.cjs");
         const comparison=JSON.parse(fs.readFileSync(path.join(path.dirname(file),"comparison.json"),"utf8"));
-        return publish(JSON.parse(fs.readFileSync(file,"utf8")),process.env,api,owned,undefined,undefined,comparison);
+        const directory = path.dirname(file);
+        const session = JSON.parse(fs.readFileSync(path.join(directory,"studio-session.json"),"utf8"));
+        return publish(JSON.parse(fs.readFileSync(file,"utf8")),process.env,api,owned,undefined,undefined,comparison,
+            {session,hasDelivery:fs.existsSync(path.join(directory,"delivery.svg"))});
     }).then(result => console.log("Studio benchmark feedback: " + result))
         .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

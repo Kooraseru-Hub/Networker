@@ -91,3 +91,7 @@ Fixture version 3 keeps the reliable round-trip control and adds bursts of 16 an
 Fixture version 4 exercises Networker source, candidate, and native UnreliableRemoteEvent on the same 16- and 64-message payload sequences. It counts distinct replies within one second. The reported fraction measures round-trip delivery within that window. One-way packet loss needs receipt instrumentation on each peer and a separate workload. Providers without an equivalent fixture adapter receive an explicit unavailable status.
 
 The reliable control blocks also record client engine heartbeat duration and total memory when tracking is available. These readings describe the runtime around the workload. They cannot attribute CPU time or heap allocation to individual messages. Both Networker revisions have distinct fixture endpoints on the transport instances they resolve from the DataModel. This measures a paired fixture alongside both registrations.
+
+### Paced reliable bursts
+
+Reliable burst cases send up to 16 messages per group with 400 ms between groups. Every library uses the same schedule with its original limits enabled. Completion measures whether all echoes arrived under that schedule. An incomplete block remains visible in the report. Reliable round-trip latency and the separate unreliable burst workload use their existing schedules.
