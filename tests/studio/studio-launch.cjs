@@ -173,9 +173,14 @@ async function main() {
                     ...(process.platform === "win32" ? {cwd: path.dirname(target.file), windowsHide: false} : {}),
                 });
             } finally { fs.closeSync(fd); }
+            if (values.manual) child.unref();
             child.once("spawn", () => console.log("Studio process started (PID " + child.pid + ")."));
             child.once("error", error => { stopped = error; });
             child.once("exit", (code, signal) => {
+                if (values.manual && code === 0 && !signal) {
+                    console.log("Studio launcher exited successfully; open the retained fixture manually if Studio did not open.");
+                    return;
+                }
                 stopped = Error("Studio exited before evidence was collected (" + (signal ?? code) + "). See " + startupLog);
             });
             const read = file => {
