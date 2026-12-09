@@ -22,11 +22,11 @@ function insert(body, section) {
     const clean = (body || "").replace(new RegExp(mark.source + "\n{0,2}", "g"), "").trimEnd();
     const at = /^### Validation$/m.exec(clean);
     return !section || !at ? clean :
-        clean.slice(0, at.index).trimEnd() + "\n\n" + section.replace(codecMark, "").replace(/(### Competitor Benchmarks\n)\n+/, "$1\n") + "\n\n" + clean.slice(at.index);
+        clean.slice(0, at.index).trimEnd() + "\n\n" + section.replace(codecMark, "").replace(/(#{2,3} Competitor Benchmarks\n)\n+/, "$1\n") + "\n\n" + clean.slice(at.index);
 }
 function block(head, base, run, attempt, contents) {
     return ["<!-- networker-studio:v1 " + head + " " + base + " " + run + " " + attempt + " -->",
-        "### Competitor Benchmarks", "", contents, "", "<!-- /networker-studio -->"].join("\n");
+        "## Competitor Benchmarks", "", contents, "", "<!-- /networker-studio -->"].join("\n");
 }
 const codecMark = /<!-- networker-codec:v1 -->[\s\S]*?<!-- \/networker-codec -->/;
 const historicalNotice = "> Source advanced after this Studio report was published. The measurements below remain available with their original comparison; current eligibility needs revalidation.";
@@ -54,7 +54,7 @@ function restore(body, old, head, base, info, helpers) {
     if (current && current[1] === head && current[2] !== base && current[3] !== "0" &&
         current[0].length + historicalNotice.length + 2 <= maxSectionLength) {
         const historical = current[0].includes(historicalNotice) ? current[0] : current[0].replace(
-            "### Competitor Benchmarks\n\n","### Competitor Benchmarks\n\n"+historicalNotice+"\n\n");
+            /(#{2,3} Competitor Benchmarks\n)\n/,(_, heading) => heading+"\n"+historicalNotice+"\n\n");
         return insert(body,historical);
     }
     const section = same && (current[3] !== "0" || !info) ? current[0] :
