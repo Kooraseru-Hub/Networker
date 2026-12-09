@@ -58,10 +58,11 @@ async function candidates(location) {
         .map(entry=>path.join(location,entry.name)).sort();
 }
 
-async function scan(location, manifest, cache) {
+async function scan(locations, manifest, cache) {
     const matches = new Map();
     const errors = [];
-    const files = await candidates(location);
+    const files = (await Promise.all(locations.map(candidates))).flat();
+    const location = locations.join(", ");
     if (!files.length) throw Error("No .log files in " + location + ". Start Roblox Studio or pass the client log file.");
     for (const file of files) {
         try {
