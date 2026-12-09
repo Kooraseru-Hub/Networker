@@ -69,7 +69,7 @@ test("computes median and nearest-rank p95 from raw observations", () => {
     assert.deepEqual(stats(samples([2, 100, 4, 1])), {count: 4, median: 3, p95: 100, p99: 100, iqr: 3});
     assert.equal(stats([{trial: 1, error: "unavailable"}]), null);
     const body = render(receipt(), {}, helpers);
-    assert.match(body, /Networker \(source\) \| 5 \| 0\.01 \| 0\.012 \| Measured/);
+    assert.match(body, /Networker \(source\) \| 5 \| 0\.01 \| 0\.012 \| 0\.012 \| 0\.002 \| Measured/);
     assert.match(body, /Networker \(candidate\) \| 5 \| 0\.007 \| 0\.009 \| 0\.009 \| 0\.002 \| Measured/);
     assert.match(body, /Candidate \/ source median: \*\*0\.7×\*\*/);
     assert.match(body, /Not independently executed by CI/);
@@ -84,7 +84,7 @@ test("retains successful trials in partial evidence, without exposing reviewer-s
     r.cases[2].trials = [{trial: 1, error: "no client"}];
     const body = render(r, {}, helpers);
     assert.match(body, /Partial evidence/);
-    assert.match(body, /Networker \(candidate\) \| 5 \| 0\.007 \| 0\.009 \| Stopped at trial 2/);
+    assert.match(body, /Networker \(candidate\) \| 5 \| 0\.007 \| 0\.009 \| 0\.009 \| 0\.002 \| Stopped at trial 2/);
     assert.match(body, /Roblox RemoteEvent \|  \|  \|  \|  \|  \| Stopped at trial 1/);
     assert.doesNotMatch(body, /<img|everyone|Candidate \/ source median/);
 });

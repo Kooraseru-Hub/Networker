@@ -142,6 +142,8 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
             ["right", result ? format(result.count) : ""],
             ["right", result ? format(result.median / 1000) : ""],
             ["right", result ? format(result.p95 / 1000) : ""],
+            ["right", result ? format(result.p99 / 1000) : ""],
+            ["right", result ? format(result.iqr / 1000) : ""],
             ...(delivery.session ? [
                 ["right",burstCell(row.id,0)], ["right",burstCell(row.id,1)], ["right",echoCell(row.id)],
             ] : []),
@@ -187,7 +189,7 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
         "### Results by library", "",
         `Studio RTT coverage: ${measuredCompetitors} of ${projects.length} competitors measured.`, "",
         ...(complete ? [] : ["Partial evidence. Timings from failed cases cover completed trials only.", ""]),
-        table(["Case", "Samples", "Median RTT (ms)", "P95 RTT (ms)",
+        table(["Case", "Samples", "Median RTT (ms)", "P95 RTT (ms)", "P99 RTT (ms)", "IQR (ms)",
             ...(delivery.session ? ["Reliable 16", "Reliable 64", "Unreliable echoes"] : []), "Result"], rows),
         ...(delivery.session ? ["", "Reliable columns show completed blocks over attempted blocks. Unreliable echoes show replies over sends for supported adapters."] : []),
         ...(pacing ? ["", "Reliable sends used groups of **"+format(pacing.reliableGroup)+"** with **"+format(pacing.reliableSpacing*1000)+" ms** between groups."] : []),
