@@ -45,7 +45,49 @@ Open a fresh terminal and check the installation with `node --version`.
 
 ### 2. Run the benchmark
 
-Terminal launch is pending. To test with the current fixture, use the manual controls below.
+Install GitHub CLI if `gh --version` fails, then run `gh auth login` once so it can download the PR fixture. Roblox Studio also needs to be installed and signed in. On Linux, use an initialized Vinegar installation and have `unzip` installed.
+
+<details>
+<summary>Install GitHub CLI</summary>
+
+**Windows**
+
+```bat
+winget install --exact --id GitHub.cli
+```
+
+**macOS with Homebrew**
+
+```zsh
+brew install gh
+```
+
+**Ubuntu or Debian**
+
+```bash
+sudo apt update
+sudo apt install gh unzip
+```
+
+**Fedora**
+
+```bash
+sudo dnf install gh unzip
+```
+
+**Arch Linux**
+
+```bash
+sudo pacman -S --needed github-cli unzip
+```
+
+</details>
+
+Run the command below from the folder where you want the result saved. Use Command Prompt on Windows or your usual terminal on macOS or Linux. The launcher verifies the fixture, starts the Studio playtest, and prints the result path.
+
+```bash
+gh api -H "Accept: application/vnd.github.raw+json" "repos/Kooraseru-Hub/Networker/contents/tests/studio/studio-launch.cjs?ref=26bf47a3b729764592640d4dd29283594fc764ec" > networker-studio-launch.cjs && node networker-studio-launch.cjs {{pr}} {{run}} {{artifact}} {{head}} {{base}}
+```
 
 <details>
 <summary>Manual fixture download and run</summary>
