@@ -48,7 +48,9 @@ function fake(body = summary, staleOn = 0, own = true) {
 }
 
 test("renders a pending section and never carries old evidence onto a new pair", () => {
-    const waiting = restore(summary, "", head, base, {repository,run:47,artifact:59,theme:{}}, helpers);
+    const waiting = restore(summary, "", head, base, {repository,pr:29,run:47,artifact:59,theme:{}}, helpers);
+    assert.ok(waiting.includes("studio-launch.cjs?ref=" + base));
+    assert.ok(waiting.includes("node networker-studio-launch.cjs 29"));
     assert.match(waiting, /## Competitor Benchmarks\n\nThe Studio fixture is ready for this revision\./);
     assert.ok(waiting.indexOf("### Documentation") < waiting.indexOf("## Competitor Benchmarks"));
     assert.ok(waiting.indexOf("## Competitor Benchmarks") < waiting.indexOf("### Validation"));
