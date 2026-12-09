@@ -10,7 +10,7 @@ print("NETWORKER_LAUNCH: requesting Studio playtest")
 task.wait(3)
 
 const ok, problem = pcall(function()
-	StudioTestService:ExecutePlayModeAsync(nil)
+	StudioTestService:ExecutePlayModeAsync({})
 end)
 if not ok then
 	warn("NETWORKER_LAUNCH_" .. "FAILED: " .. tostring(problem))
