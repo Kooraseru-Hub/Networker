@@ -102,7 +102,7 @@ test("exact-pair Studio instructions replace historical Open Cloud markup in the
  f.comments.push({id:2,user:{id:41898282},body:marker+"\n<!-- **CI:** Passed -->\n(/commit/"+sha+")\n\n<!-- networker-competitors:v1 "+sha+" "+baseSha+" 10 -->\nold Cloud chart\n<!-- /networker-competitors -->\n\n### Validation"});
  await sync({repository,sha,pr,status:"pending",studioFixture:{base:baseSha,head:sha,run:47,artifact:59}},f.request);
  assert.equal(f.comments.length,1);
- assert.match(f.comments[0].body,/BENCHMARK NOT YET RUN/);
+ assert.match(f.comments[0].body,/The Studio fixture is ready for this revision\./);
  assert.match(f.comments[0].body,/\/actions\/runs\/47\/artifacts\/59/);
  assert.doesNotMatch(f.comments[0].body,/old Cloud chart/);
 });
