@@ -58,7 +58,7 @@ function identity(env, directory) {
         base === head || git(["rev-parse","HEAD"],directory).trim() !== builder)
         throw Error("Expected an exact same-repository PR pair and checked-out trusted builder");
     return {version:1,schemaVersion,fixtureVersion,repository,pr,base,head,builder,scope,cases,
-        execution:{...schedule(libraries, [repository, pr, base, head, builder].join("/")), bursts:[16,64],unreliable:["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"]}};
+        execution:{...schedule(libraries, [repository, pr, base, head, builder].join("/")), bursts:[16,64],reliableGroup:16,reliableSpacing:0.4,unreliable:["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"]}};
 }
 
 function fetchProvider(pin, directory) {
@@ -102,7 +102,8 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
         const blocks = JSON.stringify(manifest.execution.blocks).replaceAll("[", "{").replaceAll("]", "}");
         const execution = "return {blocks=" + blocks + ", warmup=" + manifest.execution.warmup +
             ", samples=" + manifest.execution.samples + ", bursts={" + manifest.execution.bursts.join(",") +
-            "}, unreliable={" + manifest.execution.unreliable.map(name => JSON.stringify(name)).join(",") + "}}";
+            "}, reliableGroup=" + manifest.execution.reliableGroup + ", reliableSpacing=" + manifest.execution.reliableSpacing +
+            ", unreliable={" + manifest.execution.unreliable.map(name => JSON.stringify(name)).join(",") + "}}";
         const driver = container("Folder","NetworkerTests",source("TransportLibraries","return "+JSON.stringify(libraries).replace("[","{").replace("]","}"))+
             source("TransportSchedule", execution) + source("TransportBenchmark",
             fs.readFileSync(path.join(__dirname,"transport","Driver.luau"),"utf8")));
