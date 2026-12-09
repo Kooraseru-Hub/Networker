@@ -227,3 +227,17 @@ test("unreliable echo evidence keeps delivery and adapter availability distinct"
     bad.unreliable=rows.find(row=>row.unreliable).unreliable;
     assert.throws(()=>parse(log(rows),manifest),/Unexpected unreliable case/);
 });
+
+
+test("Studio ZIP extraction uses Windows native tar even with MSYS2 on PATH", () => {
+    const {archiveCommand} = require("./studio-launch.cjs");
+    const root = String.raw`C:\Windows`;
+    const zip = String.raw`C:\msys64\tmp\networker-studio\fixture.zip`;
+    const directory = String.raw`C:\msys64\tmp\networker-studio`;
+    const expected = [String.raw`C:\Windows\System32\tar.exe`, "-xf", zip, "-C", directory];
+    assert.deepEqual(archiveCommand(zip, directory, "win32", {SystemRoot: root, PATH: String.raw`C:\msys64\usr\bin`}), expected);
+    assert.deepEqual(archiveCommand(zip, directory, "win32", {WINDIR: root}), expected);
+    assert.throws(() => archiveCommand(zip, directory, "win32", {}), /SystemRoot/);
+    for (const platform of ["linux", "darwin"])
+        assert.deepEqual(archiveCommand("/tmp/fixture.zip", "/tmp/fixture", platform, {}), ["unzip", "-q", "/tmp/fixture.zip", "-d", "/tmp/fixture"]);
+});

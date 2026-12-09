@@ -18,6 +18,14 @@ function command(executable, args, options = {}) {
     });
 }
 
+function archiveCommand(zip, directory, platform = process.platform, env = process.env) {
+    if (platform !== "win32") return ["unzip", "-q", zip, "-d", directory];
+    // MSYS2 and Git Bash can place GNU tar ahead of Windows' ZIP-capable tar.
+    const root = env.SystemRoot || env.WINDIR;
+    if (!root || !path.win32.isAbsolute(root)) throw Error("Windows SystemRoot is unavailable.");
+    return [path.win32.join(root, "System32", "tar.exe"), "-xf", zip, "-C", directory];
+}
+
 function latestStudio(root) {
     if (!root || !fs.existsSync(root)) return undefined;
     return fs.readdirSync(root).filter(name => name.startsWith("version-"))
@@ -116,8 +124,8 @@ async function main() {
     try {
         const zip = path.join(directory, "fixture.zip");
         fs.writeFileSync(zip, archive);
-        if (process.platform === "win32") command("tar.exe", ["-xf", zip, "-C", directory]);
-        else command("unzip", ["-q", zip, "-d", directory]);
+        const [extractor, ...extractArgs] = archiveCommand(zip, directory);
+        command(extractor, extractArgs);
         const place = path.join(directory, "Transport.rbxlx");
         const manifestPath = place + ".json";
         const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
@@ -163,7 +171,8 @@ async function main() {
     }
 }
 
-main().catch(error => {
+module.exports = {archiveCommand};
+if (require.main === module) main().catch(error => {
     console.error(error.message);
     process.exitCode = 1;
 });
