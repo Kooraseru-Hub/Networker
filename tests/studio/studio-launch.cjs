@@ -1,0 +1,131 @@
+"use strict";
+
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const {createHash} = require("node:crypto");
+const {execFileSync, spawn} = require("node:child_process");
+const {parseArgs} = require("node:util");
+
+const repository = "Kooraseru-Hub/Networker";
+const vinegar = "org.vinegarhq.Vinegar";
+const maxArchive = 32 * 1024 * 1024;
+const digest = data => createHash("sha256").update(data).digest("hex");
+
+function command(executable, args, options = {}) {
+    return execFileSync(executable, args, {
+        stdio: ["ignore", "pipe", "inherit"], maxBuffer: maxArchive, timeout: 120000, ...options,
+    });
+}
+
+function latestStudio(root) {
+    if (!root || !fs.existsSync(root)) return undefined;
+    return fs.readdirSync(root).filter(name => name.startsWith("version-"))
+        .map(name => path.join(root, name, "RobloxStudioBeta.exe"))
+        .filter(file => fs.existsSync(file))
+        .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+}
+
+function studio(override, directory) {
+    if (process.platform === "win32" || process.platform === "darwin") {
+        const root = process.env.LOCALAPPDATA;
+        const file = override || (process.platform === "darwin"
+            ? "/Applications/RobloxStudio.app/Contents/MacOS/RobloxStudio"
+            : latestStudio(root && path.join(root, "Roblox", "Versions")));
+        if (!file || !fs.existsSync(file)) throw Error("Install Roblox Studio or pass --studio with the executable path.");
+        return {file, args: [], translate: file => file};
+    }
+
+    if (process.platform === "linux") {
+        const home = os.homedir();
+        const native = path.join(process.env.XDG_DATA_HOME || path.join(home, ".local", "share"), "vinegar");
+        const flatpak = path.join(home, ".var", "app", vinegar, "data", "vinegar");
+        const translate = file => "Z:" + file.replaceAll("/", "\\");
+        if (override) return {file: override, args: [], translate};
+        const installed = latestStudio(path.join(flatpak, "versions"));
+        if (installed) return {
+            file: "flatpak",
+            args: ["run", "--filesystem=" + directory + ":ro", vinegar, "exec", translate(installed)],
+            translate,
+        };
+        const executable = latestStudio(path.join(native, "versions"));
+        if (executable) return {file: "vinegar", args: ["exec", translate(executable)], translate};
+        throw Error("Install and initialize Vinegar for Roblox Studio, or pass --studio with a Wine launcher wrapper.");
+    }
+    throw Error("Studio terminal launch is unavailable on " + process.platform);
+}
+
+async function main() {
+    const {positionals, values} = parseArgs({
+        allowPositionals: true,
+        options: {studio: {type: "string"}, logs: {type: "string"}},
+    });
+    const [pr, run, artifact, head, base] = positionals;
+    if (positionals.length !== 5 || ![pr, run, artifact].every(value => /^[1-9][0-9]{0,19}$/.test(value)) ||
+        ![head, base].every(value => /^[a-f0-9]{40}$/.test(value)))
+        throw Error("Copy the complete launcher command from the current PR summary.");
+
+    const endpoint = "repos/" + repository + "/actions/artifacts/" + artifact;
+    let metadata, archive;
+    try {
+        metadata = JSON.parse(command("gh", ["api", endpoint]));
+        if (metadata.expired || String(metadata.workflow_run?.id) !== run ||
+            !Number.isSafeInteger(metadata.size_in_bytes) || metadata.size_in_bytes < 1 ||
+            metadata.size_in_bytes > maxArchive || !/^sha256:[a-f0-9]{64}$/.test(metadata.digest))
+            throw Error("The artifact is expired or its metadata does not match the summary.");
+        archive = command("gh", ["api", endpoint + "/zip"]);
+    } catch (error) {
+        throw Error("Fixture download failed. Check gh auth status and use the current PR summary. " + error.message);
+    }
+    if ("sha256:" + digest(archive) !== metadata.digest) throw Error("Fixture ZIP failed its SHA-256 check.");
+
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "networker-studio-"));
+    let child;
+    try {
+        const zip = path.join(directory, "fixture.zip");
+        fs.writeFileSync(zip, archive);
+        if (process.platform === "win32") command("tar.exe", ["-xf", zip, "-C", directory]);
+        else command("unzip", ["-q", zip, "-d", directory]);
+        const place = path.join(directory, "Transport.rbxlx");
+        const manifestPath = place + ".json";
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+        if (manifest.repository !== repository || String(manifest.pr) !== pr ||
+            manifest.head !== head || manifest.base !== base ||
+            digest(fs.readFileSync(place)) !== manifest.placeSha256)
+            throw Error("Fixture contents do not match this PR revision.");
+
+        const launchScript = path.join(directory, "studio-playtest.luau");
+        const target = studio(values.studio, directory);
+        const {main: collect} = require(path.join(directory, "studio-log.cjs"));
+        let stopped;
+        const collectorArgs = [manifestPath, "--live"];
+        if (values.logs) collectorArgs.push(values.logs);
+        const result = await collect(collectorArgs, () => {
+            child = spawn(target.file, [...target.args, "--task", "RunScript", "--localPlaceFile",
+                target.translate(place), "--runScriptFile", target.translate(launchScript)], {
+                stdio: ["ignore", "ignore", "inherit"],
+            });
+            child.once("error", error => { stopped = error; });
+            child.once("exit", (code, signal) => {
+                stopped = Error("Studio exited before evidence was collected (" + (signal || code) + ").");
+            });
+            return () => stopped;
+        });
+        console.log("\nPaste this into a PR comment and attach " + result + " on the next line:\n");
+        console.log("/benchmark studio submit " + run + " " + artifact + " file");
+    } finally {
+        if (child && child.pid && child.exitCode === null && child.signalCode === null) {
+            await new Promise(resolve => {
+                const timer = setTimeout(resolve, 3000);
+                child.once("exit", () => { clearTimeout(timer); resolve(); });
+                child.kill();
+            });
+        }
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+}
+
+main().catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+});
