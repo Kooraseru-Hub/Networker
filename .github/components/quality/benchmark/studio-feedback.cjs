@@ -124,6 +124,7 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
     const format = n => n.toLocaleString("en-US", {maximumSignificantDigits: 3});
     const reliable = new Map((delivery.session?.bursts ?? []).map(row => [row.id,row.workloads]));
     const unreliable = new Map((delivery.session?.unreliable ?? []).map(row => [row.id,row.workloads]));
+    const pacing = delivery.pacing;
     const burstCell = (id, index) => {
         const item = reliable.get(id)?.[index];
         return item?.attempted ? item.completed + "/" + item.attempted : "—";
@@ -189,6 +190,7 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
         table(["Case", "Samples", "Median RTT (ms)", "P95 RTT (ms)",
             ...(delivery.session ? ["Reliable 16", "Reliable 64", "Unreliable echoes"] : []), "Result"], rows),
         ...(delivery.session ? ["", "Reliable columns show completed blocks over attempted blocks. Unreliable echoes show replies over sends for supported adapters."] : []),
+        ...(pacing ? ["", "Reliable sends used groups of **"+format(pacing.reliableGroup)+"** with **"+format(pacing.reliableSpacing*1000)+" ms** between groups."] : []),
         ...(ratio && Number.isFinite(ratio) ? ["", "Candidate / source median: **" + format(ratio) + "×**. Descriptive result from one Studio session."] : []),
         "",
         "Submitted by `" + submission.actor + "`. Not independently executed by CI.",
@@ -255,9 +257,13 @@ if (require.main === module) {
         const {api, owned} = require("../code-review/summary.cjs");
         const comparison=JSON.parse(fs.readFileSync(path.join(path.dirname(file),"comparison.json"),"utf8"));
         const directory = path.dirname(file);
-        const session = JSON.parse(fs.readFileSync(path.join(directory,"studio-session.json"),"utf8"));
+        const sessionPath = path.join(directory,"studio-session.json");
+        const session = fs.existsSync(sessionPath) ? JSON.parse(fs.readFileSync(sessionPath,"utf8")) : null;
+        const evidence = JSON.parse(fs.readFileSync(path.join(directory,"studio-evidence.json"),"utf8"));
+        const execution = evidence.manifest.execution;
+        const pacing = execution?.reliableGroup && execution?.reliableSpacing ? execution : undefined;
         return publish(JSON.parse(fs.readFileSync(file,"utf8")),process.env,api,owned,undefined,undefined,comparison,
-            {session,hasDelivery:fs.existsSync(path.join(directory,"delivery.svg"))});
+            {session,pacing,hasDelivery:fs.existsSync(path.join(directory,"delivery.svg"))});
     }).then(result => console.log("Studio benchmark feedback: " + result))
         .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

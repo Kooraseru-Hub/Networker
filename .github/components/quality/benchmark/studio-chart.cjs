@@ -40,7 +40,9 @@ function render(receipt,env) {
 }
 
 function renderDelivery() {
-    const session = JSON.parse(fs.readFileSync(path.join(directory,"studio-session.json"),"utf8"));
+    const sessionPath = path.join(directory,"studio-session.json");
+    if (!fs.existsSync(sessionPath)) return;
+    const session = JSON.parse(fs.readFileSync(sessionPath,"utf8"));
     if (!session?.bursts?.length) return;
     const evidence = JSON.parse(fs.readFileSync(path.join(directory,"studio-evidence.json"),"utf8"));
     const echarts = require(require.resolve("echarts",{paths:[template]}));
