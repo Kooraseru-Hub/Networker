@@ -119,7 +119,7 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
         fs.mkdirSync(path.dirname(output), {recursive:true});
         fs.writeFileSync(output,place);
         fs.writeFileSync(output + ".json",JSON.stringify(manifest,null,2) + "\n");
-        for (const tool of ["studio-log.cjs", "transport-results.cjs"])
+        for (const tool of ["studio-log.cjs", "transport-results.cjs", "studio-playtest.luau"])
             fs.copyFileSync(path.join(__dirname,tool),path.join(path.dirname(output),tool));
         return manifest;
     } finally {

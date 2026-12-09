@@ -7,5 +7,6 @@
   "@game/ReplicatedStorage/NetworkerTests/Workloads": "tests/network/benchmarks/Workloads.luau",
   "@game/ReplicatedStorage/NetworkerTests/CodecComparison": "tests/network/benchmarks/CodecComparison.luau",
   "@game/ReplicatedStorage/NetworkerTests/PairedPR": "tests/network/benchmarks/PairedPR.luau",
-  "@game/ReplicatedStorage/NetworkerTests/TransportBenchmark": "tests/studio/transport/Driver.luau"
+  "@game/ReplicatedStorage/NetworkerTests/TransportBenchmark": "tests/studio/transport/Driver.luau",
+  "@game/ReplicatedStorage/NetworkerTests/StudioPlaytestLauncher": "tests/studio/studio-playtest.luau"
 }

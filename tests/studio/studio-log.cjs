@@ -58,12 +58,12 @@ async function candidates(location) {
         .map(entry=>path.join(location,entry.name)).sort();
 }
 
-async function scan(locations, manifest, cache) {
+async function scan(locations, manifest, cache, allowEmpty = false) {
     const matches = new Map();
     const errors = [];
     const files = (await Promise.all(locations.map(candidates))).flat();
     const location = locations.join(", ");
-    if (!files.length) throw Error("No .log files in " + location + ". Start Roblox Studio or pass the client log file.");
+    if (!allowEmpty && !files.length) throw Error("No .log files in " + location + ". Start Roblox Studio or pass the client log file.");
     for (const file of files) {
         try {
             const info = await fs.stat(file);
@@ -145,7 +145,7 @@ async function defaultLogLocations() {
     return [...found];
 }
 
-async function main(args) {
+async function main(args, launch) {
     const {positionals:[manifestFile,logLocation,...extra],values} = parseArgs({args,allowPositionals:true,options:{
         live:{type:"boolean"}, session:{type:"string"}, output:{type:"string"},
         "timeout-seconds":{type:"string",default:"1800"},
@@ -156,21 +156,22 @@ async function main(args) {
     const timeout = Number(values["timeout-seconds"]);
     if (!Number.isSafeInteger(timeout) || timeout<1 || timeout>86400)
         throw Error("--timeout-seconds must be an integer between 1 and 86400");
-    const locations = logLocation ? [path.resolve(logLocation)] : await defaultLogLocations();
-    if (!locations.length)
+    const locate = async () => logLocation ? [path.resolve(logLocation)] : defaultLogLocations();
+    let locations = await locate();
+    if (!locations.length && !launch)
         throw Error("Studio logs could not be detected. Pass the Studio log directory or client log file as the second argument.");
-    const location = locations.join(", ");
     const manifest = JSON.parse(await fs.readFile(manifestFile,"utf8"));
     if (!/^[a-f0-9]{64}$/.test(manifest.fixture) || !Number.isSafeInteger(manifest.pr) || manifest.pr<1)
         throw Error("Invalid Studio fixture manifest. Use the JSON file from the matching fixture artifact.");
     const cache = new Map();
     let scanned;
-    try { scanned = await scan(locations,manifest,cache); }
+    try { scanned = await scan(locations,manifest,cache,Boolean(launch)); }
     catch (error) {
-        if (error.code === "ENOENT") throw Error("Studio logs not found at " + location + ". Start Studio or pass the client log file.");
+        if (error.code === "ENOENT") throw Error("Studio logs not found at " + locations.join(", ") + ". Start Studio or pass the client log file.");
         throw error;
     }
     const ignored = new Set(values.live ? scanned.matches.keys() : []);
+    const launchError = launch?.();
     const deadline = Date.now() + timeout*1000;
     let waiting = false;
     for (;;) {
@@ -185,8 +186,11 @@ async function main(args) {
                 throw error;
             }
             console.log("Saved " + destination);
-            return;
+            return destination;
         }
+        const stopped = launchError?.();
+        if (stopped) throw stopped;
+        const location = locations.join(", ") || "the default Studio log locations";
         if (values.session || Date.now() >= deadline) {
             const reason = values.session ? "No complete matching session " + values.session : "Timed out waiting for a matching session";
             const details = scanned.errors.length ? " Log diagnostics: " + scanned.errors.join("; ") + "." : "";
@@ -195,11 +199,12 @@ async function main(args) {
         if (!waiting) console.log("Waiting for a completed Studio client benchmark in " + location);
         waiting = true;
         await delay(Math.min(2000,deadline-Date.now()));
-        scanned = await scan(locations,manifest,cache);
+        if (launch) locations = await locate();
+        scanned = await scan(locations,manifest,cache,Boolean(launch));
     }
 }
 
-module.exports = {result};
+module.exports = {result, main};
 if (require.main === module) main(process.argv.slice(2)).catch(error => {
     console.error(error.message);
     process.exitCode = 1;
