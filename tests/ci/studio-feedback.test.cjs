@@ -143,7 +143,13 @@ test("RTT chart retains absolute observations and excludes failed cases",()=>{
 test("chart-first rendering uses an exact hosted chart and bundle link only",()=>{
     const r=receipt();
     const image="https://r88-bench-pr-29.example.pages.dev/"+repository+"/"+head+"/1234-2/comparison.svg";
-    const body=render(r,{},helpers,{image,repositoryId:"88",artifact:508});
+    const session={bursts:[{id:"NetworkerBase",workloads:[{attempted:8,completed:8},{attempted:8,completed:7}]}],
+        unreliable:[{id:"NetworkerBase",workloads:[{sent:128,echoed:128}]}]};
+    const body=render(r,{},helpers,{image,repositoryId:"88",artifact:508,session,hasDelivery:true});
+    assert.match(body,/comparison-extra\.svg/);
+    assert.match(body,/Reliable 64/);
+    assert.match(body,/7\/8/);
+    assert.match(body,/128\/128/);
     assert.ok(body.indexOf('<img width="100%"')<body.indexOf("Case | Samples"));
     assert.match(body,/artifacts\/508/);
     assert.match(body,/Studio round-trip latency distribution/);
@@ -156,7 +162,7 @@ test("restores the shared Libraries dropdown without claiming unrun Studio compe
         r.cases.push({id, unit:"us", status:"measured", trials:samples([9, 10])});
     const theme = require("./fixtures/badge-theme.json");
     const body = render(r, theme);
-    assert.ok(body.indexOf("<summary>All measured workloads</summary>") < body.indexOf("<summary>Libraries</summary>"));
+    assert.ok(body.indexOf("### Results by library") < body.indexOf("<summary>Libraries</summary>"));
     const libraries = body.split("<summary>Libraries</summary>")[1].split("</details>")[0];
     assert.equal((libraries.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0].match(/<tr>/g) || []).length, 21);
     assert.equal((libraries.match(/alt="run: measured"/g) || []).length, 4);
