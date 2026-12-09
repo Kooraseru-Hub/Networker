@@ -37,18 +37,14 @@ function pending(info, helpers) {
     const {badge,centered}=helpers ?? require("../reporting/summary-ui.cjs");
     const url="https://github.com/"+info.repository+"/actions/runs/"+info.run+"/artifacts/"+info.artifact;
     const filename = "Networker-Studio-" + (Number(info.pr) || "PR") + "-SESSION_ID.txt";
-    return [...warning, "> A reviewer needs to run this fixture in Roblox Studio and submit the client output.",
-        "", centered([badge(info.theme,"download","Studio fixture","workflow.2","lu:Package",url)]), "",
-        "Open `Transport.rbxlx`, start **Test (F5)**, and leave the **Client** tab selected.",
-        "",
-        "From a terminal in the extracted folder, run `node studio-log.cjs Transport.rbxlx.json`.",
-        "In the **Client** Studio Command Bar, run:",
-        "", "```luau", "require(game.ReplicatedStorage.NetworkerTests.TransportBenchmark).start()", "```",
-        "",
-        "The collector automatically saves `" + filename + "` and prints its absolute path. Run the same command after a completed session to recover it from the Studio client log. If several sessions match, choose the session ID shown in Studio.",
-        "",
-        "In a new PR comment, paste the command and replace `[file here]` by dragging in the saved file. GitHub inserts the attachment link.",
-        "", "```text", "/benchmark studio submit "+info.run+" "+info.artifact+" file", "[file here]", "```"].join("\n");
+    const values = {
+        fixtureBadge: centered([badge(info.theme, "download", "Studio fixture", "workflow.2", "lu:Package", url)]),
+        filename,
+        run: String(info.run),
+        artifact: String(info.artifact),
+    };
+    return fs.readFileSync(path.join(__dirname, "studio-pending.md"), "utf8").trimEnd()
+        .replace(/\{\{(fixtureBadge|filename|run|artifact)\}\}/g, (_, key) => values[key]);
 }
 
 function restore(body, old, head, base, info, helpers) {
