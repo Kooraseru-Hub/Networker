@@ -30,7 +30,7 @@ function block(head, base, run, attempt, contents) {
 }
 const codecMark = /<!-- networker-codec:v1 -->[\s\S]*?<!-- \/networker-codec -->/;
 const historicalNotice = "> Source advanced after this Studio report was published. The measurements below remain available with their original comparison; current eligibility needs revalidation.";
-function pending(info, helpers, head, base) {
+function pending(info, helpers) {
     const warning = ["> [!WARNING]", "> **BENCHMARK NOT YET RUN**"];
     if (!info || !repo.test(info.repository || "") || !validId(info.run) || !validId(info.artifact))
         return [...warning, "> The Studio fixture is not available for this revision yet."].join("\n");
@@ -41,13 +41,11 @@ function pending(info, helpers, head, base) {
         fixtureBadge: centered([badge(info.theme, "download", "Studio fixture", "workflow.2", "lu:Package", url)]),
         filename,
         pr: String(info.pr),
-        head,
-        base,
         run: String(info.run),
         artifact: String(info.artifact),
     };
     return fs.readFileSync(path.join(__dirname, "studio-pending.md"), "utf8").trimEnd()
-        .replace(/\{\{(fixtureBadge|filename|pr|run|artifact|head|base)\}\}/g, (_, key) => values[key]);
+        .replace(/\{\{(fixtureBadge|filename|pr|run|artifact)\}\}/g, (_, key) => values[key]);
 }
 
 function restore(body, old, head, base, info, helpers) {
@@ -61,7 +59,7 @@ function restore(body, old, head, base, info, helpers) {
         return insert(body,historical);
     }
     const section = same && (current[3] !== "0" || !info) ? current[0] :
-        block(head, base, 0, 0, pending(info,helpers,head,base));
+        block(head, base, 0, 0, pending(info,helpers));
     return insert(body, section);
 }
 
