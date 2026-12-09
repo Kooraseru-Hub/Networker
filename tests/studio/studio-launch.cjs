@@ -26,6 +26,22 @@ function archiveCommand(zip, directory, platform = process.platform, env = proce
     return [path.win32.join(root, "System32", "tar.exe"), "-xf", zip, "-C", directory];
 }
 
+function launchArgs(target, place, script, output, manual = false) {
+    const local = ["--localPlaceFile", target.translate(place)];
+    return manual
+        ? [...target.args, "--task", "EditFile", ...local]
+        : [...target.args, "--task", "RunScript", ...local, "--runScriptFile",
+            target.translate(script), "--outputFile", target.translate(output)];
+}
+
+function temporaryRoot(platform = process.platform, env = process.env, fallback = os.tmpdir(), exists = fs.existsSync) {
+    if (platform === "win32" && env.LOCALAPPDATA) {
+        const native = path.win32.join(env.LOCALAPPDATA, "Temp");
+        if (exists(native)) return native;
+    }
+    return fallback;
+}
+
 function latestStudio(root) {
     if (!root || !fs.existsSync(root)) return undefined;
     return fs.readdirSync(root).filter(name => name.startsWith("version-"))
@@ -95,10 +111,10 @@ function currentFixture(pr) {
 async function main() {
     const {positionals, values} = parseArgs({
         allowPositionals: true,
-        options: {studio: {type: "string"}, logs: {type: "string"}},
+        options: {studio: {type: "string"}, logs: {type: "string"}, manual: {type: "boolean"}},
     });
     if (!/^[1-9][0-9]{0,19}$/.test(positionals[0] ?? "") || ![1, 5].includes(positionals.length))
-        throw Error("Usage: node networker-studio-launch.cjs PR_NUMBER [--studio FILE] [--logs PATH]");
+        throw Error("Usage: node networker-studio-launch.cjs PR_NUMBER [--studio FILE] [--logs PATH] [--manual]");
     const [pr, run, artifact, head, base] = positionals.length === 1
         ? currentFixture(positionals[0]) : positionals;
     if (![pr, run, artifact].every(value => /^[1-9][0-9]{0,19}$/.test(value)) ||
@@ -119,8 +135,8 @@ async function main() {
     }
     if ("sha256:" + digest(archive) !== metadata.digest) throw Error("Fixture ZIP failed its SHA-256 check.");
 
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "networker-studio-"));
-    let child;
+    const directory = fs.mkdtempSync(path.join(temporaryRoot(), "networker-studio-"));
+    let child, completed = false, verified = false;
     try {
         const zip = path.join(directory, "fixture.zip");
         fs.writeFileSync(zip, archive);
@@ -134,44 +150,76 @@ async function main() {
             digest(fs.readFileSync(place)) !== manifest.placeSha256)
             throw Error("Fixture contents do not match this PR revision.");
 
+        verified = true;
         const launchScript = path.join(directory, "studio-playtest.luau");
         const output = path.join(directory, "studio-launch.log");
         const target = studio(values.studio, directory);
         const {main: collect} = require(path.join(directory, "studio-log.cjs"));
         let stopped;
+        const startupLog = path.join(directory, "studio-process.log");
         const collectorArgs = [manifestPath, "--live"];
         if (values.logs) collectorArgs.push(values.logs);
+        console.log("Studio executable: " + target.file);
+        console.log("Fixture: " + place);
+        console.log("Studio process log: " + startupLog);
+        if (values.manual) console.log("Open Test (F5) in Studio once the fixture loads.");
         const result = await collect(collectorArgs, () => {
-            child = spawn(target.file, [...target.args, "--task", "RunScript", "--localPlaceFile",
-                target.translate(place), "--runScriptFile", target.translate(launchScript),
-                "--outputFile", target.translate(output)], {
-                stdio: ["ignore", "ignore", "inherit"],
-            });
+            const fd = fs.openSync(startupLog, "a");
+            const started = Date.now();
+            let warned = false;
+            try {
+                child = spawn(target.file, launchArgs(target, place, launchScript, output, values.manual), {
+                    stdio: ["ignore", fd, fd],
+                    ...(process.platform === "win32" ? {cwd: path.dirname(target.file), windowsHide: false} : {}),
+                });
+            } finally { fs.closeSync(fd); }
+            child.once("spawn", () => console.log("Studio process started (PID " + child.pid + ")."));
             child.once("error", error => { stopped = error; });
             child.once("exit", (code, signal) => {
-                stopped = Error("Studio exited before evidence was collected (" + (signal || code) + ").");
+                stopped = Error("Studio exited before evidence was collected (" + (signal ?? code) + "). See " + startupLog);
             });
+            const read = file => {
+                try {
+                    const info = fs.statSync(file);
+                    if (info.size > 64 * 1024 * 1024) return "";
+                    return fs.readFileSync(file, "utf8");
+                } catch (error) {
+                    if (["ENOENT", "EBUSY", "EPERM", "EACCES"].includes(error.code)) return "";
+                    throw error;
+                }
+            };
             return () => {
-                const log = fs.existsSync(output) ? fs.readFileSync(output, "utf8") : "";
+                if (stopped) return stopped;
+                if (values.manual || warned || Date.now() - started < 90000) {
+                    const failure = /^.*NETWORKER_LAUNCH_FAILED: (.+)$/m.exec(read(output));
+                    return failure ? Error(failure[1]) : undefined;
+                }
+                const log = read(output) + "\n" + read(startupLog);
                 const failure = /^.*NETWORKER_LAUNCH_FAILED: (.+)$/m.exec(log);
-                return failure ? Error(failure[1]) : stopped;
+                if (failure) return Error(failure[1]);
+                warned = true;
+                if (!log.includes("NETWORKER_LAUNCH: requesting Studio playtest"))
+                    console.warn("No automatic playtest startup marker detected after 90 seconds. If Studio did not open, stop this launcher and retry with --manual. See " + startupLog);
+                return undefined;
             };
         });
+        completed = true;
         console.log("\nPaste this into a PR comment and attach " + result + " on the next line:\n");
         console.log("/benchmark studio submit " + run + " " + artifact + " file");
     } finally {
-        if (child && child.pid && child.exitCode === null && child.signalCode === null) {
+        if (!values.manual && child && child.pid && child.exitCode === null && child.signalCode === null) {
             await new Promise(resolve => {
                 const timer = setTimeout(resolve, 3000);
                 child.once("exit", () => { clearTimeout(timer); resolve(); });
                 child.kill();
             });
         }
-        fs.rmSync(directory, {recursive: true, force: true});
+        if ((!completed && verified) || values.manual) console.log("Fixture and diagnostics retained at " + directory);
+        else fs.rmSync(directory, {recursive: true, force: true});
     }
 }
 
-module.exports = {archiveCommand};
+module.exports = {archiveCommand, launchArgs, temporaryRoot};
 if (require.main === module) main().catch(error => {
     console.error(error.message);
     process.exitCode = 1;

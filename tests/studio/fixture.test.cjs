@@ -241,3 +241,20 @@ test("Studio ZIP extraction uses Windows native tar even with MSYS2 on PATH", ()
     for (const platform of ["linux", "darwin"])
         assert.deepEqual(archiveCommand("/tmp/fixture.zip", "/tmp/fixture", platform, {}), ["unzip", "-q", "/tmp/fixture.zip", "-d", "/tmp/fixture"]);
 });
+
+
+test("Studio launcher uses native Windows temporary storage and explicit local-file fallback", () => {
+    const {launchArgs, temporaryRoot} = require("./studio-launch.cjs");
+    const local = String.raw`C:\Users\Reviewer\AppData\Local`;
+    const native = String.raw`C:\Users\Reviewer\AppData\Local\Temp`;
+    assert.equal(temporaryRoot("win32", {LOCALAPPDATA: local}, "/fallback", p => p === native), native);
+    assert.equal(temporaryRoot("win32", {LOCALAPPDATA: local}, "/fallback", () => false), "/fallback");
+    assert.equal(temporaryRoot("linux", {}, "/tmp", () => true), "/tmp");
+    const target = {args: [], translate: p => p};
+    const place = String.raw`C:\Users\Reviewer\Temp\Transport.rbxlx`;
+    const script = String.raw`C:\Users\Reviewer\Temp\studio-playtest.luau`;
+    const output = String.raw`C:\Users\Reviewer\Temp\studio-launch.log`;
+    assert.deepEqual(launchArgs(target, place, script, output), ["--task", "RunScript", "--localPlaceFile", place, "--runScriptFile", script, "--outputFile", output]);
+    assert.deepEqual(launchArgs(target, place, script, output, true), ["--task", "EditFile", "--localPlaceFile", place]);
+    assert.deepEqual(launchArgs({args: ["exec"], translate: p => "Z:" + p}, "/place", "/script", "/output", true), ["exec", "--task", "EditFile", "--localPlaceFile", "Z:/place"]);
+});
