@@ -49,9 +49,9 @@ function fake(body = summary, staleOn = 0, own = true) {
 
 test("renders a pending section and never carries old evidence onto a new pair", () => {
     const waiting = restore(summary, "", head, base, {repository,run:47,artifact:59,theme:{}}, helpers);
-    assert.match(waiting, /### Competitor Benchmarks\n\n> \[!WARNING\]\n> \*\*BENCHMARK NOT YET RUN\*\*/);
-    assert.ok(waiting.indexOf("### Documentation") < waiting.indexOf("### Competitor Benchmarks"));
-    assert.ok(waiting.indexOf("### Competitor Benchmarks") < waiting.indexOf("### Validation"));
+    assert.match(waiting, /## Competitor Benchmarks\n\n> \[!WARNING\]\n> \*\*BENCHMARK NOT YET RUN\*\*/);
+    assert.ok(waiting.indexOf("### Documentation") < waiting.indexOf("## Competitor Benchmarks"));
+    assert.ok(waiting.indexOf("## Competitor Benchmarks") < waiting.indexOf("### Validation"));
     assert.match(waiting, /\[download Studio fixture\]\(https:\/\/github.com\/Kooraseru-Hub\/Networker\/actions\/runs\/47\/artifacts\/59\)/);
     assert.match(waiting, /\/benchmark studio submit 47 59/);
     const prior = summary.replace("### Validation", render(receipt(), {}, helpers) + "\n\n### Validation");
@@ -92,7 +92,7 @@ test("patches the existing App summary once and preserves unrelated sections", a
     assert.equal(await publish(receipt(), env, f.api, owned, {}, helpers), "published");
     assert.equal(f.patches.length, 1);
     assert.doesNotMatch(f.patches[0], /BENCHMARK NOT YET RUN/);
-    assert.equal((f.patches[0].match(/### Competitor Benchmarks/g)||[]).length,1);
+    assert.equal((f.patches[0].match(/## Competitor Benchmarks/g)||[]).length,1);
     assert.match(f.patches[0], /### Documentation\n\nKept\./);
     const again = fake(f.patches[0]);
     assert.equal(await publish(receipt(), env, again.api, owned, {}, helpers), "unchanged");
@@ -169,7 +169,7 @@ test("restores the shared Libraries dropdown without claiming unrun Studio compe
 test("drops a legacy codec chart when restoring the Studio fixture", () => {
     const body = "### Summary\n\n### Validation";
     const pending = restore(body, "", head, base);
-    const old = pending.replace("### Competitor Benchmarks\n\n",
-        "### Competitor Benchmarks\n\n<!-- networker-codec:v1 -->\ncodec chart\n<!-- /networker-codec -->\n\n");
+    const old = pending.replace("## Competitor Benchmarks\n\n",
+        "## Competitor Benchmarks\n\n<!-- networker-codec:v1 -->\ncodec chart\n<!-- /networker-codec -->\n\n");
     assert.equal(restore(body, old, head, base), pending);
 });
