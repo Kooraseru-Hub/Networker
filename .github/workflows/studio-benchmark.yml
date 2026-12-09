@@ -71,8 +71,7 @@ jobs:
         run: |
           {
             printf '[Download the Studio fixture](%s)\n\n' "$FIXTURE_URL"
-            printf 'Open Transport.rbxlx and start Test (F5) with the Client tab selected. Run `node studio-log.cjs Transport.rbxlx.json` from the extracted folder before starting the benchmark or afterward to recover it from logs. The collector saves `Networker-Studio-PR-SESSION_ID.txt` and prints its path. Attach that file on the [file here] line.\n\n'
-            printf '`require(game.ReplicatedStorage.NetworkerTests.TransportBenchmark).start()`\n\n'
+            printf 'Open Transport.rbxlx and start Test (F5). The benchmark starts automatically when the client joins. Run `node studio-log.cjs Transport.rbxlx.json` from the extracted folder before starting the benchmark or afterward to recover it from logs. The collector saves `Networker-Studio-PR-SESSION_ID.txt` and prints its path. Attach that file on the [file here] line.\n\n'
             printf '`/benchmark studio submit %s %s file`\n\n[file here]\n' "$GITHUB_RUN_ID" "$FIXTURE_ARTIFACT"
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

@@ -515,9 +515,9 @@ local function server()
 			Storage:SetAttribute(startAttribute, HttpService:GenerateGUID(false))
 		end
 	end)
-	request.Parent = Storage
 	const bridgeOk, bridgeError = pcall(prepareBridgeNet2)
 	if not bridgeOk then Storage:SetAttribute("TransportFailedBridgeNet2", tostring(bridgeError)) end
+	request.Parent = Storage
 	awaitStart()
 	for _, name in libraries do
 		if name == "BridgeNet2" and not bridgeOk then continue end
@@ -634,6 +634,7 @@ end
 local function client()
 	assert(RunService:IsStudio() and RunService:IsClient() and Players.LocalPlayer, "Studio client required")
 	const fixture = load(assert(Storage:FindFirstChild("TransportFixtureIdentity")) :: ModuleScript)
+	if not Storage:GetAttribute(startAttribute) then start() end
 	const session = awaitStart()
 	const engine = version()
 	print("NETWORKER_TRANSPORT_START " .. fixture .. " " .. session)

@@ -10,23 +10,25 @@ Use the prepared benchmark artifact for the current PR pair. Only open
 reviewed fixture code in Studio: the place contains both PR revisions and
 the pinned competitor modules. No Roblox credentials are submitted to CI.
 
-1. Extract the complete fixture ZIP. Open `Transport.rbxlx` in Studio and start
-   **Test (F5)**. Leave the **Client** tab selected.
-2. In an OS terminal in the extracted folder, run
-   `node studio-log.cjs Transport.rbxlx.json`. On Windows and macOS the collector
-   uses Studio's usual log directory. Pass the client log path or its folder
-   as a second argument if Studio writes elsewhere.
-3. Run this in the **Client** Studio Command Bar once the client has joined:
+1. Extract the complete fixture ZIP and open `Transport.rbxlx` in Studio.
+2. Open a terminal in the extracted folder and run `node --version`. If the
+   command fails, install [Node.js LTS](https://nodejs.org/en/download) and reopen
+   your terminal. On Windows, use the installer for your CPU architecture.
 
-   ```luau
-   require(game.ReplicatedStorage.NetworkerTests.TransportBenchmark).start()
-   ```
+   Run `node studio-log.cjs Transport.rbxlx.json --live` in your terminal
+   (PowerShell, Command Prompt, MSYS2 Bash, macOS Terminal, Bash, or fish).
+   The collector checks the default Studio log locations on Windows and macOS,
+   plus common Vinegar and Wine locations on Linux. For a custom location, add
+   the quoted log directory or client log file after `Transport.rbxlx.json`.
 
-4. Choose where to save the log when the terminal prompts. The collector
-   validates the case inventory and saves only the finished session's benchmark
-   rows. Restart the playtest before measuring again.
+   Omit `--live` to recover an already completed session.
+3. Start **Test (F5)**. The benchmark starts automatically when the client joins.
+
+4. The collector validates the case inventory, saves the finished session's
+   benchmark rows in the extracted folder, and prints the file path. Restart
+   the playtest before measuring again.
 5. On the PR, post `/benchmark studio submit RUN_ID ARTIFACT_ID file` on the first
-   line, then drag the saved `Networker-Studio-<PR>.txt` onto the next line. GitHub inserts the link. A bare GitHub text attachment URL also works. Use the run and artifact
+   line, then drag the saved `Networker-Studio-<PR>-<SESSION_ID>.txt` onto the next line. GitHub inserts the link. A bare GitHub text attachment URL also works. Use the run and artifact
    IDs printed in the fixture run summary. The existing fenced and multipart
    formats work for older logs.
 
