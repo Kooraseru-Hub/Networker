@@ -16,12 +16,11 @@ the pinned competitor modules. No Roblox credentials are submitted to CI.
    command fails, install [Node.js LTS](https://nodejs.org/en/download) and reopen
    your terminal. On Windows, use the installer for your CPU architecture.
 
-   - **Windows (PowerShell, Command Prompt, or MSYS2 Bash) and macOS (Terminal):**
-     `node studio-log.cjs Transport.rbxlx.json --live`
-   - **Linux (Bash or fish):**
-     `node studio-log.cjs Transport.rbxlx.json "/path/to/Roblox/logs" --live`.
-     Replace the quoted path with the Studio log folder or the client `.log`
-     file from your Wine/Studio installation.
+   Run `node studio-log.cjs Transport.rbxlx.json --live` in your terminal
+   (PowerShell, Command Prompt, MSYS2 Bash, macOS Terminal, Bash, or fish).
+   The collector checks the default Studio log locations on Windows and macOS,
+   plus common Vinegar and Wine locations on Linux. For a custom location, add
+   the quoted log directory or client log file after `Transport.rbxlx.json`.
 
    Omit `--live` to recover an already completed session.
 3. Run this in the **Client** Studio Command Bar once the client has joined:

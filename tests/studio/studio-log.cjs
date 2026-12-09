@@ -105,6 +105,45 @@ async function select(matches) {
     } finally { reader.close(); }
 }
 
+async function defaultLogLocations() {
+    const home = os.homedir();
+    if (process.platform === "win32" && process.env.LOCALAPPDATA)
+        return [path.join(process.env.LOCALAPPDATA, "Roblox", "logs")];
+    if (process.platform === "darwin")
+        return [path.join(home, "Library", "Logs", "Roblox")];
+    if (process.platform !== "linux") return [];
+
+    const vinegarRoots = [
+        path.join(process.env.XDG_DATA_HOME || path.join(home, ".local", "share"), "vinegar"),
+        path.join(home, ".var", "app", "org.vinegarhq.Vinegar", "data", "vinegar"),
+    ];
+    const prefixes = [
+        ...vinegarRoots.map(root => path.join(root, "prefixes", "studio")),
+        process.env.WINEPREFIX || path.join(home, ".wine"),
+    ];
+    const locations = vinegarRoots.map(root => path.join(root, "appdata", "Roblox", "logs"));
+    for (const prefix of prefixes) {
+        const users = path.join(prefix, "drive_c", "users");
+        const entries = await fs.readdir(users).catch(error => {
+            if (error.code === "ENOENT") return [];
+            throw error;
+        });
+        for (const user of entries)
+            locations.push(path.join(users, user, "AppData", "Local", "Roblox", "logs"));
+    }
+
+    const found = new Set();
+    for (const location of locations) {
+        try {
+            if ((await fs.stat(location)).isDirectory())
+                found.add(await fs.realpath(location));
+        } catch (error) {
+            if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+        }
+    }
+    return [...found];
+}
+
 async function main(args) {
     const {positionals:[manifestFile,logLocation,...extra],values} = parseArgs({args,allowPositionals:true,options:{
         live:{type:"boolean"}, session:{type:"string"}, output:{type:"string"},
@@ -116,17 +155,16 @@ async function main(args) {
     const timeout = Number(values["timeout-seconds"]);
     if (!Number.isSafeInteger(timeout) || timeout<1 || timeout>86400)
         throw Error("--timeout-seconds must be an integer between 1 and 86400");
-    const defaults = process.platform === "win32" && process.env.LOCALAPPDATA ?
-        path.join(process.env.LOCALAPPDATA,"Roblox","logs") :
-        process.platform === "darwin" ? path.join(os.homedir(),"Library","Logs","Roblox") : null;
-    if (!logLocation && !defaults) throw Error("Pass the Studio log directory or the client log file as the second argument");
-    const location = path.resolve(logLocation || defaults);
+    const locations = logLocation ? [path.resolve(logLocation)] : await defaultLogLocations();
+    if (!locations.length)
+        throw Error("Studio logs could not be detected. Pass the Studio log directory or client log file as the second argument.");
+    const location = locations.join(", ");
     const manifest = JSON.parse(await fs.readFile(manifestFile,"utf8"));
     if (!/^[a-f0-9]{64}$/.test(manifest.fixture) || !Number.isSafeInteger(manifest.pr) || manifest.pr<1)
         throw Error("Invalid Studio fixture manifest. Use the JSON file from the matching fixture artifact.");
     const cache = new Map();
     let scanned;
-    try { scanned = await scan(location,manifest,cache); }
+    try { scanned = await scan(locations,manifest,cache); }
     catch (error) {
         if (error.code === "ENOENT") throw Error("Studio logs not found at " + location + ". Start Studio or pass the client log file.");
         throw error;
@@ -156,7 +194,7 @@ async function main(args) {
         if (!waiting) console.log("Waiting for a completed Studio client benchmark in " + location);
         waiting = true;
         await delay(Math.min(2000,deadline-Date.now()));
-        scanned = await scan(location,manifest,cache);
+        scanned = await scan(locations,manifest,cache);
     }
 }
 
