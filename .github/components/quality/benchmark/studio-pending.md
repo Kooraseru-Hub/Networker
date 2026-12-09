@@ -91,7 +91,7 @@ Save the launcher once in the folder where you want benchmark results. For later
 Run this once to save the pinned launcher:
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw+json" "repos/Kooraseru-Hub/Networker/contents/tests/studio/studio-launch.cjs?ref=f5930d7170d57339f9b1765f9e8c521ea2e0d4ab" > networker-studio-launch.cjs
+gh api -H "Accept: application/vnd.github.raw+json" "repos/Kooraseru-Hub/Networker/contents/tests/studio/studio-launch.cjs?ref={{base}}" > networker-studio-launch.cjs
 ```
 
 </details>
