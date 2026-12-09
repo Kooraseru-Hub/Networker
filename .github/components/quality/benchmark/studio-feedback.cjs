@@ -183,7 +183,7 @@ function render(receipt, theme, helpers = require("../reporting/summary-ui.cjs")
         ]),
         "",
         ...(deliveryImage ? ['<p align="center"><img width="100%" src="'+esc(deliveryImage)+
-            '" alt="Reliable completion and unreliable echo delivery"></p>',""] : []),
+            '" alt="Reliable completion, unreliable echo delivery, and all-library latency"></p>',""] : []),
         "### Results by library", "",
         `Studio RTT coverage: ${measuredCompetitors} of ${projects.length} competitors measured.`, "",
         ...(complete ? [] : ["Partial evidence. Timings from failed cases cover completed trials only.", ""]),

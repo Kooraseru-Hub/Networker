@@ -35,11 +35,11 @@ function render(receipt,env) {
     if (!spec) return;
     fs.writeFileSync(path.join(directory,specName),JSON.stringify(spec)+"\n",{flag:"wx"});
     execFileSync("bash",[path.join(template,"render.sh"),directory,"extra"],{stdio:"inherit"});
-    renderDelivery();
+    renderDelivery(spec);
     fs.appendFileSync(env.GITHUB_OUTPUT,"has_chart=true\n");
 }
 
-function renderDelivery() {
+function renderDelivery(spec) {
     const sessionPath = path.join(directory,"studio-session.json");
     if (!fs.existsSync(sessionPath)) return;
     const session = JSON.parse(fs.readFileSync(sessionPath,"utf8"));
@@ -52,7 +52,16 @@ function renderDelivery() {
     const reliable = session.bursts;
     const unreliable = (session.unreliable ?? []).filter(row => row.workloads?.some(workload => workload.sent));
     const reliableHeight = reliable.length * 22 + 100;
-    const height = reliableHeight + (unreliable.length ? 160 : 0);
+    const latency = spec.series.map(row => {
+        const samples = [...row.samples].sort((a,b) => a-b);
+        const mid = (samples.length-1)/2;
+        return {name:row.name,median:(samples[Math.floor(mid)]+samples[Math.ceil(mid)])/2,
+            p95:samples[Math.ceil(samples.length*0.95)-1]};
+    }).sort((a,b)=>a.median-b.median);
+    const latencyHeight = latency.length * 22 + 100;
+    const deliveryHeight = reliableHeight + (unreliable.length ? 160 : 0);
+    const height = deliveryHeight + latencyHeight;
+    const latencyAxis = unreliable.length ? 2 : 1;
     const axis = {axisLabel:{color:theme.foreground},splitLine:{lineStyle:{color:theme.border}}};
     const pace = evidence.manifest.execution?.reliableGroup ? "Paced reliable delivery" : "Reliable burst delivery";
     const chart = echarts.init(null,null,{renderer:"svg",ssr:true,width:theme.width,height});
@@ -62,15 +71,20 @@ function renderDelivery() {
             textStyle:{fontFamily:theme.fontFamily,color:theme.foreground},
             color:[theme.candidate,theme.baseline || "#e3b341"],
             title:[{text:pace+" (completed blocks)",left:"center",textStyle:{color:theme.foreground}},
-                ...(unreliable.length ? [{text:"Unreliable round-trip echo delivery",left:"center",top:reliableHeight,textStyle:{color:theme.foreground}}] : [])],
-            legend:{top:32,data:["16 messages","64 messages"],textStyle:{color:theme.foreground}},
+                ...(unreliable.length ? [{text:"Unreliable round-trip echo delivery",left:"center",top:reliableHeight,textStyle:{color:theme.foreground}}] : []),
+                {text:"All-library latency (ms)",left:"center",top:deliveryHeight,textStyle:{color:theme.foreground}}],
+            legend:[{top:32,data:["16 messages","64 messages"],textStyle:{color:theme.foreground}},
+                {top:deliveryHeight+32,data:["Median RTT","P95 RTT"],textStyle:{color:theme.foreground}}],
             grid:[{top:66,bottom:height-reliableHeight+37,left:160,right:45},
-                ...(unreliable.length ? [{top:reliableHeight+43,bottom:36,left:160,right:45}] : [])],
+                ...(unreliable.length ? [{top:reliableHeight+43,bottom:latencyHeight+36,left:160,right:45}] : []),
+                {top:deliveryHeight+66,bottom:34,left:160,right:45}],
             xAxis:[{...axis,type:"value",min:0,max:8,interval:2},
-                ...(unreliable.length ? [{...axis,type:"value",gridIndex:1,min:0,max:105,axisLabel:{color:theme.foreground,formatter:"{value}%"}}] : [])],
+                ...(unreliable.length ? [{...axis,type:"value",gridIndex:1,min:0,max:105,axisLabel:{color:theme.foreground,formatter:"{value}%"}}] : []),
+                {...axis,type:"value",gridIndex:latencyAxis}],
             yAxis:[{...axis,type:"category",inverse:true,data:reliable.map(row=>label(row.id))},
-                ...(unreliable.length ? [{...axis,type:"category",gridIndex:1,inverse:true,data:unreliable.map(row=>label(row.id))}] : [])],
-            series:[0,1].flatMap(index => {
+                ...(unreliable.length ? [{...axis,type:"category",gridIndex:1,inverse:true,data:unreliable.map(row=>label(row.id))}] : []),
+                {...axis,type:"category",gridIndex:latencyAxis,inverse:true,data:latency.map(row=>row.name)}],
+            series:[...[0,1].flatMap(index => {
                 const name = (index ? "64" : "16") + " messages";
                 return [
                     {name,type:"bar",barMaxWidth:7,itemStyle:index?{decal:{symbol:"rect",dashArrayX:[1,0],dashArrayY:[2,2]}}:{},
@@ -80,14 +94,18 @@ function renderDelivery() {
                         symbolOffset:[0,index?4:-4],data:unreliable.map(row=>row.workloads[index]?.echoFraction == null ? null :
                             [row.workloads[index].echoFraction*100,label(row.id)])}] : []),
                 ];
-            }),
+            }), ...["median","p95"].map((key,index)=>({name:index?"P95 RTT":"Median RTT",type:"bar",
+                xAxisIndex:latencyAxis,yAxisIndex:latencyAxis,barMaxWidth:7,
+                itemStyle:index?{color:theme.baseline || "#e3b341",decal:{symbol:"rect",dashArrayX:[1,0],dashArrayY:[2,2]}}:{color:theme.candidate},
+                data:latency.map(row=>row[key]),
+            }))],
         });
         fs.writeFileSync(path.join(directory,"delivery.svg"),chart.renderToSVGString());
     } finally {
         chart.dispose();
     }
     fs.appendFileSync(path.join(directory,"report.html"),
-        '<h2>Delivery</h2><img width="100%" src="delivery.svg" alt="Reliable burst completion and unreliable echo delivery">');
+        '<h2>Delivery</h2><img width="100%" src="delivery.svg" alt="Reliable and unreliable delivery with all-library latency summaries">');
 }
 
 async function publish(receipt,env) {
