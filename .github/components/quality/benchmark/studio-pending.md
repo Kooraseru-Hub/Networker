@@ -83,10 +83,23 @@ sudo pacman -S --needed github-cli unzip
 
 </details>
 
-Run the command below from the folder where you want the result saved. Use Command Prompt on Windows or your usual terminal on macOS or Linux. The launcher verifies the fixture, starts the Studio playtest, and prints the result path.
+Save the launcher once in the folder where you want benchmark results. For later runs, open that folder and use the short PR command below.
+
+<details>
+<summary>Download the launcher</summary>
+
+Run this once to save the pinned launcher:
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw+json" "repos/Kooraseru-Hub/Networker/contents/tests/studio/studio-launch.cjs?ref=d533aa6479f8e05465bc9d5bc277da98f0babf51" > networker-studio-launch.cjs && node networker-studio-launch.cjs {{pr}} {{run}} {{artifact}} {{head}} {{base}}
+gh api -H "Accept: application/vnd.github.raw+json" "repos/Kooraseru-Hub/Networker/contents/tests/studio/studio-launch.cjs?ref={{base}}" > networker-studio-launch.cjs
+```
+
+</details>
+
+Run the command below from that folder. Use Command Prompt on Windows or your usual terminal on macOS or Linux. The launcher verifies the fixture, starts the Studio playtest, and prints the result path.
+
+```bash
+node networker-studio-launch.cjs {{pr}}
 ```
 
 <details>

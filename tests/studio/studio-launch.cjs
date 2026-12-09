@@ -55,13 +55,45 @@ function studio(override, directory) {
     throw Error("Studio terminal launch is unavailable on " + process.platform);
 }
 
+function currentFixture(pr) {
+    const root = "repos/" + repository;
+    const pull = JSON.parse(command("gh", ["api", root + "/pulls/" + pr]));
+    if (pull.state !== "open" || pull.head?.repo?.full_name !== repository || pull.base?.repo?.full_name !== repository)
+        throw Error("Expected an open Networker pull request from this repository.");
+    const {sha: head} = pull.head;
+    const {sha: base} = pull.base;
+    const pages = JSON.parse(command("gh", ["api", "--paginate", "--slurp", root + "/issues/" + pr + "/comments?per_page=100"]));
+    const marker = "<!-- networker-studio:v1 " + head + " " + base + " 0 0 -->";
+    const matches = [];
+    for (const comment of pages.flat()) {
+        if (comment.user?.id !== 358858119 || comment.user.type !== "Bot") continue;
+        const body = comment.body ?? "";
+        const start = body.indexOf(marker);
+        if (start < 0) continue;
+        const end = body.indexOf("<!-- /networker-studio -->", start);
+        if (end < 0) continue;
+        const section = body.slice(start, end);
+        const fixture = /^\/benchmark studio submit ([1-9]\d{0,19}) ([1-9]\d{0,19}) file$/m.exec(section);
+        if (!fixture) continue;
+        const [, run, artifact] = fixture;
+        const url = "https://github.com/" + repository + "/actions/runs/" + run + "/artifacts/" + artifact;
+        if (section.includes(url + '"') || section.includes(url + ")")) matches.push([pr, run, artifact, head, base]);
+    }
+    if (matches.length !== 1)
+        throw Error("The current PR revision needs exactly one ready Studio fixture in the trusted PR summary.");
+    return matches[0];
+}
+
 async function main() {
     const {positionals, values} = parseArgs({
         allowPositionals: true,
         options: {studio: {type: "string"}, logs: {type: "string"}},
     });
-    const [pr, run, artifact, head, base] = positionals;
-    if (positionals.length !== 5 || ![pr, run, artifact].every(value => /^[1-9][0-9]{0,19}$/.test(value)) ||
+    if (!/^[1-9][0-9]{0,19}$/.test(positionals[0] ?? "") || ![1, 5].includes(positionals.length))
+        throw Error("Usage: node networker-studio-launch.cjs PR_NUMBER [--studio FILE] [--logs PATH]");
+    const [pr, run, artifact, head, base] = positionals.length === 1
+        ? currentFixture(positionals[0]) : positionals;
+    if (![pr, run, artifact].every(value => /^[1-9][0-9]{0,19}$/.test(value)) ||
         ![head, base].every(value => /^[a-f0-9]{40}$/.test(value)))
         throw Error("Copy the complete launcher command from the current PR summary.");
 
