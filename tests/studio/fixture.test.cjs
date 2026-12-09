@@ -190,6 +190,8 @@ test("validated burst evidence distinguishes completed and incomplete workloads"
     const log = records => records.map(row=>"NETWORKER_TRANSPORT "+JSON.stringify(row)).join("\n");
     const {bursts} = summarizeSession(parse(log(rows),manifest));
     assert.equal(bursts[0].workloads[0].medianEchoesPerSecond,160);
+    assert.ok(bursts[0].workloads[0].rates.length>0);
+    assert.ok(bursts[0].workloads[0].rates.every(rate=>Number.isFinite(rate)&&rate>0));
     assert.equal(bursts[0].workloads[1].completed,0);
     assert.equal(bursts[0].workloads[1].medianEchoesPerSecond,null);
     rows[0].bursts[1].status = "measured";

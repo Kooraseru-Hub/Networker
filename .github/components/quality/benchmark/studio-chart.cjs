@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {execFileSync}=require("node:child_process");
 const {verifyReceipt,labels:reportLabels}=require("./studio-feedback.cjs");
+const {writeReport}=require("./studio-report.cjs");
 const template=path.resolve("build/studio-template/.github/components/quality/benchmark");
 const directory="build/studio-submission";
 const svgName="comparison-extra.svg";
@@ -31,81 +32,22 @@ function chartSpec(receipt) {
 }
 
 function render(receipt,env) {
+    verifyReceipt(receipt);
     const spec=chartSpec(receipt);
-    if (!spec) return;
-    fs.writeFileSync(path.join(directory,specName),JSON.stringify(spec)+"\n",{flag:"wx"});
-    execFileSync("bash",[path.join(template,"render.sh"),directory,"extra"],{stdio:"inherit"});
-    renderDelivery(spec);
-    fs.appendFileSync(env.GITHUB_OUTPUT,"has_chart=true\n");
-}
-
-function renderDelivery(spec) {
-    const sessionPath = path.join(directory,"studio-session.json");
-    if (!fs.existsSync(sessionPath)) return;
-    const session = JSON.parse(fs.readFileSync(sessionPath,"utf8"));
-    if (!session?.bursts?.length) return;
-    const evidence = JSON.parse(fs.readFileSync(path.join(directory,"studio-evidence.json"),"utf8"));
-    const echarts = require(require.resolve("echarts",{paths:[template]}));
-    const theme = JSON.parse(execFileSync("curl",["--fail","--silent","--show-error","--location","--retry","3","--max-time","30",
-        "https://raw.githubusercontent.com/Kooraseru-Hub/.github/c971ee6387c451fccd3fe01f062065f249d29291/config/benchmark-theme.json"],{encoding:"utf8"}));
-    const label = id => Object.hasOwn(reportLabels,id) ? reportLabels[id] : id;
-    const reliable = session.bursts;
-    const unreliable = (session.unreliable ?? []).filter(row => row.workloads?.some(workload => workload.sent));
-    const reliableHeight = reliable.length * 22 + 100;
-    const latency = spec.series.map(row => {
-        const samples = [...row.samples].sort((a,b) => a-b);
-        const mid = (samples.length-1)/2;
-        return {name:row.name,median:(samples[Math.floor(mid)]+samples[Math.ceil(mid)])/2,
-            p95:samples[Math.ceil(samples.length*0.95)-1]};
-    }).sort((a,b)=>a.median-b.median);
-    const latencyHeight = latency.length * 22 + 100;
-    const deliveryHeight = reliableHeight + (unreliable.length ? 160 : 0);
-    const height = deliveryHeight + latencyHeight;
-    const latencyAxis = unreliable.length ? 2 : 1;
-    const axis = {axisLabel:{color:theme.foreground},splitLine:{lineStyle:{color:theme.border}}};
-    const pace = evidence.manifest.execution?.reliableGroup ? "Paced reliable delivery" : "Reliable burst delivery";
-    const chart = echarts.init(null,null,{renderer:"svg",ssr:true,width:theme.width,height});
-    try {
-        chart.setOption({
-            animation:false,backgroundColor:theme.background,
-            textStyle:{fontFamily:theme.fontFamily,color:theme.foreground},
-            color:[theme.candidate,theme.baseline || "#e3b341"],
-            title:[{text:pace+" (completed blocks)",left:"center",textStyle:{color:theme.foreground}},
-                ...(unreliable.length ? [{text:"Unreliable round-trip echo delivery",left:"center",top:reliableHeight,textStyle:{color:theme.foreground}}] : []),
-                {text:"All-library latency (ms)",left:"center",top:deliveryHeight,textStyle:{color:theme.foreground}}],
-            legend:[{top:32,data:["16 messages","64 messages"],textStyle:{color:theme.foreground}},
-                {top:deliveryHeight+32,data:["Median RTT","P95 RTT"],textStyle:{color:theme.foreground}}],
-            grid:[{top:66,bottom:height-reliableHeight+37,left:160,right:45},
-                ...(unreliable.length ? [{top:reliableHeight+43,bottom:latencyHeight+36,left:160,right:45}] : []),
-                {top:deliveryHeight+66,bottom:34,left:160,right:45}],
-            xAxis:[{...axis,type:"value",min:0,max:8,interval:2},
-                ...(unreliable.length ? [{...axis,type:"value",gridIndex:1,min:0,max:105,axisLabel:{color:theme.foreground,formatter:"{value}%"}}] : []),
-                {...axis,type:"value",gridIndex:latencyAxis}],
-            yAxis:[{...axis,type:"category",inverse:true,data:reliable.map(row=>label(row.id))},
-                ...(unreliable.length ? [{...axis,type:"category",gridIndex:1,inverse:true,data:unreliable.map(row=>label(row.id))}] : []),
-                {...axis,type:"category",gridIndex:latencyAxis,inverse:true,data:latency.map(row=>row.name)}],
-            series:[...[0,1].flatMap(index => {
-                const name = (index ? "64" : "16") + " messages";
-                return [
-                    {name,type:"bar",barMaxWidth:7,itemStyle:index?{decal:{symbol:"rect",dashArrayX:[1,0],dashArrayY:[2,2]}}:{},
-                        data:reliable.map(row=>row.workloads[index]?.attempted ? row.workloads[index].completed : null)},
-                    ...(unreliable.length ? [{name,type:"scatter",xAxisIndex:1,yAxisIndex:1,
-                        symbol:index?"diamond":"circle",symbolSize:index?10:15,
-                        symbolOffset:[0,index?4:-4],data:unreliable.map(row=>row.workloads[index]?.echoFraction == null ? null :
-                            [row.workloads[index].echoFraction*100,label(row.id)])}] : []),
-                ];
-            }), ...["median","p95"].map((key,index)=>({name:index?"P95 RTT":"Median RTT",type:"bar",
-                xAxisIndex:latencyAxis,yAxisIndex:latencyAxis,barMaxWidth:7,
-                itemStyle:index?{color:theme.baseline || "#e3b341",decal:{symbol:"rect",dashArrayX:[1,0],dashArrayY:[2,2]}}:{color:theme.candidate},
-                data:latency.map(row=>row[key]),
-            }))],
-        });
-        fs.writeFileSync(path.join(directory,"delivery.svg"),chart.renderToSVGString());
-    } finally {
-        chart.dispose();
+    if (spec) fs.writeFileSync(path.join(directory,specName),JSON.stringify(spec)+"\n",{flag:"wx"});
+    execFileSync("npm",["ci","--prefix",template,"--ignore-scripts","--no-audit","--no-fund"],{stdio:"inherit"});
+    const echarts=require(require.resolve("echarts",{paths:[template]}));
+    fs.copyFileSync(require.resolve("echarts/dist/echarts.min.js",{paths:[template]}),path.join(directory,"echarts.min.js"));
+    for (const name of ["LICENSE","NOTICE"]) {
+        const asset=path.join(path.dirname(require.resolve("echarts/package.json",{paths:[template]})),name);
+        if (fs.existsSync(asset)) fs.copyFileSync(asset,path.join(directory,"ECharts-"+name));
     }
-    fs.appendFileSync(path.join(directory,"report.html"),
-        '<h2>Delivery</h2><img width="100%" src="delivery.svg" alt="Reliable and unreliable delivery with all-library latency summaries">');
+    const theme=JSON.parse(execFileSync("curl",["--fail","--silent","--show-error","--location","--retry","3","--max-time","30",
+        "https://raw.githubusercontent.com/Kooraseru-Hub/.github/c971ee6387c451fccd3fe01f062065f249d29291/config/benchmark-theme.json"],{encoding:"utf8"}));
+    const sessionPath=path.join(directory,"studio-session.json");
+    const session=fs.existsSync(sessionPath)?JSON.parse(fs.readFileSync(sessionPath,"utf8")):null;
+    const result=writeReport(directory,receipt,session,theme,echarts,fs,path);
+    if (result.hasChart) fs.appendFileSync(env.GITHUB_OUTPUT,"has_chart=true\n");
 }
 
 async function publish(receipt,env) {
