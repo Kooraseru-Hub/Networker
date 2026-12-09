@@ -4,7 +4,7 @@ type PlaytestService = {
 	ExecutePlayModeAsync: (PlaytestService, unknown) -> unknown,
 }
 
-const StudioTestService = game:GetService("StudioTestService") :: unknown :: PlaytestService
+const StudioTestService = (game:GetService("StudioTestService") :: unknown) :: PlaytestService
 
 while not game:IsLoaded() or not StudioTestService.EditModeActive do
 	task.wait()
