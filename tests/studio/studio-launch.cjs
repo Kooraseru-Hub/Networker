@@ -45,7 +45,7 @@ function studio(override, directory) {
         const installed = latestStudio(path.join(flatpak, "versions"));
         if (installed) return {
             file: "flatpak",
-            args: ["run", "--filesystem=" + directory + ":ro", vinegar, "exec", translate(installed)],
+            args: ["run", "--filesystem=" + directory + ":rw", vinegar, "exec", translate(installed)],
             translate,
         };
         const executable = latestStudio(path.join(native, "versions"));
@@ -95,6 +95,7 @@ async function main() {
             throw Error("Fixture contents do not match this PR revision.");
 
         const launchScript = path.join(directory, "studio-playtest.luau");
+        const output = path.join(directory, "studio-launch.log");
         const target = studio(values.studio, directory);
         const {main: collect} = require(path.join(directory, "studio-log.cjs"));
         let stopped;
@@ -102,14 +103,19 @@ async function main() {
         if (values.logs) collectorArgs.push(values.logs);
         const result = await collect(collectorArgs, () => {
             child = spawn(target.file, [...target.args, "--task", "RunScript", "--localPlaceFile",
-                target.translate(place), "--runScriptFile", target.translate(launchScript)], {
+                target.translate(place), "--runScriptFile", target.translate(launchScript),
+                "--outputFile", target.translate(output)], {
                 stdio: ["ignore", "ignore", "inherit"],
             });
             child.once("error", error => { stopped = error; });
             child.once("exit", (code, signal) => {
                 stopped = Error("Studio exited before evidence was collected (" + (signal || code) + ").");
             });
-            return () => stopped;
+            return () => {
+                const log = fs.existsSync(output) ? fs.readFileSync(output, "utf8") : "";
+                const failure = /^.*NETWORKER_LAUNCH_FAILED: (.+)$/m.exec(log);
+                return failure ? Error(failure[1]) : stopped;
+            };
         });
         console.log("\nPaste this into a PR comment and attach " + result + " on the next line:\n");
         console.log("/benchmark studio submit " + run + " " + artifact + " file");
