@@ -7,7 +7,7 @@
   "placeVersion": "145",
   "source": "source/Networker",
   "harness": "tests/network/benchmarks/PairedPR.luau",
-  "pairs": 8,
+  "pairs": 2,
   "metrics": [
     "import.cold_us",
     "dynamic.encode_ns",

@@ -11,7 +11,8 @@ const Storage = game:GetService("ReplicatedStorage")
 const Stats = game:GetService("Stats")
 const load: (ModuleScript) -> any = require
 const libraries: {string} = load(assert(script.Parent:FindFirstChild("TransportLibraries")) :: ModuleScript)
-const execution: {blocks: {{string}}, samples: number, warmup: number, bursts: {number}, reliableGroup: number, reliableSpacing: number, unreliable: {string}} =
+const execution: {blocks: {{string}}, samples: number, warmup: number, bursts: {number}, loadRates: {number}, loadSeconds: number,
+	maxSendsPerFrame: number, drainSeconds: number, quietSeconds: number, unreliable: {string}} =
 	load(assert(script.Parent:FindFirstChild("TransportSchedule")) :: ModuleScript)
 
 type Wire = {
@@ -48,8 +49,45 @@ local function provider(name: string): any
 	return load(assert(Storage:FindFirstChild(name)) :: ModuleScript)
 end
 
+type MixedPayload = {sequence: number, label: string, active: boolean, position: Vector3, data: buffer}
+const smallData, largeData = buffer.create(32), buffer.create(4096)
+const banner = "networker-fixture"
+for index = 0, buffer.len(largeData) - 1 do
+	const value = (index * 37 + 19) % 251
+	buffer.writeu8(largeData, index, value)
+	if index < buffer.len(smallData) then buffer.writeu8(smallData, index, value) end
+end
+
+--- Construct identical typed values for the native and Networker mixed-payload lanes.
+local function mixedPayload(sequence: number): MixedPayload
+	const large = math.floor(sequence % 100000 / 1000) == 4
+	return {sequence = sequence, label = banner, active = sequence % 2 == 0,
+		position = Vector3.new(sequence % 256, 0.5, -2), data = if large then largeData else smallData}
+end
+
+--- Check that the mixed record arrived before acknowledging its sequence.
+local function readMixed(value: unknown): number?
+	if type(value) ~= "table" then return nil end
+	const record = value :: { [string]: unknown }
+	const sequence = record.sequence
+	if type(sequence) ~= "number" or sequence % 1 ~= 0 or sequence < 1 then return nil end
+	const expected = mixedPayload(sequence)
+	const data = record.data
+	if record.label ~= expected.label or record.active ~= expected.active or record.position ~= expected.position
+		or typeof(data) ~= "buffer" or buffer.len(data) ~= buffer.len(expected.data)
+		or buffer.readu8(data, 0) ~= buffer.readu8(expected.data, 0)
+		or buffer.readu8(data, buffer.len(data) - 1) ~= buffer.readu8(expected.data, buffer.len(data) - 1) then return nil end
+	return sequence
+end
+
+--- Resolve transport sequence IDs without substituting either wire representation.
+local function readSequence(value: unknown, mixed: boolean?): number?
+	if mixed then return readMixed(value) end
+	return if type(value) == "number" then value else nil
+end
+
 --- Mount the normal reliable networking path on either side of the playtest.
-local function open(name: string, useUnreliable: boolean?): Wire
+local function open(name: string, useUnreliable: boolean?, mixed: boolean?): Wire
 	const missing = Storage:FindFirstChild(name .. "FixtureError")
 	if missing and missing:IsA("ModuleScript") then
 		error(load(missing))
@@ -61,18 +99,21 @@ local function open(name: string, useUnreliable: boolean?): Wire
 		-- Equal-length names prevent both revisions claiming the same reliable endpoint.
 		const endpointSuffix = if name == "NetworkerBase" then "-A" else "-B"
 		const create = if useUnreliable then networker.UnreliableEvent else networker.Event
-		const family = if useUnreliable then "TransportBenchmarkUnreliable" else "TransportBenchmark"
+		const family = if useUnreliable then "TransportBenchmarkUnreliable" elseif mixed then "TransportBenchmarkMixed" else "TransportBenchmark"
 		const endpoint = create(family .. endpointSuffix)
 		return {
 			Send = function(player: Player?, value: number)
-				if player then endpoint:Send(player, value) else endpoint:Send(value, nil) end
+				const payload = if mixed then mixedPayload(value) else value
+				if player then endpoint:Send(player, payload) else endpoint:Send(payload, nil) end
 			end,
 			Listen = function(callback)
 				endpoint:Connect(function(first: unknown, second: unknown)
-					if typeof(first) == "Instance" and (first :: Instance):IsA("Player") and type(second) == "number" then
-						callback(first :: Player, second)
-					elseif type(first) == "number" then
-						callback(nil, first)
+					if typeof(first) == "Instance" and (first :: Instance):IsA("Player") then
+						const value = readSequence(second, mixed)
+						if value then callback(first :: Player, value) end
+					else
+						const value = readSequence(first, mixed)
+						if value then callback(nil, value) end
 					end
 				end)
 			end,
@@ -80,19 +121,20 @@ local function open(name: string, useUnreliable: boolean?): Wire
 	end
 
 	if name == "RobloxRemoteEvent" then
-		const remoteName = if useUnreliable then "TransportBenchmarkNativeUnreliable" else "TransportBenchmarkNative"
+		const remoteName = if useUnreliable then "TransportBenchmarkNativeUnreliable" elseif mixed then "TransportBenchmarkNativeMixed" else "TransportBenchmarkNative"
 		if RunService:IsServer() then
 			const remote = if useUnreliable then Instance.new("UnreliableRemoteEvent") else Instance.new("RemoteEvent")
 			remote.Name = remoteName
 			remote.Parent = Storage
 			const send = if remote:IsA("RemoteEvent")
-				then function(player: Player?, value: number) remote:FireClient(assert(player), value) end
+				then function(player: Player?, value: number) remote:FireClient(assert(player), if mixed then mixedPayload(value) else value) end
 				else function(player: Player?, value: number) remote:FireClient(assert(player), value) end
 			return {
 				Send = send,
 				Listen = function(callback)
 					remote.OnServerEvent:Connect(function(player: Player, value: unknown)
-						if type(value) == "number" then callback(player, value) end
+						const sequence = readSequence(value, mixed)
+						if sequence then callback(player, sequence) end
 					end)
 				end,
 			}
@@ -100,13 +142,14 @@ local function open(name: string, useUnreliable: boolean?): Wire
 		const remote = assert(Storage:WaitForChild(remoteName, 5))
 		assert(remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent"), "native baseline has wrong remote type")
 		const send = if remote:IsA("RemoteEvent")
-			then function(_: Player?, value: number) remote:FireServer(value) end
+			then function(_: Player?, value: number) remote:FireServer(if mixed then mixedPayload(value) else value) end
 			else function(_: Player?, value: number) remote:FireServer(value) end
 		return {
 			Send = send,
 			Listen = function(callback)
 				remote.OnClientEvent:Connect(function(value: unknown)
-					if type(value) == "number" then callback(nil, value) end
+					const sequence = readSequence(value, mixed)
+					if sequence then callback(nil, sequence) end
 				end)
 			end,
 		}
@@ -461,6 +504,8 @@ end
 
 local startAttribute = "NetworkerTransportStart"
 local startRemoteName = "NetworkerTransportStartRequest"
+local adapterStartAttribute = "NetworkerTransportAdaptersRequested"
+local native = "RobloxRemoteEvent"
 
 local function start()
 	assert(RunService:IsStudio() and RunService:IsRunning() and not RunService:IsRunMode(),
@@ -485,11 +530,16 @@ local function awaitStart(): string
 	end
 end
 
+--- Keep connection state and readiness attributes distinct by workload lane.
+local function laneKey(name: string, unreliable: boolean?, mixed: boolean?): string
+	return if unreliable then name .. "Unreliable" elseif mixed then name .. "Mixed" else name
+end
+
 --- Install the echo on its own delivery lane and report initialization failures independently.
-local function installEcho(name: string, unreliable: boolean?)
-	const key = if unreliable then name .. "Unreliable" else name
+local function installEcho(name: string, unreliable: boolean?, mixed: boolean?)
+	const key = laneKey(name, unreliable, mixed)
 	const ok, problem = pcall(function()
-		const wire = open(name, unreliable)
+		const wire = open(name, unreliable, mixed)
 		wire.Listen(function(player, value)
 			if player and #Players:GetPlayers() == 1 then wire.Send(player, value) end
 		end)
@@ -508,33 +558,53 @@ local function server()
 	assert(RunService:IsStudio() and RunService:IsServer(), "Studio server required")
 	const request = Instance.new("RemoteEvent")
 	request.Name = startRemoteName
-	request.OnServerEvent:Connect(function(player: Player)
+	request.OnServerEvent:Connect(function(player: Player, command: unknown)
 		const players = Players:GetPlayers()
-		if RunService:IsRunning() and not RunService:IsRunMode() and #players == 1 and players[1] == player
-			and not Storage:GetAttribute(startAttribute) then
+		if not RunService:IsRunning() or RunService:IsRunMode() or #players ~= 1 or players[1] ~= player then return end
+		if not Storage:GetAttribute(startAttribute) then
 			Storage:SetAttribute(startAttribute, HttpService:GenerateGUID(false))
+		elseif command == "initialize-adapters" then
+			Storage:SetAttribute(adapterStartAttribute, true)
 		end
 	end)
 	const bridgeOk, bridgeError = pcall(prepareBridgeNet2)
 	if not bridgeOk then Storage:SetAttribute("TransportFailedBridgeNet2", tostring(bridgeError)) end
 	request.Parent = Storage
+
+	-- Leave the reliable native lane alone for the startup interference probe.
 	awaitStart()
+	task.spawn(installEcho, native, false)
+	const deadline = os.clock() + 75
+	while not Storage:GetAttribute(adapterStartAttribute) and os.clock() < deadline do task.wait() end
 	for _, name in libraries do
-		if name == "BridgeNet2" and not bridgeOk then continue end
+		if name == native or (name == "BridgeNet2" and not bridgeOk) then continue end
 		task.spawn(installEcho, name, false)
 	end
 	for _, name in execution.unreliable do
 		task.spawn(installEcho, name, true)
+		task.spawn(installEcho, name, false, true)
 	end
 end
 
-type Burst = {first: number, size: number, count: number, completedAt: number?, seen: { [number]: boolean }}
-type BurstResult = {messages: number, echoed: number, seconds: number, status: string}
-type Receiver = { wire: Wire, received: number, receivedAt: number, burst: Burst? }
+type Burst = {
+	first: number, size: number, count: number, sent: number, seen: { [number]: boolean },
+	completedAt: number?, lastAt: number?, highest: number, duplicates: number, reordered: number,
+	windowEnd: number, inWindow: number,
+}
+type BurstResult = {
+	messages: number, echoed: number, seconds: number, status: string,
+	sent: number, duplicates: number, reordered: number, submissionSeconds: number,
+}
+type LoadResult = {
+	rate: number, planned: number, sent: number, echoed: number, inWindow: number,
+	duplicates: number, reordered: number, activeSeconds: number, drainSeconds: number,
+	submissionSeconds: number, frames: number, maxFrameSeconds: number, status: string,
+}
+type Receiver = { wire: Wire, received: number, receivedAt: number, burst: Burst?, setupSeconds: number }
 
 --- Open each client adapter once after the matching server adapter is listening.
-local function connect(name: string, unreliable: boolean?): Receiver
-	const key = if unreliable then name .. "Unreliable" else name
+local function connect(name: string, unreliable: boolean?, mixed: boolean?): Receiver
+	const key = laneKey(name, unreliable, mixed)
 	const deadline = os.clock() + 15
 	while not Storage:GetAttribute("TransportReady" .. key) do
 		assert(not Storage:GetAttribute("TransportFailed" .. key), tostring(Storage:GetAttribute("TransportFailed" .. key)))
@@ -542,16 +612,26 @@ local function connect(name: string, unreliable: boolean?): Receiver
 		task.wait()
 	end
 
-	const state: Receiver = {wire = open(name, unreliable), received = 0, receivedAt = 0}
+	const started = os.clock()
+	const state: Receiver = {wire = open(name, unreliable, mixed), received = 0, receivedAt = 0, setupSeconds = 0}
 	state.wire.Listen(function(_, value)
 		state.received = value
 		state.receivedAt = os.clock()
 		const burst = state.burst
-		if not burst or value < burst.first or value >= burst.first + burst.size or burst.seen[value] then return end
+		if not burst or value < burst.first or value >= burst.first + burst.sent or value % 1 ~= 0 then return end
+		burst.lastAt = state.receivedAt
+		if burst.seen[value] then
+			burst.duplicates += 1
+			return
+		end
+		burst.reordered += if value < burst.highest then 1 else 0
+		burst.highest = math.max(value, burst.highest)
 		burst.seen[value] = true
 		burst.count += 1
+		if state.receivedAt <= burst.windowEnd then burst.inWindow += 1 end
 		if burst.count == burst.size then burst.completedAt = state.receivedAt end
 	end)
+	state.setupSeconds = os.clock() - started
 	return state
 end
 
@@ -577,39 +657,89 @@ local function measure(state: Receiver, trial: number, measured: number): {numbe
 	return samples
 end
 
---- Measure completed reliable echoes in a fixed burst and retain missing echoes or adapter exceptions.
-local function measureBurst(state: Receiver, first: number, size: number, timeout: number, paced: boolean?): BurstResult
-	const burst: Burst = {first = first, size = size, count = 0, seen = {}}
+--- Collect window counters using sequence IDs that cannot overlap with other workloads.
+local function beginWindow(state: Receiver, first: number, size: number, windowEnd: number): Burst
+	const burst: Burst = {first = first, size = size, count = 0, sent = 0, seen = {}, highest = first - 1,
+		duplicates = 0, reordered = 0, windowEnd = windowEnd, inWindow = 0}
 	state.burst = burst
+	return burst
+end
+
+--- Wait for outstanding echoes and a quiet interval, subject to the fixed drain deadline.
+local function drain(burst: Burst)
+	const started = os.clock()
+	while os.clock() - started < execution.drainSeconds do
+		if burst.count == burst.sent and os.clock() - math.max(started, burst.lastAt or started) >= execution.quietSeconds then
+			break
+		end
+		task.wait()
+	end
+end
+
+--- Submit one contiguous batch, then retain all echoes arriving within the bounded drain.
+local function measureBurst(state: Receiver, first: number, size: number): BurstResult
 	task.wait()
-	if paced then task.wait(execution.reliableSpacing) end
+	const burst = beginWindow(state, first, size, math.huge)
 	const started = os.clock()
 	const ok = pcall(function()
 		for offset = 0, size - 1 do
-			if paced and offset > 0 and offset % execution.reliableGroup == 0 then
-				task.wait(execution.reliableSpacing)
-			end
 			state.wire.Send(nil, first + offset)
+			burst.sent += 1
 		end
-		const lastSent = os.clock()
-		while not burst.completedAt and os.clock() - lastSent < timeout do task.wait() end
 	end)
+	const submission = os.clock() - started
+	drain(burst)
 	const elapsed = (burst.completedAt or os.clock()) - started
 	state.burst = nil
-	return {messages = size, echoed = burst.count, seconds = elapsed,
+	return {messages = size, echoed = burst.count, seconds = elapsed, sent = burst.sent,
+		duplicates = burst.duplicates, reordered = burst.reordered, submissionSeconds = submission,
 		status = if not ok then "adapter-error" elseif burst.completedAt then "measured" else "incomplete"}
+end
+
+--- Offer traffic on Heartbeat against a wall-clock quota. Record under-offer when the sender cannot keep up.
+local function measureLoad(state: Receiver, first: number, rate: number): LoadResult
+	task.wait()
+	const started = os.clock()
+	const deadline = started + execution.loadSeconds
+	const planned = math.floor(rate * execution.loadSeconds)
+	const burst = beginWindow(state, first, planned, deadline)
+	local frames, maxFrame, submission = 0, 0, 0
+	const ok = pcall(function()
+		while true do
+			const delta = RunService.Heartbeat:Wait()
+			const now = os.clock()
+			if now >= deadline then break end
+			frames += 1
+			maxFrame = math.max(maxFrame, delta)
+			const due = math.min(planned, math.floor((now - started) * rate), burst.sent + execution.maxSendsPerFrame)
+			const batchStarted = os.clock()
+			for offset = burst.sent, due - 1 do
+				if os.clock() >= deadline then break end
+				state.wire.Send(nil, first + offset)
+				burst.sent += 1
+			end
+			submission += os.clock() - batchStarted
+		end
+	end)
+	const drainStarted = os.clock()
+	drain(burst)
+	state.burst = nil
+	return {rate = rate, planned = planned, sent = burst.sent, echoed = burst.count, inWindow = burst.inWindow,
+		duplicates = burst.duplicates, reordered = burst.reordered, activeSeconds = drainStarted - started,
+		drainSeconds = os.clock() - drainStarted, submissionSeconds = submission, frames = frames,
+		maxFrameSeconds = maxFrame, status = if ok then "observed" else "adapter-error"}
 end
 
 type TrialOutcome = { ok: boolean, result: {number} | string }
 
 --- Keep a yielding package from preventing independent trials on the other adapters.
-local function runTrial(action: () -> {number}): TrialOutcome
+local function runTrial(action: () -> {number}, timeout: number?): TrialOutcome
 	const state: { outcome: TrialOutcome? } = {}
 	const worker = task.spawn(function()
 		const ok, value = pcall(action)
 		state.outcome = if ok then {ok = true, result = value} else {ok = false, result = tostring(value)}
 	end)
-	const deadline = os.clock() + 60
+	const deadline = os.clock() + (timeout or 60)
 	while not state.outcome and os.clock() < deadline do
 		task.wait()
 	end
@@ -619,18 +749,41 @@ local function runTrial(action: () -> {number}): TrialOutcome
 	return {ok = false, result = "adapter exceeded the Studio trial deadline"}
 end
 
---- Collect every requested burst, with a bounded wait on both reliability modes.
-local function measureBursts(state: Receiver?, trial: number, timeout: number, paced: boolean?): {BurstResult}
+--- Collect every workload independently, with disjoint sequence ranges for late traffic.
+local function measureBursts(state: Receiver?, trial: number, mixed: boolean?): {BurstResult}
 	const results: {BurstResult} = {}
-	for index, size in execution.bursts do
+	const sizes = if mixed then {4, 16} else execution.bursts
+	for index, size in sizes do
 		const finished = runTrial(function()
 			assert(state)
-			results[index] = measureBurst(state, 1000 + trial * 1000 + index * 100, size, timeout, paced)
+			const slot = if mixed then index + 3 else index
+			results[index] = measureBurst(state, trial * 100000 + slot * 1000, size)
 			return {}
-		end)
+		end, 10)
 		if not finished.ok then
 			if state then state.burst = nil end
-			results[index] = {messages = size, echoed = 0, seconds = 0,
+			results[index] = {messages = size, echoed = 0, seconds = 0, sent = 0,
+				duplicates = 0, reordered = 0, submissionSeconds = 0,
+				status = if state then "adapter-timeout" else "adapter-unavailable"}
+		end
+	end
+	return results
+end
+
+--- Sweep the same target rates independently for each adapter and reliability mode.
+local function measureLoads(state: Receiver?, trial: number): {LoadResult}
+	const results: {LoadResult} = {}
+	for index, rate in execution.loadRates do
+		const finished = runTrial(function()
+			assert(state)
+			results[index] = measureLoad(state, trial * 100000 + index * 10000, rate)
+			return {}
+		end, 10)
+		if not finished.ok then
+			if state then state.burst = nil end
+			results[index] = {rate = rate, planned = rate * execution.loadSeconds, sent = 0,
+				echoed = 0, inWindow = 0, duplicates = 0, reordered = 0, activeSeconds = 0,
+				drainSeconds = 0, submissionSeconds = 0, frames = 0, maxFrameSeconds = 0,
 				status = if state then "adapter-timeout" else "adapter-unavailable"}
 		end
 	end
@@ -648,11 +801,22 @@ local function client()
 	const failures: { [string]: string } = {}
 	const connections: { [string]: Receiver } = {}
 	const unreliableConnections: { [string]: Receiver } = {}
+	const mixedConnections: { [string]: Receiver } = {}
+	-- Probe the native lane before and after opening the competitor endpoints.
+	const before = runTrial(function()
+		const state = connect(native)
+		connections[native] = state
+		return measure(state, 0, execution.samples)
+	end, 30)
+	const request = assert(Storage:FindFirstChild(startRemoteName))
+	assert(request:IsA("RemoteEvent"), "missing benchmark start control")
+	request:FireServer("initialize-adapters")
+
 	for _, name in execution.blocks[1] do
+		if connections[name] then continue end
 		const outcome = runTrial(function()
-			const state = connect(name)
-			connections[name] = state
-			return measure(state, 0, 0)
+			connections[name] = connect(name)
+			return {}
 		end)
 		if not outcome.ok then failures[name] = tostring(outcome.result):sub(1, 1000) end
 	end
@@ -661,10 +825,28 @@ local function client()
 		runTrial(function()
 			const state = connect(name, true)
 			unreliableConnections[name] = state
-			measureBurst(state, 900, 4, 1)
+			measureBurst(state, 900, 4)
+			return {}
+		end)
+		runTrial(function()
+			const state = connect(name, false, true)
+			mixedConnections[name] = state
+			measureBurst(state, 900, 4)
 			return {}
 		end)
 	end
+
+	-- Use the existing native endpoint so the second probe changes only the session context.
+	const after = runTrial(function()
+		const state = assert(connections[native])
+		return measure(state, 17, execution.samples)
+	end, 30)
+	const initializationProbe = {
+		before = if before.ok then before.result else nil,
+		after = if after.ok then after.result else nil,
+		beforeError = if before.ok then nil else tostring(before.result):sub(1, 300),
+		afterError = if after.ok then nil else tostring(after.result):sub(1, 300),
+	}
 
 	const started = os.clock()
 	for trial, block in execution.blocks do
@@ -688,18 +870,25 @@ local function client()
 				engineMemoryBefore = engineBefore,
 				engineMemoryAfter = if Stats.MemoryTrackingEnabled then Stats:GetTotalMemoryUsageMb() else nil,
 				heartbeatSeconds = Stats.HeartbeatTime}
-			if outcome.ok then
-				const bursts = measureBursts(connections[name], trial, 3, true)
-				const unreliable = if table.find(execution.unreliable, name)
-					then measureBursts(unreliableConnections[name], trial, 1) else nil
+			const probe = if name == native and trial == 1 then initializationProbe else nil
+			if previous then
 				emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine,
-					values = outcome.result, context = context, bursts = bursts, unreliable = unreliable})
-			else
-				const detail = tostring(outcome.result):sub(1, 1000)
-				failures[name] = detail
-				emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine,
-					error = detail, context = context})
+					error = previous, context = context, initializationProbe = probe})
+				continue
 			end
+			const state = connections[name]
+			const unreliableState = unreliableConnections[name]
+			const hasUnreliable = table.find(execution.unreliable, name) ~= nil
+			const bursts = measureBursts(state, trial)
+			const loads = measureLoads(state, trial)
+			const unreliable = if hasUnreliable then measureBursts(unreliableState, trial) else nil
+			const unreliableLoads = if hasUnreliable then measureLoads(unreliableState, trial) else nil
+			const mixedBursts = if hasUnreliable then measureBursts(mixedConnections[name], trial, true) else nil
+			emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine,
+				values = if outcome.ok then outcome.result else nil,
+				rttError = if outcome.ok then nil else tostring(outcome.result):sub(1, 500), context = context,
+				setupSeconds = if trial == 1 then state.setupSeconds else nil, initializationProbe = probe,
+				bursts = bursts, loads = loads, unreliable = unreliable, unreliableLoads = unreliableLoads, mixedBursts = mixedBursts})
 		end
 	end
 	print("NETWORKER_TRANSPORT_COMPLETE " .. session)

@@ -32,20 +32,14 @@ the pinned competitor modules. No Roblox credentials are submitted to CI.
    IDs printed in the fixture run summary. The existing fenced and multipart
    formats work for older logs.
 
-The client sends one numeric sequence at a time through each library's reliable
-API and waits for that library to echo it. The timed observations span send
-through receive, including serialization, transport, batching and listener
-dispatch. Eight untimed round trips warm each library in each trial; all 32
-subsequent RTT observations are retained in microseconds. Case order reverses
-every other trial. This does not measure throughput or application-level
-request/response APIs.
-
-The fixture uses Networker base and candidate in the same session, native
-Roblox RemoteEvent, and the 21 pinned competitors.
-Use the native baseline as a reference, not as an equivalent codec. Each
-Networker endpoint has a distinct equal-length name on its reliable lane.
-Timing excludes package setup. Throughput, unrelated codec timings and data
-from different Studio builds are not pooled with these observations.
+The fixture compares both Networker revisions, the native Roblox baselines,
+and all 21 pinned competitors on the common reliable u32 sequence workload.
+The client sends one sequence at a time for RTT. This includes serialization,
+batching, scheduler time, the server echo, and client dispatch. It does not
+isolate the time spent inside a codec. The source and candidate run adjacent
+and alternate order. The native reliable control runs near the middle of each
+deterministically shuffled and rotated block. Four lead-in echoes are excluded
+from the 16 retained RTT samples in every block.
 
 For local fixture preparation, fetch the exact PR base/head commits without
 checking out either revision, and run the builder from a trusted checkout:
@@ -92,6 +86,65 @@ Fixture version 4 exercises Networker source, candidate, and native UnreliableRe
 
 The reliable control blocks also record client engine heartbeat duration and total memory when tracking is available. These readings describe the runtime around the workload. They cannot attribute CPU time or heap allocation to individual messages. Both Networker revisions have distinct fixture endpoints on the transport instances they resolve from the DataModel. This measures a paired fixture alongside both registrations.
 
-### Paced reliable bursts
+### Methodology 5
 
-Reliable burst cases send up to 16 messages per group with 400 ms between groups. Every library uses the same schedule with its original limits enabled. Completion measures whether all echoes arrived under that schedule. An incomplete block remains visible in the report. Reliable round-trip latency and the separate unreliable burst workload use their existing schedules.
+PR fixtures default to **two** paired blocks. The source profile defaults to
+**eight**. Defaults are in `config/studio-benchmark.json`. Trusted local
+builders can set `BENCHMARK_STUDIO_PROFILE=source` or supply a bounded
+`BENCHMARK_STUDIO_TRIALS` override. Both profiles use the same exact-pair fixture
+contract. The accepted-source codec workflow still runs eight codec trials and
+the isolated PR Open Cloud codec runs default to two. Studio blocks from one
+playtest share a runtime and cannot estimate between-session uncertainty.
+The report gives absolute observations and paired differences descriptively.
+Methodology 5 reports the Studio competitor rows alphabetically.
+
+| Workload | What the fixture records |
+| --- | --- |
+| Reliable RTT | Sixteen single-flight RTT samples for each eligible adapter, with independent workload outcomes if RTT fails |
+| Unpaced bursts | 16 or 64 logical u32 messages submitted back-to-back, elapsed time to the final distinct echo on completion, and bounded delivery counts |
+| Sustained load sweep | 120, 480, and 960 logical u32 messages/s offered for two seconds in each block; actual submissions, in-window completions, and distinct echoes through the drain |
+| Mixed reliable bursts | Four records with 4 KiB buffers or 16 with 32-byte buffers, each with a sequence, string, boolean and Vector3. Supported by the two Networker revisions and native RemoteEvent in this fixture |
+| Unreliable delivery | The same u32 bursts and sweep on both Networker revisions and native UnreliableRemoteEvent. Other libraries have no validated equivalent unreliable adapter here |
+| Runtime context | Client setup wall time, send-call wall time, client frame observations during RTT and the sweep, and session-level memory readings |
+
+Submission time includes wrapper and synchronous send work, plus any time the
+send call itself yields. The sweep reports scheduler-limited actual offer
+rates separately from targets. Drained delivery counts and in-window echo
+rates distinguish queueing from persistent missing echoes. Do not infer a
+maximum sustainable rate from three short windows, or physical bandwidth from
+logical rates or serialized bytes. Reordering means a distinct observed
+sequence below the highest already seen; it describes the round-trip echo path,
+including any reordering introduced by the listener or return lane. Only judge
+ordering as a requirement where the library guarantees it.
+
+The fixture uses disjoint sequence ranges and a bounded drain between load
+windows. A missing echo consumes the drain budget and late echoes cannot
+count toward a different window. The runtime does not expose portable guarantees
+that every third-party queue has emptied. Adapter initialization failures,
+RTT failures, unavailable specialized adapters and incomplete delivery are
+kept distinct. The mixed workload checks sequence, scalar/vector fields, buffer
+length and boundary bytes before acknowledging the record. Its fixture
+construction and validation add work to both measured paths.
+
+The native reliable baseline runs before and after endpoint initialization
+as a background-interference diagnostic. BridgeNet2 must already be loaded
+server-side for its player registration hook. Other suites register after the
+first probe, and all initialized packages may continue background work. A
+before/after difference includes session drift; independent randomized sessions
+are needed to attribute it to initialization or background tasks.
+
+Open Cloud keeps encode time, decode time, serialized length and cold root
+import separate wherever a comparable codec is available. Studio currently
+cannot isolate receive-side CPU from dispatch, measure allocation/GC per
+adapter, or establish multi-client, multi-endpoint, or CFrame scalability.
+Studio transport coverage for richer values is limited to the named adapters
+and is separate from the 21-library common sequence workloads. The pinned
+competitor packages, default rate limits and fixture-only compatibility edits
+retain their previous behavior.
+
+Versions 1–4 retain their original ingestion and units. The old 400 ms
+group spacing describes only the historical paced burst. Fixture identities
+include the execution plan and generated bytes, so those data do not transfer
+to methodology 5. In the original PR #56 session, 20 of the 21 competitors
+produced reliable RTT measurements and BridgeNet2 stopped at its first trial.
+[Historical ingestion run](https://github.com/Kooraseru-Hub/Networker/actions/runs/47860928436/attempts/1).

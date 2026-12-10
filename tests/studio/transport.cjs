@@ -9,15 +9,16 @@ const {fetchPackage, instance, moduleTree, packageInstances} = require("../netwo
 const {competitors} = require("../network/benchmarks/competitors.json");
 
 const {fetchStudioPackage} = require("./transport-packages.cjs");
-const {schedule, trials, samples} = require("./transport/schedule.cjs");
+const {schedule, samples} = require("./transport/schedule.cjs");
 
+const settings = require("../../config/studio-benchmark.json");
 const root = path.resolve(__dirname, "../..");
 const owned = "source/Networker/";
 const sha = /^[a-f0-9]{40}$/;
-const schemaVersion = 1, fixtureVersion = 4, scope = "studio-reliable-round-trip";
+const schemaVersion = 1, fixtureVersion = settings.methodology, scope = "studio-reliable-round-trip";
 const pins = competitors.filter(spec => spec.kind !== "engine");
 const libraries = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", ...pins.map(pin => pin.name)];
-const cases = libraries.map(id => ({id, trials, samples, unit:"us"}));
+const unreliable = ["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"];
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const source = (name, code) => instance(name, {head:code, children:new Map()});
 const container = (kind, name, children) => '<Item class="' + kind + '"><Properties><string name="Name">' +
@@ -57,8 +58,17 @@ function identity(env, directory) {
         !Number.isSafeInteger(pr) || ![base,head,builder].every(value => typeof value === "string" && sha.test(value)) ||
         base === head || git(["rev-parse","HEAD"],directory).trim() !== builder)
         throw Error("Expected an exact same-repository PR pair and checked-out trusted builder");
+    const profile = env.BENCHMARK_STUDIO_PROFILE ?? "pr";
+    if (!Object.hasOwn(settings.trials, profile)) throw Error("Unknown Studio benchmark profile");
+    const configured = env.BENCHMARK_STUDIO_TRIALS ?? String(settings.trials[profile]);
+    const trials = Number(configured);
+    if (!/^[1-9][0-9]*$/.test(configured) || !Number.isSafeInteger(trials) || trials > 16)
+        throw Error("Expected between 1 and 16 Studio trials");
+    const cases = libraries.map(id => ({id, trials, samples, unit:"us"}));
+    const {burstMessages, loadRates, loadSeconds, maxSendsPerFrame, drainSeconds, quietSeconds} = settings;
     return {version:1,schemaVersion,fixtureVersion,repository,pr,base,head,builder,scope,cases,
-        execution:{...schedule(libraries, [repository, pr, base, head, builder].join("/")), bursts:[16,64],reliableGroup:16,reliableSpacing:0.4,unreliable:["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"]}};
+        execution:{...schedule(libraries, [repository, pr, base, head, builder].join("/"), trials),
+            profile, trials, bursts:burstMessages, loadRates, loadSeconds, maxSendsPerFrame, drainSeconds, quietSeconds, unreliable}};
 }
 
 function fetchProvider(pin, directory) {
@@ -100,10 +110,13 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
         const modules = instance("NetworkerBase",moduleTree(readModules(manifest.base,directory))) +
             instance("NetworkerCandidate",moduleTree(readModules(manifest.head,directory))) + packages;
         const blocks = JSON.stringify(manifest.execution.blocks).replaceAll("[", "{").replaceAll("]", "}");
-        const execution = "return {blocks=" + blocks + ", warmup=" + manifest.execution.warmup +
-            ", samples=" + manifest.execution.samples + ", bursts={" + manifest.execution.bursts.join(",") +
-            "}, reliableGroup=" + manifest.execution.reliableGroup + ", reliableSpacing=" + manifest.execution.reliableSpacing +
-            ", unreliable={" + manifest.execution.unreliable.map(name => JSON.stringify(name)).join(",") + "}}";
+        const {warmup, samples, bursts, loadRates, loadSeconds, maxSendsPerFrame, drainSeconds, quietSeconds} = manifest.execution;
+        const luaArray = array => JSON.stringify(array).replaceAll("[", "{").replaceAll("]", "}");
+        const execution = "return {blocks=" + blocks + ", warmup=" + warmup +
+            ", samples=" + samples + ", bursts=" + luaArray(bursts) +
+            ", loadRates=" + luaArray(loadRates) + ", loadSeconds=" + loadSeconds +
+            ", maxSendsPerFrame=" + maxSendsPerFrame + ", drainSeconds=" + drainSeconds +
+            ", quietSeconds=" + quietSeconds + ", unreliable=" + luaArray(unreliable) + "}";
         const driver = container("Folder","NetworkerTests",source("TransportLibraries","return "+JSON.stringify(libraries).replace("[","{").replace("]","}"))+
             source("TransportSchedule", execution) + source("TransportBenchmark",
             fs.readFileSync(path.join(__dirname,"transport","Driver.luau"),"utf8")));

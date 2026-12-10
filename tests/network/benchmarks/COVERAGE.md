@@ -36,13 +36,13 @@ No checklist entry is complete merely because a fixture compiles or imports.
 
 PR Follow-up starts after Pull Request CI completes. Benchmark admission still requires a current, non-draft same-repository PR on accepted source, with no protected CI or configuration edits. PRs that change the harness can check fixture preparation through ordinary CI. An eligible source-only PR can measure the updated harness after it lands.
 
-PR codec comparisons retain eight alternating pairs per workload and record size. Each imported library gets one independent Roblox task for root-module import diagnostics. Source import runs retain four independent trials. Keep dynamic results separate from the explicit-codec chart, and report each codec's own byte count.
+PR codec comparisons default to two alternating pairs per workload and record size. Accepted-source codec comparisons retain eight. Each imported library gets one independent Roblox task for root-module import diagnostics. Source import runs retain four independent trials. Keep dynamic results separate from the explicit-codec chart, and report each codec's own byte count.
 
 The current Open Cloud runner executes a server-side task. Finish transport coverage in a real Roblox client/server session before checking off a transport item.
 
-## Studio reliable round trip
+## Studio transport
 
-The Studio fixture derives its competitor cases from the 21-library roster and prepends both Networker revisions and native RemoteEvent. Raw evidence must provide eight trials for each case or an explicit adapter failure. The submission may span ordered fenced comments when the log exceeds the single-comment limit. Every measured row comes from a connected Studio server and client.
+The Studio fixture derives its competitor cases from the 21-library roster and prepends both Networker revisions and native RemoteEvent. Raw evidence must match the exact fixture trial count (two for PRs, eight for the source profile by default) or record an explicit adapter initialization failure. The submission may span ordered fenced comments when the log exceeds the single-comment limit. Every measured row comes from a connected Studio server and client.
 
 - BridgeNet2 uses the v1.0.0 distributed model. The previous source pin contains an unfinished client bridge.
 - Zap, Blink and BlinkBlox compile the equivalent reliable u32 ping/pong schemas in `tests/studio/transport/generated` with pinned, digest-verified release compilers.

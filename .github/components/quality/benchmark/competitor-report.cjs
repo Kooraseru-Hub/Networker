@@ -17,11 +17,13 @@ function summarize(comparisons, {partial = false} = {}) {
         throw Error("Incomplete competitor suite");
     return roster.flatMap(rival => {
         const candidate = comparisons.find(row => row.competitor === rival);
-        if (candidate?.scope !== scope(rival) || candidate.rows?.length !== 96)
+        const trials = candidate?.trials ?? 8;
+        if (!Number.isInteger(trials) || trials < 1 || trials > 16 ||
+            candidate?.scope !== scope(rival) || candidate.rows?.length !== 12 * trials)
             throw Error("Invalid competitor suite");
         function mean(rows, field, count, scale = 1e9) {
-            if (rows.length !== 8 || new Set(rows.map(x => x.trial)).size !== 8 ||
-                rows.some(x => !Number.isInteger(x.trial) || x.trial < 1 || x.trial > 8 ||
+            if (rows.length !== trials || new Set(rows.map(x => x.trial)).size !== trials ||
+                rows.some(x => !Number.isInteger(x.trial) || x.trial < 1 || x.trial > trials ||
                     !Number.isFinite(x[field]) || x[field] <= 0 || !Number.isSafeInteger(x.bytes) || x.bytes < count ||
                     (candidate.scope === "explicit-valid-payload-codec" && x.bytes !== count * 21)))
                 throw Error("Invalid competitor trial group");
@@ -32,7 +34,7 @@ function summarize(comparisons, {partial = false} = {}) {
             const local = samples.filter(row => row.name === "Networker");
             const other = samples.filter(row => row.name === rival);
             return {
-                rival, workload, count, scope: candidate.scope,
+                rival, workload, count, trials, scope: candidate.scope,
                 bytes: [mean(local,"bytes",count,1),mean(other,"bytes",count,1)],
                 encode: [mean(local,"encodeSeconds",count),mean(other,"encodeSeconds",count)],
                 decode: [mean(local,"decodeSeconds",count),mean(other,"decodeSeconds",count)],
@@ -45,6 +47,7 @@ function report(comparisons, engine) {
     const rows = summarize(comparisons);
     if (!/^[0-9A-Za-z._-]{1,100}$/.test(engine || "")) throw Error("Invalid competitor engine");
     const format = x => Number(x.toPrecision(4)).toLocaleString("en-US");
+    if (rows.some(row => row.trials !== 8)) throw Error("Accepted-source codec evidence requires eight trials");
     const about = "Roblox " + engine + " · mean ns/record over eight paired trials per cell · 21-byte f64 / Vector3 f32 / boolean payload. Lower is faster. Codec time only, not network throughput.";
     const versions = competitors.map(name => {
         const pin = pins.find(x => x.name === name);
@@ -108,6 +111,7 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, impor
     const rows = summarize(comparisons, {partial:failures.length > 0});
     if (!/^[0-9A-Za-z._-]{1,100}$/.test(engine || "")) throw Error("Invalid competitor engine");
     const measured = new Set(rows.map(row => row.rival));
+    const trialCounts = [...new Set(rows.map(row => row.trials))].sort((a,b)=>a-b);
     const importRows = imports ? summarizeImports(imports, head, importTrials) : [];
     const explicit = rows.filter(row => row.scope === "explicit-valid-payload-codec");
     const dynamic = rows.filter(row => row.scope === "dynamic-valid-payload-codec");
@@ -129,7 +133,8 @@ function prReport(comparisons, {engine, theme, runUrl, artifactUrl, image, impor
         ...(links.length ? [centered(links), ""] : []),
         ...(image ? ['<p align="center"><img width="100%" src="' + esc(image) +
             '" alt="Encode and decode time for each rival and its matched Networker sample"></p>', ""] : []),
-        '<p align="center">Mixed payload<br>2,048 records<br>Roblox <code>' + esc(engine) + '</code><br>8 paired trials</p>',
+        '<p align="center">Mixed payload<br>2,048 records<br>Roblox <code>' + esc(engine) + '</code><br>' + (trialCounts.length ? trialCounts.join(', ') + ' paired trials per cell' : 'No codec trials completed') + '</p>',
+        'Preliminary PR codec evidence. Timing differences are descriptive.',
         '<p align="center">Networker / rival means (rival ÷ matched Networker).<br>Lower is faster.</p>',
         "",
         ...((comparisons.some(row => row.reusedFrom) || imports?.some(row => row.reusedFrom)) ? [
