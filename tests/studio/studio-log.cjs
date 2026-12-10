@@ -13,6 +13,49 @@ const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const start = new RegExp("NETWORKER_TRANSPORT_START ([a-f0-9]{64}) (" + uuid + ")", "i");
 const finish = new RegExp("NETWORKER_TRANSPORT_COMPLETE (" + uuid + ")", "i");
 const row = /NETWORKER_TRANSPORT (\{.*\})/;
+const chunkMarker = "NETWORKER_TRANSPORT_CHUNK ";
+const chunk = new RegExp("^" + uuid + " ([1-9]\\d{0,3}) ([1-9]\\d{0,2})/([1-9]\\d{0,2}) ([1-9]\\d{0,4}) ([a-f0-9]{8}) ([a-f0-9]{2,640}) END(?:\\s+-\\s+.*)?\\s*$", "i");
+const chunkBytes = 320;
+const maxRecordBytes = 32000;
+
+function checksum(bytes) {
+    let a = 1, b = 0;
+    for (const byte of bytes) {
+        a = (a + byte) % 65521;
+        b = (b + a) % 65521;
+    }
+    return b.toString(16).padStart(4, "0") + a.toString(16).padStart(4, "0");
+}
+
+function appendChunk(active, payload) {
+    const match = chunk.exec(payload);
+    if (!match) throw Error("Malformed or truncated transport evidence chunk");
+    const session = payload.slice(0, 36);
+    const [, sequenceText, partText, totalText, lengthText, expectedChecksum, hex] = match;
+    const [sequence, part, total, length] = [sequenceText, partText, totalText, lengthText].map(Number);
+    if (session !== active.id || sequence !== active.rows.length + 1 ||
+        length > maxRecordBytes || total !== Math.ceil(length / chunkBytes) || part > total ||
+        hex.length !== 2 * Math.min(chunkBytes, length - (part - 1) * chunkBytes))
+        throw Error("Invalid transport evidence chunk identity or size");
+    if (!active.pending) {
+        if (part !== 1) throw Error("Missing first transport evidence chunk");
+        active.pending = {total, length, expectedChecksum, parts: []};
+    }
+    const pending = active.pending;
+    if (part !== pending.parts.length + 1 || total !== pending.total ||
+        length !== pending.length || expectedChecksum !== pending.expectedChecksum)
+        throw Error("Missing, duplicate, out-of-order or inconsistent transport evidence chunk");
+    pending.parts.push(Buffer.from(hex, "hex"));
+    if (part === total) {
+        const bytes = Buffer.concat(pending.parts);
+        if (bytes.length !== length || checksum(bytes) !== expectedChecksum)
+            throw Error("Transport evidence chunk checksum mismatch");
+        const json = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
+        JSON.parse(json);
+        active.rows.push("NETWORKER_TRANSPORT " + json);
+        active.pending = undefined;
+    }
+}
 
 function sessions(log, manifest) {
     const completed = [];
@@ -29,6 +72,8 @@ function sessions(log, manifest) {
         if (end?.[1] === active.id) {
             const text = active.rows.join("\n") + "\n";
             try {
+                if (active.error) throw Error(active.error);
+                if (active.pending) throw Error("Incomplete transport evidence record");
                 if (parse(text,manifest).session !== active.id) throw Error("Session ID mismatch");
                 completed.push({id:active.id,text});
             } catch (error) {
@@ -37,8 +82,23 @@ function sessions(log, manifest) {
             active = undefined;
             continue;
         }
-        const measurement = row.exec(line);
-        if (measurement) active.rows.push(measurement[0]);
+        if (active.error) continue;
+        const offset = line.indexOf(chunkMarker);
+        try {
+            if (offset >= 0) {
+                if (active.mode === "legacy") throw Error("Mixed transport evidence framing");
+                active.mode = "chunk";
+                appendChunk(active, line.slice(offset + chunkMarker.length));
+            } else if (line.includes("NETWORKER_TRANSPORT ")) {
+                if (active.mode === "chunk") throw Error("Mixed transport evidence framing");
+                active.mode = "legacy";
+                const measurement = row.exec(line);
+                if (!measurement) throw Error("Truncated transport evidence row");
+                active.rows.push(measurement[0]);
+            }
+        } catch (error) {
+            active.error = error.message;
+        }
     }
     return completed;
 }
@@ -61,6 +121,7 @@ async function candidates(location) {
 async function scan(locations, manifest, cache, allowEmpty = false) {
     const matches = new Map();
     const errors = [];
+    const failures = new Map();
     const files = (await Promise.all(locations.map(candidates))).flat();
     const location = locations.join(", ");
     if (!allowEmpty && !files.length) throw Error("No .log files in " + location + ". Start Roblox Studio or pass the client log file.");
@@ -77,7 +138,9 @@ async function scan(locations, manifest, cache, allowEmpty = false) {
             }
             for (const match of cache.get(file).results) {
                 if (match.error) {
-                    errors.push(match.id + " in " + file + " (" + match.error + ")");
+                    const diagnostic = match.id + " in " + file + " (" + match.error + ")";
+                    errors.push(diagnostic);
+                    failures.set(match.id, diagnostic);
                     continue;
                 }
                 const previous = matches.get(match.id);
@@ -90,7 +153,7 @@ async function scan(locations, manifest, cache, allowEmpty = false) {
             cache.delete(file);
         }
     }
-    return {matches,errors};
+    return {matches,errors,failures};
 }
 
 async function select(matches) {
@@ -170,7 +233,7 @@ async function main(args, launch) {
         if (error.code === "ENOENT") throw Error("Studio logs not found at " + locations.join(", ") + ". Start Studio or pass the client log file.");
         throw error;
     }
-    const ignored = new Set(values.live ? scanned.matches.keys() : []);
+    const ignored = new Set(values.live ? [...scanned.matches.keys(), ...scanned.failures.keys()] : []);
     const launchError = launch?.();
     const deadline = Date.now() + timeout*1000;
     let waiting = false;
@@ -188,6 +251,11 @@ async function main(args, launch) {
             console.log("Saved " + destination);
             return destination;
         }
+        const rejected = [...scanned.failures].filter(([id]) =>
+            !ignored.has(id) && (!values.session || id === values.session) && !scanned.matches.has(id));
+        if (rejected.length)
+            throw Error("Completed Studio session failed validation: " + rejected.map(([,diagnostic]) => diagnostic).join("; ") +
+                ". Keep the original log and fixture; try a Studio Output export with --session if available.");
         const stopped = launchError?.();
         if (stopped) throw stopped;
         const location = locations.join(", ") || "the default Studio log locations";

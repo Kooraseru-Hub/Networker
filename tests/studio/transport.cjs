@@ -121,13 +121,17 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
             source("TransportSchedule", execution) + source("TransportBenchmark",
             fs.readFileSync(path.join(__dirname,"transport","Driver.luau"),"utf8")));
         const workspace = '<Item class="Workspace"><Properties><string name="Name">Workspace</string><token name="UseNewLuauTypeSolver">2</token></Properties></Item>';
+        // Configure services in the place before any client joins, not in a late script.
+        const players = '<Item class="Players"><Properties><string name="Name">Players</string><bool name="CharacterAutoLoads">false</bool></Properties></Item>';
+        // Technology=Unified is the serialized migration marker, not a runtime API.
+        const lighting = '<Item class="Lighting"><Properties><string name="Name">Lighting</string><token name="Technology">5</token><token name="LightingStyle">1</token><bool name="PrioritizeLightingQuality">false</bool></Properties></Item>';
         const client = container("StarterPlayer","StarterPlayer",
             container("StarterPlayerScripts","StarterPlayerScripts",entry("client","LocalScript")));
         const server = container("ServerScriptService","ServerScriptService",entry("server","Script"));
-        manifest.fixture = hash(JSON.stringify(manifest) + workspace + modules + driver + server + client);
+        manifest.fixture = hash(JSON.stringify(manifest) + workspace + players + lighting + modules + driver + server + client);
         const marker = source("TransportFixtureIdentity","return " + JSON.stringify(manifest.fixture));
         const replicated = container("ReplicatedStorage","ReplicatedStorage",marker + modules + driver);
-        const place = '<roblox version="4"><External>null</External><External>nil</External>' + workspace +
+        const place = '<roblox version="4"><External>null</External><External>nil</External>' + workspace + players + lighting +
             replicated + server + client + "</roblox>";
         manifest.placeSha256 = hash(place);
         fs.mkdirSync(path.dirname(output), {recursive:true});

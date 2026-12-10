@@ -78,7 +78,7 @@ function makeModel(receipt,session) {
     const competitors=rows.filter(row=>row!==source).sort((a,b)=>modern ? a.name.localeCompare(b.name) : (a.stats?.p99??Infinity)-(b.stats?.p99??Infinity)||a.name.localeCompare(b.name));
     const baseTrials=new Map((caseRows.find(row=>row.id==="NetworkerBase")?.trials??[]).filter(t=>t.values).map(t=>[t.trial,median(t.values)]));
     const paired=(caseRows.find(row=>row.id==="NetworkerCandidate")?.trials??[]).filter(t=>t.values&&baseTrials.has(t.trial)).map(t=>({block:t.trial,differenceMs:(median(t.values)-baseTrials.get(t.trial))/1000}));
-    return {rows,self,competitors,source,candidate,paired,modern,profile:session?.execution?.profile,initializationProbe:session?.initializationProbe,medianDifferenceMs:median(paired.map(p=>p.differenceMs))};
+    return {rows,self,competitors,source,candidate,paired,modern,fixtureVersion:receipt.fixtureVersion,profile:session?.execution?.profile,initializationProbe:session?.initializationProbe,medianDifferenceMs:median(paired.map(p=>p.differenceMs))};
 }
 
 function histogram(samples,lo,hi,step) {
@@ -260,7 +260,7 @@ function summarize(model) {
     if (model.modern) {
         const changes=model.paired.map(pair=>pair.differenceMs);
         const spread=changes.length?` Median paired RTT change ${model.medianDifferenceMs.toFixed(3)} ms (range ${Math.min(...changes).toFixed(3)} to ${Math.max(...changes).toFixed(3)} ms).`:"";
-        return `${model.profile==="source"?"Source-profile":"Preliminary PR"} methodology 5, ${changes.length} paired RTT blocks in one Studio session.`+
+        return `${model.profile==="source"?"Source-profile":"Preliminary PR"} methodology ${model.fixtureVersion ?? 5}, ${changes.length} paired RTT blocks in one Studio session.`+
             spread+" Differences are descriptive. See the downloadable report for sustained load, delivery and submission timing.";
     }
     if (!source||!candidate) return "Source or candidate RTT evidence is incomplete.";

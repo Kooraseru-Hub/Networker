@@ -123,14 +123,14 @@ function checkModern(record, execution, failed) {
 }
 
 function parse(log, manifest) {
-    if (manifest?.version !== 1 || manifest.schemaVersion !== 1 || ![1, 2, 3, 4, 5].includes(manifest.fixtureVersion) ||
+    if (manifest?.version !== 1 || manifest.schemaVersion !== 1 || ![1, 2, 3, 4, 5, 6].includes(manifest.fixtureVersion) ||
         manifest.scope !== scope || !digest.test(manifest.fixture || "") || !Array.isArray(manifest.cases) ||
         !manifest.cases.length || !manifest.cases.every(spec => name.test(spec?.id || "") &&
-            (manifest.fixtureVersion === 5 ? spec.trials === manifest.execution?.trials : spec.trials === 8) && spec.samples === (manifest.fixtureVersion === 1 ? 32 : 16) && spec.unit === "us") ||
+            (manifest.fixtureVersion >= 5 ? spec.trials === manifest.execution?.trials : spec.trials === 8) && spec.samples === (manifest.fixtureVersion === 1 ? 32 : 16) && spec.unit === "us") ||
         new Set(manifest.cases.map(spec => spec.id)).size !== manifest.cases.length)
         throw Error("Invalid transport fixture manifest");
 
-    const modern = manifest.fixtureVersion === 5;
+    const modern = manifest.fixtureVersion >= 5;
     if (modern) checkExecution(manifest.execution);
     const rows = new Map(manifest.cases.map(spec => [spec.id, []]));
     const specs = new Map(manifest.cases.map(spec => [spec.id, spec]));

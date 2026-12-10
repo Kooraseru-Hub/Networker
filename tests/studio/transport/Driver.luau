@@ -497,9 +497,32 @@ local function open(name: string, useUnreliable: boolean?, mixed: boolean?): Wir
 	}
 end
 
---- Emit labelled samples and failures for the report importer.
+-- Disk CreatorOutput records can be truncated to 1022 bytes including the log prefix.
+-- Hex frames keep UTF-8 bytes and line boundaries independent of logger escaping.
+-- Framing happens after the measured workload, never inside a timed send or echo.
+local emitted = 0
+const evidenceChunkBytes = 320
+
+--- Emit bounded, sequenced chunks with an Adler-32 integrity check per record.
 local function emit(value: { [string]: unknown })
-	print("NETWORKER_TRANSPORT " .. HttpService:JSONEncode(value))
+	const encoded = HttpService:JSONEncode(value)
+	assert(#encoded <= 32000, "Transport evidence record exceeds framing limit")
+	local a, b = 1, 0
+	for i = 1, #encoded do
+		a = (a + string.byte(encoded, i)) % 65521
+		b = (b + a) % 65521
+	end
+	const checksum = string.format("%04x%04x", b, a)
+	const count = math.ceil(#encoded / evidenceChunkBytes)
+	emitted += 1
+	for index = 1, count do
+		const bytes = encoded:sub((index - 1) * evidenceChunkBytes + 1, index * evidenceChunkBytes)
+		const hex = string.gsub(bytes, ".", function(character)
+			return string.format("%02x", string.byte(character))
+		end)
+		print(string.format("NETWORKER_TRANSPORT_CHUNK %s %d %d/%d %d %s %s END",
+			tostring(value.session), emitted, index, count, #encoded, checksum, hex))
+	end
 end
 
 local startAttribute = "NetworkerTransportStart"
