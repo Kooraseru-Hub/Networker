@@ -9,13 +9,16 @@ const sessionId = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}
 const engineBuild = /^\d+\.\d+\.\d+\.\d+$/;
 const scope = "studio-reliable-round-trip";
 const positive = number => Number.isFinite(number) && number > 0;
+const nonnegative = number => Number.isFinite(number) && number >= 0;
+const count = (number, maximum) => Number.isSafeInteger(number) && number >= 0 && number <= maximum;
+const detail = error => typeof error === "string" && Boolean(error.trim()) && error.length <= 4000;
 
 function schedule(manifest) {
     const {execution, cases} = manifest;
     const ids = new Set(cases.map(row => row.id));
     if (execution?.design !== "shuffled-rotations" || !Number.isInteger(execution.seed) ||
         execution.seed < 0 || execution.seed >= 2 ** 32 || execution.samples !== 16 || execution.warmup !== 4 ||
-        !Array.isArray(execution.blocks) || execution.blocks.length !== 8 ||
+        !Array.isArray(execution.blocks) || execution.blocks.length !== cases[0].trials ||
         execution.blocks.some(block => !Array.isArray(block) || block.length !== cases.length ||
             new Set(block).size !== ids.size || block.some(id => !ids.has(id)))) {
         throw Error("Invalid blocked transport schedule");
@@ -30,7 +33,7 @@ function checkContext(record, blocks, previous) {
     if (!Number.isInteger(position) || block?.[position - 1] !== record.id ||
         index <= previous.index || !Number.isSafeInteger(frames) || frames < 0 ||
         [elapsed, frameTotal, frameMax, memoryBefore, memoryAfter].some(n => !Number.isFinite(n) || n < 0) ||
-        frameMax > frameTotal || elapsed < previous.elapsed || (record.error === undefined && (frames === 0 || frameMax === 0))) {
+        frameMax > frameTotal || elapsed < previous.elapsed || (record.values && (frames === 0 || frameMax === 0))) {
         throw Error("Invalid transport block order or environment record");
     }
     return {index, elapsed};
@@ -50,22 +53,93 @@ function checkBursts(bursts, sizes, optional = false) {
     }
 }
 
+function checkExecution(execution) {
+    if (!["pr", "source"].includes(execution.profile) || !count(execution.trials, 8) || execution.trials === 0 ||
+        !Array.isArray(execution.loadRates) || execution.loadRates.length !== 3 ||
+        execution.loadRates.some((rate, i, rates) => !count(rate, 2000) || rate <= (rates[i-1] ?? 0)) ||
+        !count(execution.loadSeconds, 4) || execution.loadSeconds === 0 ||
+        !count(execution.maxSendsPerFrame, 128) || execution.maxSendsPerFrame === 0 ||
+        !positive(execution.drainSeconds) || execution.drainSeconds > 5 ||
+        !positive(execution.quietSeconds) || execution.quietSeconds > execution.drainSeconds)
+        throw Error("Invalid transport load configuration");
+}
+
+function checkDelivery(row, offered) {
+    return count(row.sent, offered) && count(row.echoed, row.sent) &&
+        count(row.reordered, Math.max(0, row.echoed - 1)) && count(row.duplicates, Number.MAX_SAFE_INTEGER) &&
+        (row.echoed > 0 || row.duplicates === 0) && nonnegative(row.submissionSeconds);
+}
+
+function checkSweeps(loads, execution) {
+    if (!Array.isArray(loads) || loads.length !== execution.loadRates.length ||
+        loads.some((row, index) => {
+            const rate = execution.loadRates[index];
+            if (row?.rate !== rate || row.planned !== rate * execution.loadSeconds ||
+                !checkDelivery(row, row.planned) || !count(row.inWindow, row.echoed) ||
+                !nonnegative(row.activeSeconds) || !nonnegative(row.drainSeconds) ||
+                row.submissionSeconds > row.activeSeconds || !count(row.frames, Number.MAX_SAFE_INTEGER) ||
+                !nonnegative(row.maxFrameSeconds) || (row.frames === 0) !== (row.maxFrameSeconds === 0))
+                return true;
+            switch (row.status) {
+                case "observed": return row.activeSeconds < execution.loadSeconds || row.drainSeconds <= 0;
+                case "adapter-error": return row.activeSeconds <= 0 || row.drainSeconds <= 0;
+                case "adapter-timeout":
+                case "adapter-unavailable": return row.activeSeconds !== 0 || row.drainSeconds !== 0 ||
+                    row.sent !== 0 || row.frames !== 0;
+                default: return true;
+            }
+        })) throw Error("Invalid sustained transport observations");
+}
+
+function checkModern(record, execution, failed) {
+    const {bursts, unreliable, loads, unreliableLoads, mixedBursts, setupSeconds} = record;
+    const {initializationProbe:probe} = record;
+    const probeExpected = record.id === "RobloxRemoteEvent" && record.trial === 1;
+    if (probeExpected ? !probe || ["before", "after"].some(side => {
+        const values = probe[side], error = probe[side + "Error"];
+        return error !== undefined ? values !== undefined || !detail(error) :
+            !Array.isArray(values) || values.length !== execution.samples || !values.every(positive);
+    }) : probe !== undefined) throw Error("Invalid native initialization probe");
+    if (failed) {
+        if ([bursts, unreliable, loads, unreliableLoads, mixedBursts, setupSeconds].some(value => value !== undefined))
+            throw Error("Unexpected transport observations on initialization failure");
+        return;
+    }
+    if (record.trial === 1 ? !nonnegative(setupSeconds) : setupSeconds !== undefined)
+        throw Error("Invalid client adapter setup observation");
+    const hasUnreliable = execution.unreliable.includes(record.id);
+    const cases = [[bursts, execution.bursts], ...(hasUnreliable ? [[unreliable, execution.bursts], [mixedBursts, [4,16]]] : [])];
+    if (!hasUnreliable && [unreliable, unreliableLoads, mixedBursts].some(value=>value !== undefined))
+        throw Error("Unexpected specialized case");
+    for (const [batches, sizes] of cases) {
+        checkBursts(batches, sizes);
+        if (batches.some(row => !checkDelivery(row, row.messages) || row.submissionSeconds > row.seconds ||
+            (["adapter-timeout", "adapter-unavailable"].includes(row.status) && row.sent !== 0) ||
+            (row.status === "incomplete" && row.sent !== row.messages)))
+            throw Error("Invalid burst delivery counters");
+    }
+    checkSweeps(loads, execution);
+    if (hasUnreliable) checkSweeps(unreliableLoads, execution);
+}
+
 function parse(log, manifest) {
-    if (manifest?.version !== 1 || manifest.schemaVersion !== 1 || ![1, 2, 3, 4].includes(manifest.fixtureVersion) ||
+    if (manifest?.version !== 1 || manifest.schemaVersion !== 1 || ![1, 2, 3, 4, 5].includes(manifest.fixtureVersion) ||
         manifest.scope !== scope || !digest.test(manifest.fixture || "") || !Array.isArray(manifest.cases) ||
         !manifest.cases.length || !manifest.cases.every(spec => name.test(spec?.id || "") &&
-            spec.trials === 8 && spec.samples === (manifest.fixtureVersion === 1 ? 32 : 16) && spec.unit === "us") ||
+            (manifest.fixtureVersion === 5 ? spec.trials === manifest.execution?.trials : spec.trials === 8) && spec.samples === (manifest.fixtureVersion === 1 ? 32 : 16) && spec.unit === "us") ||
         new Set(manifest.cases.map(spec => spec.id)).size !== manifest.cases.length)
         throw Error("Invalid transport fixture manifest");
 
+    const modern = manifest.fixtureVersion === 5;
+    if (modern) checkExecution(manifest.execution);
     const rows = new Map(manifest.cases.map(spec => [spec.id, []]));
     const specs = new Map(manifest.cases.map(spec => [spec.id, spec]));
     const blocks = manifest.fixtureVersion >= 2 ? schedule(manifest) : null;
     const burstSizes = manifest.fixtureVersion >= 3 ? manifest.execution.bursts : null;
     if (manifest.fixtureVersion >= 3 && JSON.stringify(burstSizes) !== "[16,64]")
         throw Error("Invalid reliable burst workload");
-    const unreliable = manifest.fixtureVersion === 4 ? manifest.execution.unreliable : null;
-    if (manifest.fixtureVersion === 4 &&
+    const unreliable = manifest.fixtureVersion >= 4 ? manifest.execution.unreliable : null;
+    if (manifest.fixtureVersion >= 4 &&
         JSON.stringify(unreliable) !== '["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"]')
         throw Error("Invalid unreliable burst inventory");
     let session, engine, previous = {index: 0, elapsed: 0};
@@ -85,13 +159,16 @@ function parse(log, manifest) {
 
         const trials = rows.get(record.id);
         const failed = record.error !== undefined;
-        if (record.trial !== trials.length + 1 || record.trial > 8 || trials.at(-1)?.error ||
-            (failed ? record.values !== undefined || typeof record.error !== "string" ||
-                !record.error.trim() || record.error.length > 4000 :
-                !Array.isArray(record.values) || record.values.length !== specs.get(record.id).samples || !record.values.every(positive)))
+        const rttFailed = modern && record.rttError !== undefined;
+        const spec = specs.get(record.id);
+        if (record.trial !== trials.length + 1 || record.trial > spec.trials || trials.at(-1)?.error ||
+            (failed || rttFailed ? record.values !== undefined || (failed && rttFailed) ||
+                !detail(failed ? record.error : record.rttError) :
+                !Array.isArray(record.values) || record.values.length !== spec.samples || !record.values.every(positive)))
             throw Error("Invalid transport trial for " + record.id);
         if (blocks) previous = checkContext(record, blocks, previous);
-        if (burstSizes) {
+        if (modern) checkModern(record, manifest.execution, failed);
+        else if (burstSizes) {
             if (failed && (record.bursts !== undefined || record.unreliable !== undefined))
                 throw Error("Unexpected observations on a failed RTT block");
             checkBursts(record.bursts, burstSizes, failed);
@@ -104,15 +181,18 @@ function parse(log, manifest) {
                 [engineMemoryBefore,engineMemoryAfter].some(value=>value !== undefined &&
                     (!Number.isFinite(value) || value < 0))) throw Error("Invalid engine resource observations");
         }
-        const evidence = failed ? {trial:record.trial,error:record.error} : {trial:record.trial,values:record.values};
+        const evidence = failed ? {trial:record.trial,error:record.error} : rttFailed ? {trial:record.trial,rttError:record.rttError} : {trial:record.trial,values:record.values};
         trials.push(blocks ? {...evidence, context: record.context, ...(burstSizes && record.bursts ? {bursts:record.bursts} : {}),
-            ...(unreliable && record.unreliable ? {unreliable:record.unreliable} : {})} : evidence);
+            ...(unreliable && record.unreliable ? {unreliable:record.unreliable} : {}),
+            ...(modern && record.initializationProbe ? {initializationProbe:record.initializationProbe} : {}),
+            ...(modern && !failed ? {loads:record.loads, ...(record.unreliableLoads ? {unreliableLoads:record.unreliableLoads, mixedBursts:record.mixedBursts} : {}),
+                ...(record.trial === 1 ? {setupSeconds:record.setupSeconds} : {})} : {})} : evidence);
     }
     if (!session) throw Error("No live transport results found");
-    if ([...rows.values()].some(trials => !trials.length || (!trials.at(-1).error && trials.length !== 8)))
+    if ([...rows].some(([id,trials]) => !trials.length || (!trials.at(-1).error && trials.length !== specs.get(id).trials)))
         throw Error("Incomplete transport case; finish the Studio playtest or record an explicit failure");
     return {schemaVersion:manifest.schemaVersion,fixtureVersion:manifest.fixtureVersion,scope,
-        fixture:manifest.fixture,session,engine,cases:[...rows].map(([id,trials]) => ({id,trials}))};
+        fixture:manifest.fixture,session,engine,...(modern ? {execution:manifest.execution} : {}),cases:[...rows].map(([id,trials]) => ({id,trials}))};
 }
 
 module.exports = {parse};

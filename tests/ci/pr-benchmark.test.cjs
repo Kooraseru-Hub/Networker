@@ -87,3 +87,13 @@ test("artifact retirement runs only after trusted closure resolution", () => {
     assert.doesNotMatch(job, /secrets\.|head_sha|pull_request\.head/);
     assert.match(review, /needs: \[[^\n]*retire-benchmark-artifacts\]/);
 });
+
+test("a single PR pair reports absolute measurements and leaves unobserved order unavailable", async () => {
+    const one = B.config({...settings,pairs:1});
+    const result = await B.paired({
+        runTask:async ()=>lines(wire(1)), statistics:()=>({tasks:1}),
+    },Buffer.alloc(0),one);
+    assert.equal(result.metrics[0].headFirst,null);
+    assert.equal(result.metrics[0].orderSensitive,null);
+    assert.match(B.report({...context,...result}),/10\.00 \| 8\.000 .* N\/A \| N\/A/);
+});

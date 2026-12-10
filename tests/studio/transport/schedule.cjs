@@ -9,9 +9,9 @@ const control = "RobloxRemoteEvent";
 const base = "NetworkerBase";
 const candidate = "NetworkerCandidate";
 
-function schedule(libraries, identity) {
+function schedule(libraries, identity, count = trials) {
     const seed = createHash("sha256").update(identity).digest().readUInt32LE();
-    // Keep the candidate and base adjacent, with four blocks in each order.
+    // Keep the candidate and base adjacent, with an even split when the block count is even.
     const groups = [[base, candidate], ...libraries.filter(id => ![base, candidate, control].includes(id)).map(id => [id])];
     let state = seed;
     for (let i = groups.length - 1; i > 0; i--) {
@@ -19,8 +19,8 @@ function schedule(libraries, identity) {
         const j = Math.floor((state / 2 ** 32) * (i + 1));
         [groups[i], groups[j]] = [groups[j], groups[i]];
     }
-    const blocks = Array.from({length: trials}, (_, round) => {
-        const offset = Math.floor(round * groups.length / trials);
+    const blocks = Array.from({length: count}, (_, round) => {
+        const offset = Math.floor(round * groups.length / count);
         const rotated = [...groups.slice(offset), ...groups.slice(0, offset)];
         // Insert the control at a group boundary so the revision pair stays adjacent.
         rotated.splice(Math.floor(rotated.length / 2), 0, [control]);

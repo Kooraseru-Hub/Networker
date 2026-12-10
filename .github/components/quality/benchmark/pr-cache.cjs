@@ -33,7 +33,7 @@ function identity(base, head, settings, resolve, transport) {
     const sources = [base, head].map(commit => resolve(commit, settings.source));
     if (![transport, ...sources, ...inputs.map(([, object]) => object)].every(value => sha.test(value)))
         throw Error("Invalid benchmark input revision");
-    return createHash("sha256").update(JSON.stringify({methodology:1, transport, sources, inputs})).digest("hex");
+    return createHash("sha256").update(JSON.stringify({methodology:2, transport, sources, inputs})).digest("hex");
 }
 
 function context(env) {

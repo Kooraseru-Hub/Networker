@@ -55,26 +55,30 @@ function makeModel(receipt,session) {
     const name=id=>({NetworkerBase:"Networker (source)",NetworkerCandidate:"Networker (candidate)",RobloxRemoteEvent:"Roblox RemoteEvent"}[id]??roster.displayNames[id]??id);
     const bursts=new Map((session?.bursts??[]).map(row=>[row.id,row.workloads]));
     const unreliable=new Map((session?.unreliable??[]).map(row=>[row.id,row.workloads??[]]));
-    const rows=receipt.cases.map(row=>{
+    const modern = receipt.fixtureVersion >= 5;
+    const loads = new Map((session?.loads ?? []).map(row => [row.id,row]));
+    const fullRtt = new Map((session?.rtt ?? []).map(row => [row.id,row.trials]));
+    const caseRows = receipt.cases.map(row => ({...row, trials:fullRtt.get(row.id) ?? row.trials}));
+    const rows=caseRows.map(row=>{
         const trials=row.trials.filter(trial=>Array.isArray(trial.values));
         const samples=trials.flatMap(trial=>trial.values.map(value=>value/1000));
         const rates=[16,64].map((messages,index)=>{
             const workload=bursts.get(row.id)?.[index];
             const values=workload?.rates??[];
             return {messages,attempted:workload?.attempted??0,completed:workload?.completed??0,
-                median:workload?.medianEchoesPerSecond??null,values,stats:describe(values)};
+                median:workload?.medianEchoesPerSecond??null,values,stats:describe(values),delivery:workload?.delivery};
         });
         const echoes=unreliable.get(row.id)??[];
-        return {id:row.id,name:name(row.id),status:row.status,trials:trials.length,failedAt:row.status==="failed"?row.trials.length:null,
-            samples,stats:describe(samples),rates,
+        return {id:row.id,name:name(row.id),status:row.status,trials:trials.length,failedAt:row.trials.find(trial=>trial.error)?.trial??null,
+            samples,stats:describe(samples),rates,load:loads.get(row.id),
             unreliable:{sent:echoes.reduce((s,x)=>s+x.sent,0),echoed:echoes.reduce((s,x)=>s+x.echoed,0)}};
     });
     const source=rows.find(row=>row.id==="NetworkerBase"),candidate=rows.find(row=>row.id==="NetworkerCandidate");
     const self=rows.filter(row=>row===source||row===candidate).sort((a,b)=>a.id.localeCompare(b.id));
-    const competitors=rows.filter(row=>row!==source).sort((a,b)=>(a.stats?.p99??Infinity)-(b.stats?.p99??Infinity)||a.name.localeCompare(b.name));
-    const baseTrials=new Map((receipt.cases.find(row=>row.id==="NetworkerBase")?.trials??[]).filter(t=>t.values).map(t=>[t.trial,median(t.values)]));
-    const paired=(receipt.cases.find(row=>row.id==="NetworkerCandidate")?.trials??[]).filter(t=>t.values&&baseTrials.has(t.trial)).map(t=>({block:t.trial,differenceMs:(median(t.values)-baseTrials.get(t.trial))/1000}));
-    return {rows,self,competitors,source,candidate,paired,medianDifferenceMs:median(paired.map(p=>p.differenceMs))};
+    const competitors=rows.filter(row=>row!==source).sort((a,b)=>modern ? a.name.localeCompare(b.name) : (a.stats?.p99??Infinity)-(b.stats?.p99??Infinity)||a.name.localeCompare(b.name));
+    const baseTrials=new Map((caseRows.find(row=>row.id==="NetworkerBase")?.trials??[]).filter(t=>t.values).map(t=>[t.trial,median(t.values)]));
+    const paired=(caseRows.find(row=>row.id==="NetworkerCandidate")?.trials??[]).filter(t=>t.values&&baseTrials.has(t.trial)).map(t=>({block:t.trial,differenceMs:(median(t.values)-baseTrials.get(t.trial))/1000}));
+    return {rows,self,competitors,source,candidate,paired,modern,profile:session?.execution?.profile,initializationProbe:session?.initializationProbe,medianDifferenceMs:median(paired.map(p=>p.differenceMs))};
 }
 
 function histogram(samples,lo,hi,step) {
@@ -189,11 +193,11 @@ function chartOptions(model,theme,colors) {
             return {height,option:opt};
         }
         const max=Math.ceil(Math.max(1,...competitors.map(r=>r.stats.p99))/20)*20;
-        charts["competitor-latency"]=bars("Reliable round-trip latency","Ordered by p99 (ms)",[
+        charts["competitor-latency"]=bars("Reliable round-trip latency",model.modern?"Descriptive RTT percentiles (ms)":"Ordered by p99 (ms)",[
             {title:"Median",value:r=>r.stats.median},{title:"P95",value:r=>r.stats.p95},{title:"P99",value:r=>r.stats.p99}],competitors,max);
-        const rates=model.competitors.filter(r=>r.rates.some(w=>w.median!==null)).sort((a,b)=>(b.rates[0].median??-Infinity)-(a.rates[0].median??-Infinity));
+        const rates=model.competitors.filter(r=>r.rates.some(w=>w.median!==null));
         if (rates.length) charts["competitor-rate"]=bars("Reliable burst echo rate","Median completed echoes per second",[
-            {title:"16 messages",value:r=>r.rates[0].median},{title:"64 messages (paced)",value:r=>r.rates[1].median}],rates);
+            {title:"16 messages",value:r=>r.rates[0].median},{title:model.modern?"64 messages":"64 messages (paced)",value:r=>r.rates[1].median}],rates);
     }
     return charts;
 }
@@ -205,14 +209,14 @@ function reportTables(model,compact=false) {
     const fields=[["Samples","n"],["Mean","mean"],["Min","min"],["P10","p10"],["P25","p25"],["Median","median"],["P75","p75"],["P90","p90"],["P95","p95"],["P99","p99"],["Max","max"],["StdDev","sd"],["IQR","iqr"],["Mean AD","meanad"],["Median AD","mad"],["Mode","mode"],["Mode count","modeCount"],["Total","total"]];
     const table=(headers,rows)=>'<div align="center"><table align="center"><thead><tr>'+headers.map(h=>"<th>"+escape(h)+"</th>").join("")+"</tr></thead><tbody>\n"+rows.map(row=>'<tr align="right">'+row.map((cell,i)=>"<td"+(i===0?' align="left"':"")+">"+escape(cell)+"</td>").join("")+"</tr>").join("\n")+"\n</tbody></table></div>";
     const details=(title,body)=>"<details>\n<summary>"+title+"</summary>\n\n"+body+"\n\n</details>";
-    const state=row=>row.status==="failed"?"Partial (stopped at trial "+row.failedAt+")":"Measured";
+    const state=row=>row.status==="failed"?(model.modern?"RTT failure at trial ":"Partial (stopped at trial ")+row.failedAt+(model.modern?"":")"):"Measured";
     const selfFields=fields.filter(([_,k])=>!compact||["n","mean","median","p95","p99","max","sd","mad"].includes(k));
     const delta=(a,b)=>typeof a==="number"&&typeof b==="number"?(b-a>=0?"+":"")+(b-a).toFixed(3):"N/A";
     const compare=(s,c,fields)=>table(["Statistic","Source","Candidate","Change"],fields.map(([label,k])=>[label,stat(s,k),stat(c,k),delta(s?.[k],c?.[k])]));
     const self=details("RTT statistics (ms)",compare(model.source?.stats,model.candidate?.stats,selfFields));
     const headline=table(["Metric","Source","Candidate","Change"],[
         ...[["Median RTT (ms)","median"],["P95 RTT (ms)","p95"],["P99 RTT (ms)","p99"],["Standard deviation (ms)","sd"],["IQR (ms)","iqr"]].map(([label,k])=>[label,stat(model.source?.stats,k),stat(model.candidate?.stats,k),delta(model.source?.stats?.[k],model.candidate?.stats?.[k])]),
-        ...[0,1].filter(j=>model.self.some(r=>r.rates[j].median!==null)).map(j=>[j?"64-message paced rate (echoes/s)":"16-message rate (echoes/s)",format(model.source?.rates[j].median),format(model.candidate?.rates[j].median),delta(model.source?.rates[j].median,model.candidate?.rates[j].median)]),
+        ...[0,1].filter(j=>model.self.some(r=>r.rates[j].median!==null)).map(j=>[j?(model.modern?"64-message rate (echoes/s)":"64-message paced rate (echoes/s)"):"16-message rate (echoes/s)",format(model.source?.rates[j].median),format(model.candidate?.rates[j].median),delta(model.source?.rates[j].median,model.candidate?.rates[j].median)]),
     ]);
     const echoFields=fields.filter(([_,k])=>k!=="total");
     const rateCols=compact?echoFields.filter(([_,k])=>["n","mean","median","sd","min","max"].includes(k)):echoFields;
@@ -221,13 +225,44 @@ function reportTables(model,compact=false) {
     const groups=compact?[fields.filter(([_,k])=>["n","mean","median","p95","p99","max","sd","mad"].includes(k))]:[fields.slice(0,11),fields.slice(11)];
     const competitorStats=groups.map((g,i)=>details(i?"Dispersion and sample statistics (ms)":"RTT location and percentiles (ms)",table(["Library",...g.map(x=>x[0])],model.competitors.map(r=>[r.name,...g.map(([_,k])=>stat(r.stats,k))])))).join("\n\n");
     const competitorRates=[0,1].filter(j=>model.competitors.some(r=>r.rates[j].median!==null)).map(j=>details(`${j?64:16}-message echo rate statistics (echoes/s)`,echoRate(model.competitors,j))).join("\n\n");
-    const delivery=(rows)=>details("Delivery results",table(["Library","Reliable 16","Reliable 64","Unreliable echoes","Result"],rows.map(r=>[r.name,...r.rates.map(w=>w.attempted?w.completed+"/"+w.attempted:"N/A"),r.unreliable.sent?r.unreliable.echoed+"/"+r.unreliable.sent:"N/A",state(r)])));
+    const delivery=(rows)=>details("Delivery results",table(["Library","Reliable 16","Reliable 64","Unreliable echoes","Result"],rows.map(r=>[r.name,...r.rates.map(w=>{
+        if (w.delivery) return `${w.delivery.echoed}/${w.delivery.sent} echoes, ${w.delivery.duplicates} dup., ${w.delivery.reordered} reordered`;
+        return w.attempted?w.completed+"/"+w.attempted:"N/A";
+    }),r.unreliable.sent?r.unreliable.echoed+"/"+r.unreliable.sent:"N/A",state(r)])));
+    const sweeps=rows=>model.modern&&!compact&&rows.some(row=>row.load)?details("Sustained load sweep",table(
+        ["Library","Lane","Target/s","Observed blocks","Actual sends/s (median)","In-window echoes/s (median; range)","Echoed / submitted","Duplicates","Reordered","Submission (median µs/call)","Max client frame (ms)"],
+        rows.flatMap(row=>["reliable","unreliable"].flatMap(lane=>(row.load?.[lane]??[]).map(load=>[
+            row.name,lane,load.rate,load.observed+"/"+load.blocks.length,format(median(load.offered)),
+            load.active.length?`${format(median(load.active))} (${format(Math.min(...load.active))} to ${format(Math.max(...load.active))})`:"N/A",
+            load.observed?`${load.echoed}/${load.sent}`:"N/A",load.duplicates,load.reordered,
+            format(median(load.blocks.filter(block=>block.status==="observed"&&block.sent>0)
+                .map(block=>block.submissionSeconds*1e6/block.sent))),
+            load.observed?format(1000*Math.max(...load.blocks.filter(block=>block.status==="observed").map(block=>block.maxFrameSeconds))):"N/A",
+        ]))))):"";
     const note="Median uses the middle observations. Other percentiles use nearest rank. Standard deviation uses n-1. Mean AD and median AD are absolute deviations from their respective centers. Mode uses exact recorded values; N/A indicates no repeated value.";
-    return {headline,self:[self,selfRates,delivery(model.self)].filter(Boolean).join("\n\n"),competitors:[competitorStats,competitorRates,delivery(model.competitors),note].filter(Boolean).join("\n\n")};
+    const probe=model.initializationProbe;
+    const startup=probe&&!compact?details("Native RTT before and after endpoint setup",table(
+        ["Before setup (ms)","After setup (ms)"],[[format(probe.beforeMs),format(probe.afterMs)]]
+    )+"<p>Ordered diagnostic within one session. Drift and background activity can both contribute.</p>"):"";
+    const mixedRows=model.rows.flatMap(row=>(row.load?.mixedBursts??[]).map(block=>[
+        row.name,block.messages===4?"Large (4 KiB buffer)":"Small (32 B buffer)",block.trial,
+        block.echoed+"/"+block.sent,block.status,format(block.seconds),
+    ]));
+    const mixed=mixedRows.length&&!compact?details("Mixed reliable payload bursts",table(
+        ["Library","Payload","Block","Echoed / submitted","Status","Seconds"],mixedRows)):"";
+    const setup=model.modern&&!compact&&model.rows.some(row=>row.load)?details("Client adapter setup",table(
+        ["Library","Wall time (ms)"],model.rows.map(row=>[row.name,format(row.load?.setupSeconds==null?null:row.load.setupSeconds*1000)]))):"";
+    return {headline,self:[self,selfRates,delivery(model.self),sweeps(model.self),startup,mixed].filter(Boolean).join("\n\n"),competitors:[competitorStats,competitorRates,delivery(model.competitors),sweeps(model.competitors),setup,note].filter(Boolean).join("\n\n")};
 }
 
 function summarize(model) {
     const source=model.source?.stats,candidate=model.candidate?.stats;
+    if (model.modern) {
+        const changes=model.paired.map(pair=>pair.differenceMs);
+        const spread=changes.length?` Median paired RTT change ${model.medianDifferenceMs.toFixed(3)} ms (range ${Math.min(...changes).toFixed(3)} to ${Math.max(...changes).toFixed(3)} ms).`:"";
+        return `${model.profile==="source"?"Source-profile":"Preliminary PR"} methodology 5, ${changes.length} paired RTT blocks in one Studio session.`+
+            spread+" Differences are descriptive. See the downloadable report for sustained load, delivery and submission timing.";
+    }
     if (!source||!candidate) return "Source or candidate RTT evidence is incomplete.";
     const fmt=x=>x===null?"N/A":x.toFixed(3);
     const wins=model.paired.filter(p=>p.differenceMs<0).length;

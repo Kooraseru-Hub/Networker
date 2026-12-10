@@ -39,7 +39,7 @@ function pairedDifference(receipt) {
     if (!(receipt.fixtureVersion >= 2)) return null;
     const measured = id => receipt.cases?.find(row=>row.id === id && row.status === "measured")?.trials;
     const base = measured("NetworkerBase"), candidate = measured("NetworkerCandidate");
-    if (base?.length !== 8 || candidate?.length !== 8) return null;
+    if (!base?.length || candidate?.length !== base.length || (receipt.fixtureVersion < 5 && base.length !== 8)) return null;
     return median(base.map((trial,index)=>(median(candidate[index].values)-median(trial.values))/1000));
 }
 

@@ -307,7 +307,7 @@ local function bitNet(root: Instance): Serializer
 end
 
 --- Compare exact decoded values and record the total bytes for each codec.
-local function run(name: string, fixture: Instance?): boolean
+local function run(name: string, fixture: Instance?, trialCount: number?): boolean
 	const factory: ((Instance) -> Serializer)? = if name == "Warp" then warp
 		elseif name == "Satset" then satset
 		elseif name == "QuickNet" then quickNet
@@ -339,7 +339,7 @@ local function run(name: string, fixture: Instance?): boolean
 			Workloads.Measure(baseline, inputs)
 			Workloads.Measure(competitor, inputs)
 
-			for trial = 1, Workloads.Trials do
+			for trial = 1, trialCount or Workloads.Trials do
 				const order: { string } = if trial % 2 == 0 then { "Rival", "Networker" } else { "Networker", "Rival" }
 				for _, mode in order do
 					const encodeSeconds, decodeSeconds, bytes = Workloads.Measure(modes[mode], inputs)

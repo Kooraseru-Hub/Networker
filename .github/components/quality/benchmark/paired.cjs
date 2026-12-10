@@ -20,7 +20,7 @@ function config(data) {
     if (!exact(data, ["version","destination","placeVersion","source","harness","pairs","metrics"]) || data.version !== 1
         || !exact(data.destination, ["universeId","placeId"]) || !Object.values(data.destination).every(v => match(NUMBER,v))
         || !match(NUMBER, data.placeVersion) || !relative(data.source,"source") || !relative(data.harness,"tests")
-        || !data.harness.endsWith(".luau") || !Number.isInteger(data.pairs) || data.pairs < 4 || data.pairs > 16 || data.pairs % 2
+        || !data.harness.endsWith(".luau") || !Number.isInteger(data.pairs) || data.pairs < 1 || data.pairs > 16 || (data.pairs !== 1 && data.pairs % 2)
         || !Array.isArray(data.metrics) || !data.metrics.length || data.metrics.length > 24
         || data.metrics.some(v => !match(METRIC,v)) || new Set(data.metrics).size !== data.metrics.length)
         throw Error("Invalid trusted PR benchmark configuration");
@@ -82,6 +82,7 @@ function model(settings,base,head,{encode,readTree}) {
 
 const median = values => {
     const sorted = [...values].sort((a,b) => a-b), middle = Math.floor(sorted.length/2);
+    if (!sorted.length) return null;
     return sorted.length % 2 ? sorted[middle] : sorted[middle-1]/2+sorted[middle]/2;
 };
 
@@ -97,7 +98,7 @@ function summarize(trials, metrics) {
         });
         const baseFirst = median(ratios.filter((_,i) => i%2 === 0));
         const headFirst = median(ratios.filter((_,i) => i%2 === 1));
-        return {metric,ratio:median(ratios),baseFirst,headFirst,orderSensitive:(baseFirst < 1 && headFirst > 1) || (baseFirst > 1 && headFirst < 1)};
+        return {metric,ratio:median(ratios),baseFirst,headFirst,orderSensitive: headFirst === null ? null : (baseFirst < 1 && headFirst > 1) || (baseFirst > 1 && headFirst < 1)};
     });
 }
 
@@ -113,18 +114,22 @@ async function paired(session, bytes, settings) {
 }
 
 function report(result) {
-    const ratio = v => v.toPrecision(4)+"×";
+    const ratio = v => v === null ? "N/A" : v.toPrecision(4)+"×";
     return [
         "## Paired PR benchmark",
         "",
         "Base `"+result.base.slice(0,12)+"` → candidate `"+result.head.slice(0,12)+"`.",
-        "Roblox engine `"+result.engine+"`. Each task ran both revisions; order alternated across "+result.trials.length+" tasks.",
+        "Roblox engine `"+result.engine+"`. Both revisions ran in each task. Tasks: "+result.trials.length+".",
         "",
-        "| Metric | Median head/base | Base first | Head first | Order flips result |",
-        "| --- | ---: | ---: | ---: | :---: |",
-        ...result.metrics.map(m => "| "+m.metric+" | "+ratio(m.ratio)+" | "+ratio(m.baseFirst)+" | "+ratio(m.headFirst)+" | "+(m.orderSensitive?"Yes":"No")+" |"),
+        "| Metric | Source median | Candidate median | Median head/base | Base first | Head first | Order flips result |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | :---: |",
+        ...result.metrics.map(m => {
+            const absolute = side => median(result.trials.map(trial => trial.samples.find(row => row.side === side).metrics[m.metric])).toPrecision(4);
+            return "| "+m.metric+" | "+absolute("base")+" | "+absolute("head")+" | "+ratio(m.ratio)+" | "+
+                ratio(m.baseFirst)+" | "+ratio(m.headFirst)+" | "+(m.orderSensitive === null ? "N/A" : m.orderSensitive ? "Yes" : "No")+" |";
+        }),
         "",
-        "1× means no change. This is a measurement, not a regression verdict.",
+        "Preliminary regression evidence. Differences are descriptive and do not establish statistical significance.",
         "",
     ].join("\n");
 }
@@ -189,7 +194,7 @@ async function main(env = process.env) {
     const transportEnv = {...env,GITHUB_EVENT_NAME:"workflow_dispatch"};
     const session = await openBinary({env:transportEnv,destination:settings.destination,version:settings.placeVersion,maxTasks:settings.pairs,timeoutMs:51*60000});
     const result = {
-        version: 1, scope: "pr", base, head, pr, repository: env.GITHUB_REPOSITORY,
+        version: 1, methodology: 2, scope: "pr", base, head, pr, repository: env.GITHUB_REPOSITORY,
         run: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, started: session.started,
         verdict: { state: "inconclusive", reason: "measurement-only" },
         ...await paired(session,bytes,settings),

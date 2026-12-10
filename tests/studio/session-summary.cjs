@@ -6,8 +6,22 @@ function median(values) {
     return (sorted[Math.floor(index)] + sorted[Math.ceil(index)]) / 2;
 }
 
+function summarizeLoad(trials, field, rates) {
+    return rates.map((rate, index) => {
+        const blocks = trials.flatMap(trial => trial[field]?.[index] ? [{trial:trial.trial, ...trial[field][index]}] : []);
+        const valid = blocks.filter(block => block.status === "observed");
+        const active = valid.map(row => row.inWindow / row.activeSeconds);
+        const offered = valid.map(row => row.sent / row.activeSeconds);
+        const sum = key => valid.reduce((total, row) => total + row[key], 0);
+        return {rate, blocks, observed:valid.length, offered, active,
+            sent:sum("sent"), planned:sum("planned"), echoed:sum("echoed"),
+            duplicates:sum("duplicates"), reordered:sum("reordered")};
+    });
+}
+
 function summarizeSession(result) {
     if (result.fixtureVersion < 2) return null;
+    const modern = result.fixtureVersion >= 5;
     const successful = id => result.cases.find(row => row.id === id)?.trials.filter(trial => trial.values) ?? [];
     const base = new Map(successful("NetworkerBase").map(trial => [trial.trial, median(trial.values)]));
     const paired = successful("NetworkerCandidate").flatMap(trial => {
@@ -29,7 +43,7 @@ function summarizeSession(result) {
         frameBlocks: frames.filter(frame => frame.meanMs >= frameCenter * 1.5 ||
             frame.maxMs >= Math.max(100, frameCenter * 5)),
         controlBlocks: controls.filter(control => Math.abs(control.medianMs - controlCenter) >= Math.max(5, controlCenter * 0.2)),
-        incompleteControl: controls.length !== 8,
+        incompleteControl: controls.length !== (result.execution?.trials ?? 8),
     };
     const bursts = result.fixtureVersion >= 3 ? result.cases.map(({id,trials}) => ({
         id,
@@ -41,7 +55,7 @@ function summarizeSession(result) {
                 incomplete:blocks.filter(row => row.status !== "measured")};
         }),
     })) : undefined;
-    const unreliable = result.fixtureVersion === 4 ? result.cases.map(({id,trials}) => {
+    const unreliable = result.fixtureVersion >= 4 ? result.cases.map(({id,trials}) => {
         if (!["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"].includes(id))
             return {id,status:"unavailable",reason:"No equivalent unreliable fixture adapter"};
         return {id,workloads:[16,64].map(messages=>{
@@ -53,7 +67,23 @@ function summarizeSession(result) {
                 adapterFailures:blocks.filter(row=>!["measured","incomplete"].includes(row.status))};
         })};
     }) : undefined;
-    return {session: result.session, engine: result.engine, bursts, unreliable,
+    const loads = modern ? result.cases.map(({id,trials}) => ({
+        id, reliable:summarizeLoad(trials, "loads", result.execution.loadRates),
+        unreliable:result.execution.unreliable.includes(id) ? summarizeLoad(trials, "unreliableLoads", result.execution.loadRates) : null,
+        setupSeconds:trials[0].setupSeconds ?? null,
+        mixedBursts:trials.flatMap(trial=>(trial.mixedBursts ?? []).map(row=>({trial:trial.trial,...row}))),
+    })) : undefined;
+    const probe = modern ? result.cases.find(row => row.id === "RobloxRemoteEvent")?.trials[0].initializationProbe : undefined;
+    const initializationProbe = probe ? {
+        beforeMs:probe.before ? median(probe.before) / 1000 : null,
+        afterMs:probe.after ? median(probe.after) / 1000 : null,
+        beforeStatus:probe.before ? "measured" : "failed",
+        afterStatus:probe.after ? "measured" : "failed",
+    } : undefined;
+    return {session: result.session, engine: result.engine, bursts, unreliable, loads, initializationProbe,
+        ...(modern ? {fixtureVersion:result.fixtureVersion, execution:result.execution,
+            rtt:result.cases.map(({id,trials}) => ({id,trials:trials.map(({trial,values,error,rttError}) =>
+                values ? {trial,values} : {trial,error:error ?? rttError})}))} : {}),
         paired, medianDifferenceMs: paired.length ? median(paired.map(pair => pair.differenceMs)) : null,
         controls, unstable,
         interpretation: "Descriptive paired block summaries from one session. All valid observations remain in the evidence."};
