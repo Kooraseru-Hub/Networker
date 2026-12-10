@@ -96,7 +96,7 @@ gh api -H "Accept: application/vnd.github.raw+json" "repos/Kooraseru-Hub/Network
 
 </details>
 
-Run the command below from that folder. Use Command Prompt on Windows or your usual terminal on macOS or Linux. The launcher verifies the fixture, starts the Studio playtest, and prints the result path.
+Run the command below from that folder. Use Command Prompt on Windows or your usual terminal on macOS or Linux. The launcher verifies the fixture, starts the Studio playtest, and prints the result path and startup log location.
 
 ```bash
 node networker-studio-launch.cjs {{pr}}
@@ -104,6 +104,14 @@ node networker-studio-launch.cjs {{pr}}
 
 <details>
 <summary>Manual fixture download and run</summary>
+
+If the automatic playtest does not open Studio, stop the launcher and retry with the documented local-file opening mode. Press F5 once Studio opens the fixture:
+
+```bash
+node networker-studio-launch.cjs {{pr}} --manual
+```
+
+The launcher prints the executable, fixture and startup log paths. Failed verified fixtures and manual runs are retained for diagnosis.
 
 {{fixtureBadge}}
 
