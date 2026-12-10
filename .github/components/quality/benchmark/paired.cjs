@@ -194,7 +194,7 @@ async function main(env = process.env) {
     const transportEnv = {...env,GITHUB_EVENT_NAME:"workflow_dispatch"};
     const session = await openBinary({env:transportEnv,destination:settings.destination,version:settings.placeVersion,maxTasks:settings.pairs,timeoutMs:51*60000});
     const result = {
-        version: 1, scope: "pr", base, head, pr, repository: env.GITHUB_REPOSITORY,
+        version: 1, methodology: 2, scope: "pr", base, head, pr, repository: env.GITHUB_REPOSITORY,
         run: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, started: session.started,
         verdict: { state: "inconclusive", reason: "measurement-only" },
         ...await paired(session,bytes,settings),

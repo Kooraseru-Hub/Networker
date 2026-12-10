@@ -573,15 +573,15 @@ local function server()
 
 	-- Leave the reliable native lane alone for the startup interference probe.
 	awaitStart()
-	task.spawn(installEcho, native, false)
+	task.spawn(installEcho, native, false, false)
 	const deadline = os.clock() + 75
 	while not Storage:GetAttribute(adapterStartAttribute) and os.clock() < deadline do task.wait() end
 	for _, name in libraries do
 		if name == native or (name == "BridgeNet2" and not bridgeOk) then continue end
-		task.spawn(installEcho, name, false)
+		task.spawn(installEcho, name, false, false)
 	end
 	for _, name in execution.unreliable do
-		task.spawn(installEcho, name, true)
+		task.spawn(installEcho, name, true, false)
 		task.spawn(installEcho, name, false, true)
 	end
 end
@@ -683,8 +683,8 @@ local function measureBurst(state: Receiver, first: number, size: number): Burst
 	const started = os.clock()
 	const ok = pcall(function()
 		for offset = 0, size - 1 do
-			state.wire.Send(nil, first + offset)
 			burst.sent += 1
+			state.wire.Send(nil, first + offset)
 		end
 	end)
 	const submission = os.clock() - started
@@ -715,8 +715,8 @@ local function measureLoad(state: Receiver, first: number, rate: number): LoadRe
 			const batchStarted = os.clock()
 			for offset = burst.sent, due - 1 do
 				if os.clock() >= deadline then break end
-				state.wire.Send(nil, first + offset)
 				burst.sent += 1
+				state.wire.Send(nil, first + offset)
 			end
 			submission += os.clock() - batchStarted
 		end
@@ -832,6 +832,7 @@ local function client()
 			const state = connect(name, false, true)
 			mixedConnections[name] = state
 			measureBurst(state, 900, 4)
+			measureBurst(state, 4000, 4)
 			return {}
 		end)
 	end

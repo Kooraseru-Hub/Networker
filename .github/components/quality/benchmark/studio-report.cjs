@@ -230,11 +230,14 @@ function reportTables(model,compact=false) {
         return w.attempted?w.completed+"/"+w.attempted:"N/A";
     }),r.unreliable.sent?r.unreliable.echoed+"/"+r.unreliable.sent:"N/A",state(r)])));
     const sweeps=rows=>model.modern&&!compact&&rows.some(row=>row.load)?details("Sustained load sweep",table(
-        ["Library","Lane","Target/s","Observed blocks","Actual sends/s (median)","In-window echoes/s (median; range)","Echoed / submitted","Duplicates","Reordered"],
+        ["Library","Lane","Target/s","Observed blocks","Actual sends/s (median)","In-window echoes/s (median; range)","Echoed / submitted","Duplicates","Reordered","Submission (median µs/call)","Max client frame (ms)"],
         rows.flatMap(row=>["reliable","unreliable"].flatMap(lane=>(row.load?.[lane]??[]).map(load=>[
             row.name,lane,load.rate,load.observed+"/"+load.blocks.length,format(median(load.offered)),
             load.active.length?`${format(median(load.active))} (${format(Math.min(...load.active))} to ${format(Math.max(...load.active))})`:"N/A",
             load.observed?`${load.echoed}/${load.sent}`:"N/A",load.duplicates,load.reordered,
+            format(median(load.blocks.filter(block=>block.status==="observed"&&block.sent>0)
+                .map(block=>block.submissionSeconds*1e6/block.sent))),
+            load.observed?format(1000*Math.max(...load.blocks.filter(block=>block.status==="observed").map(block=>block.maxFrameSeconds))):"N/A",
         ]))))):"";
     const note="Median uses the middle observations. Other percentiles use nearest rank. Standard deviation uses n-1. Mean AD and median AD are absolute deviations from their respective centers. Mode uses exact recorded values; N/A indicates no repeated value.";
     const probe=model.initializationProbe;
@@ -247,7 +250,9 @@ function reportTables(model,compact=false) {
     ]));
     const mixed=mixedRows.length&&!compact?details("Mixed reliable payload bursts",table(
         ["Library","Payload","Block","Echoed / submitted","Status","Seconds"],mixedRows)):"";
-    return {headline,self:[self,selfRates,delivery(model.self),sweeps(model.self),startup,mixed].filter(Boolean).join("\n\n"),competitors:[competitorStats,competitorRates,delivery(model.competitors),sweeps(model.competitors),note].filter(Boolean).join("\n\n")};
+    const setup=model.modern&&!compact&&model.rows.some(row=>row.load)?details("Client adapter setup",table(
+        ["Library","Wall time (ms)"],model.rows.map(row=>[row.name,format(row.load?.setupSeconds==null?null:row.load.setupSeconds*1000)]))):"";
+    return {headline,self:[self,selfRates,delivery(model.self),sweeps(model.self),startup,mixed].filter(Boolean).join("\n\n"),competitors:[competitorStats,competitorRates,delivery(model.competitors),sweeps(model.competitors),setup,note].filter(Boolean).join("\n\n")};
 }
 
 function summarize(model) {

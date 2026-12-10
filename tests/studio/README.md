@@ -107,6 +107,7 @@ Methodology 5 reports the Studio competitor rows alphabetically.
 | Unreliable delivery | The same u32 bursts and sweep on both Networker revisions and native UnreliableRemoteEvent. Other libraries have no validated equivalent unreliable adapter here |
 | Runtime context | Client setup wall time, send-call wall time, client frame observations during RTT and the sweep, and session-level memory readings |
 
+Submission counts are attempted calls. Adapter-error rows may include a call that raised.
 Submission time includes wrapper and synchronous send work, plus any time the
 send call itself yields. The sweep reports scheduler-limited actual offer
 rates separately from targets. Drained delivery counts and in-window echo
