@@ -54,7 +54,7 @@ function checkBursts(bursts, sizes, optional = false) {
 }
 
 function checkExecution(execution) {
-    if (!["pr", "source"].includes(execution.profile) || !count(execution.trials, 16) || execution.trials === 0 ||
+    if (!["pr", "source"].includes(execution.profile) || !count(execution.trials, 8) || execution.trials === 0 ||
         !Array.isArray(execution.loadRates) || execution.loadRates.length !== 3 ||
         execution.loadRates.some((rate, i, rates) => !count(rate, 2000) || rate <= (rates[i-1] ?? 0)) ||
         !count(execution.loadSeconds, 4) || execution.loadSeconds === 0 ||

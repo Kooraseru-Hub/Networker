@@ -62,8 +62,8 @@ function identity(env, directory) {
     if (!Object.hasOwn(settings.trials, profile)) throw Error("Unknown Studio benchmark profile");
     const configured = env.BENCHMARK_STUDIO_TRIALS ?? String(settings.trials[profile]);
     const trials = Number(configured);
-    if (!/^[1-9][0-9]*$/.test(configured) || !Number.isSafeInteger(trials) || trials > 16)
-        throw Error("Expected between 1 and 16 Studio trials");
+    if (!/^[1-9][0-9]*$/.test(configured) || !Number.isSafeInteger(trials) || trials > 8)
+        throw Error("Expected between 1 and 8 Studio trials");
     const cases = libraries.map(id => ({id, trials, samples, unit:"us"}));
     const {burstMessages, loadRates, loadSeconds, maxSendsPerFrame, drainSeconds, quietSeconds} = settings;
     return {version:1,schemaVersion,fixtureVersion,repository,pr,base,head,builder,scope,cases,

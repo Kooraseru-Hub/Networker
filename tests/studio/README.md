@@ -91,7 +91,7 @@ The reliable control blocks also record client engine heartbeat duration and tot
 PR fixtures default to **two** paired blocks. The source profile defaults to
 **eight**. Defaults are in `config/studio-benchmark.json`. Trusted local
 builders can set `BENCHMARK_STUDIO_PROFILE=source` or supply a bounded
-`BENCHMARK_STUDIO_TRIALS` override. Both profiles use the same exact-pair fixture
+`BENCHMARK_STUDIO_TRIALS` override of one to eight blocks. Both profiles use the same exact-pair fixture
 contract. The accepted-source codec workflow still runs eight codec trials and
 the isolated PR Open Cloud codec runs default to two. Studio blocks from one
 playtest share a runtime and cannot estimate between-session uncertainty.

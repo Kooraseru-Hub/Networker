@@ -93,7 +93,7 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.notEqual(accepted.fixture,manifest.fixture);
         const single = transport(output,mock,{...env,BENCHMARK_STUDIO_TRIALS:"1"},dir);
         assert.equal(single.execution.blocks.length,1);
-        assert.throws(()=>transport(output,mock,{...env,BENCHMARK_STUDIO_TRIALS:"17"},dir),/Studio trials/);
+        assert.throws(()=>transport(output,mock,{...env,BENCHMARK_STUDIO_TRIALS:"9"},dir),/Studio trials/);
         const partial = transport(output,spec => {
             if (spec.name === "Red") throw Error("test failed import");
             return mock(spec);
