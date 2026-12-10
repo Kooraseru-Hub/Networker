@@ -72,13 +72,14 @@ const preamble = [
     'local root = roots[1]',
 ];
 
-function script(name) {
+function script(name, trials) {
     if (!competitors.includes(name)) throw Error("Unknown competitor fixture");
+    if (trials !== undefined && (!Number.isInteger(trials) || trials < 1 || trials > 16)) throw Error("Invalid codec trial count");
     return [
         ...preamble,
         'root.Parent = game:GetService("ServerStorage")',
         'print("BENCHMARK_ENGINE " .. version())',
-        'assert(require(root.CodecComparison).Run("' + name + '", root))',
+        'assert(require(root.CodecComparison).Run("' + name + '", root' + (trials === undefined ? "" : ", " + trials) + "))",
         'root:Destroy()',
     ].join("\n");
 }
@@ -163,7 +164,7 @@ async function measure(settings,env) {
     for (const name of competitors) {
         try {
             const bytes = readFixture(name);
-            const runScript = script(name);
+            const runScript = script(name, settings.pairs);
             const fingerprint = caseKey("codec",bytes,runScript,paired.engine,settings,transport,pinnedImports.find(spec => spec.name === name));
             const prior = previous?.comparisons?.find(row => row.competitor === name && row.fingerprint === fingerprint);
             if (prior) {
@@ -171,7 +172,7 @@ async function measure(settings,env) {
                 continue;
             }
             const lines = await measureOnEngine(() => session.runTask(bytes,runScript), paired.engine, "Codec comparison " + name);
-            comparisons.push({...parseCodec(lines,name),fingerprint});
+            comparisons.push({...parseCodec(lines,name,settings.pairs),fingerprint});
         } catch (error) {
             failures.push({name,scope:"codec",detail:error.message});
         }

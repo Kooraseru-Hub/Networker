@@ -167,7 +167,7 @@ function bindArtifact(auth, branch, read) {
 
 function compareInputs(auth, artifact, read) {
     const source = name => name === "source/Networker" || name.startsWith("source/Networker/");
-    const definition = name => name === "tests/studio/transport.cjs" ||
+    const definition = name => name === "config/studio-benchmark.json" || name === "tests/studio/transport.cjs" ||
         name === "tests/studio/transport-packages.cjs" || name.startsWith("tests/studio/transport/") ||
         name === "tests/network/benchmarks/imports.cjs" || name === "tests/network/benchmarks/competitors.json";
     const cache = new Map();
@@ -201,11 +201,24 @@ async function live(env) {
     return authorize(env,JSON.parse(await fs.readFile(env.GITHUB_EVENT_PATH,"utf8")),gh);
 }
 
+// The shared receipt stores the RTT prefix through its first failure. Networker's
+// session bundle keeps independent workload results and later valid RTT blocks.
+function receiptResults(log, manifest, parse) {
+    const result = parse(log, manifest);
+    if (manifest.fixtureVersion < 5) return result;
+    return {...result, cases:result.cases.map(({id,trials}) => {
+        const index = trials.findIndex(trial => trial.rttError !== undefined);
+        if (index < 0) return {id,trials};
+        const {trial,rttError:error} = trials[index];
+        return {id,trials:[...trials.slice(0,index),{trial,error}]};
+    })};
+}
+
 function accept({auth,artifact,manifestBytes,placeBytes,rawBytes,parse,validateSubmission,hash}) {
     const {repository,pr,base,actor,permission,run,attempt}=auth;
     const {fixtureVersion} = JSON.parse(manifestBytes.toString("utf8"));
-    check([1,2,3,4].includes(fixtureVersion), "Unsupported Studio transport fixture version");
-    return validateSubmission({manifestBytes,placeBytes,rawBytes,parse,
+    check([1,2,3,4,5].includes(fixtureVersion), "Unsupported Studio transport fixture version");
+    return validateSubmission({manifestBytes,placeBytes,rawBytes,parse:(log, manifest) => receiptResults(log, manifest, parse),
         context:{repository,pr,schemaVersion:1,fixtureVersion,scope,...artifact,
             manifestSha256:hash(manifestBytes)},
         provenance:{actor,permission,run,attempt,repository,workflowSha:base}});

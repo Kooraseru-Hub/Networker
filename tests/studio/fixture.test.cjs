@@ -84,6 +84,16 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.ok(fs.statSync(path.join(dir,"studio-log.cjs")).isFile());
         assert.ok(fs.statSync(path.join(dir,"transport-results.cjs")).isFile());
         assert.deepEqual(transport(output,mock,env,dir),manifest);
+        assert.equal(manifest.fixtureVersion,5);
+        assert.equal(manifest.execution.blocks.length,2);
+        assert.ok(manifest.cases.every(row=>row.trials===2));
+        assert.doesNotMatch(xml,/reliableSpacing|reliableGroup/);
+        const accepted = transport(output,mock,{...env,BENCHMARK_STUDIO_PROFILE:"source"},dir);
+        assert.equal(accepted.execution.blocks.length,8);
+        assert.notEqual(accepted.fixture,manifest.fixture);
+        const single = transport(output,mock,{...env,BENCHMARK_STUDIO_TRIALS:"1"},dir);
+        assert.equal(single.execution.blocks.length,1);
+        assert.throws(()=>transport(output,mock,{...env,BENCHMARK_STUDIO_TRIALS:"9"},dir),/Studio trials/);
         const partial = transport(output,spec => {
             if (spec.name === "Red") throw Error("test failed import");
             return mock(spec);
@@ -257,4 +267,65 @@ test("Studio launcher uses native Windows temporary storage and explicit local-f
     assert.deepEqual(launchArgs(target, place, script, output), ["--task", "RunScript", "--localPlaceFile", place, "--runScriptFile", script, "--outputFile", output]);
     assert.deepEqual(launchArgs(target, place, script, output, true), ["--task", "EditFile", "--localPlaceFile", place]);
     assert.deepEqual(launchArgs({args: ["exec"], translate: p => "Z:" + p}, "/place", "/script", "/output", true), ["exec", "--task", "EditFile", "--localPlaceFile", "Z:/place"]);
+});
+
+test("v5 admits independent workload evidence and reports descriptive delivery and offered load", () => {
+    const {schedule} = require("./transport/schedule.cjs");
+    const {parse} = require("./transport-results.cjs");
+    const {summarizeSession} = require("./session-summary.cjs");
+    const {makeModel, reportTables, summarize} = require("../../.github/components/quality/benchmark/studio-report.cjs");
+    const settings = require("../../config/studio-benchmark.json");
+    const unreliable = ["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"];
+    const ids = [...unreliable,"Warp"];
+    const execution = {...schedule(ids,"v5 evidence",2),profile:"pr",trials:2,bursts:settings.burstMessages,
+        loadRates:settings.loadRates,loadSeconds:settings.loadSeconds,maxSendsPerFrame:settings.maxSendsPerFrame,
+        quietSeconds:settings.quietSeconds,drainSeconds:settings.drainSeconds,unreliable};
+    const manifest = {version:1,schemaVersion:1,fixtureVersion:5,scope:"studio-reliable-round-trip",
+        fixture:"b".repeat(64),execution,cases:ids.map(id=>({id,trials:2,samples:16,unit:"us"}))};
+    const bursts = () => execution.bursts.map(messages=>({messages,sent:messages,echoed:messages,
+        seconds:0.05,submissionSeconds:0.001,duplicates:0,reordered:0,status:"measured"}));
+    const loads = () => execution.loadRates.map(rate=>({rate,planned:rate*2,sent:rate,echoed:rate-1,
+        inWindow:rate-12,activeSeconds:2.1,drainSeconds:1,submissionSeconds:0.002,duplicates:1,
+        reordered:1,frames:125,maxFrameSeconds:0.03,status:"observed"}));
+    const rows = execution.blocks.flatMap((block,round)=>block.map((id,index)=>({
+        id,trial:round+1,fixture:manifest.fixture,session:"00000000-0000-0000-0000-000000000001",
+        engine:"0.749.0.7491426",...(round===0&&id==="NetworkerCandidate"?{rttError:"echo timed out"}:{values:Array(16).fill(50000)}),
+        context:{position:index+1,elapsed:round*10+index,frames:3,frameTotal:0.05,frameMax:0.02,
+            memoryBefore:100,memoryAfter:200,heartbeatSeconds:0.01},
+        ...(round===0?{setupSeconds:0.01}:{}),
+        ...(round===0&&id==="RobloxRemoteEvent"?{initializationProbe:{before:Array(16).fill(49000),after:Array(16).fill(51000)}}:{}),
+        bursts:bursts(),loads:loads(),...(unreliable.includes(id)?{unreliable:bursts(),unreliableLoads:loads(),mixedBursts:[{...bursts()[0],messages:4,sent:4,echoed:4},bursts()[0]]}:{}),
+    })));
+    const log = records => records.map(row=>"NETWORKER_TRANSPORT "+JSON.stringify(row)).join("\n");
+    const result = parse(log(rows),manifest);
+    const session = summarizeSession(result);
+    const candidate = result.cases.find(row=>row.id==="NetworkerCandidate");
+    assert.equal(candidate.trials[0].rttError,"echo timed out");
+    assert.equal(candidate.trials[1].values.length,16);
+    assert.equal(session.paired.length,1);
+    assert.equal(session.unstable.incompleteControl,false);
+    assert.equal(session.initializationProbe.beforeMs,49);
+    assert.equal(session.loads.find(row=>row.id==="Warp").unreliable,null);
+    const receipt = {...result,cases:result.cases.map(row=>({...row,status:row===candidate?"failed":"measured"}))};
+    const model = makeModel(receipt,session);
+    assert.match(summarize(model),/Preliminary PR methodology 5, 1 paired/);
+    assert.match(reportTables(model).competitors,/Sustained load sweep/);
+    assert.match(reportTables(model).self,/Native RTT before and after endpoint setup/);
+    assert.match(reportTables(model).self,/Mixed reliable payload bursts/);
+    assert.doesNotMatch(reportTables(model).headline,/paced/);
+    const {accept} = require("../../.github/components/quality/benchmark/studio-submission.cjs");
+    const {createHash} = require("node:crypto");
+    accept({auth:{repository:"Kooraseru-Hub/Networker",pr:56}, artifact:{}, parse,
+        manifestBytes:Buffer.from(JSON.stringify(manifest)),placeBytes:Buffer.from("fixture"),
+        rawBytes:Buffer.from(log(rows)),hash:bytes=>createHash("sha256").update(bytes).digest("hex"),
+        validateSubmission:({parse})=>{
+            const adapted = parse(log(rows),manifest).cases.find(row=>row.id==="NetworkerCandidate");
+            assert.deepEqual(adapted.trials,[{trial:1,error:"echo timed out"}]);
+            return {accepted:true};
+        },
+    });
+    assert.throws(()=>parse(log(rows.slice(0,-1)),manifest),/Incomplete transport/);
+    assert.throws(()=>parse(log(rows),{...manifest,fixtureVersion:4}),/Invalid transport fixture/);
+    rows[0].loads[0].inWindow = rows[0].loads[0].sent+1;
+    assert.throws(()=>parse(log(rows),manifest),/Invalid sustained/);
 });

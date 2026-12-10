@@ -13,7 +13,8 @@ function engine(lines) {
     if (!result) throw Error("Missing or invalid competitor Roblox engine");
     return result[1];
 }
-function parseCodec(lines, competitor) {
+function parseCodec(lines, competitor, trials = 8) {
+    if (!Number.isInteger(trials) || trials < 1 || trials > 16) throw Error("Invalid codec trial count");
     if (!comparisonCompetitors.includes(competitor)) throw Error("Unknown codec comparison");
     const kind = scope(competitor);
     const seen = new Set(), rows = [];
@@ -29,7 +30,7 @@ function parseCodec(lines, competitor) {
         if (!match || match[1] !== competitor || completed) throw Error("Malformed codec measurement");
         const [, name, workload, rawCount, rawTrial, mode, encode, decode, rawBytes] = match;
         const count = Number(rawCount), trial = Number(rawTrial), bytes = Number(rawBytes);
-        if (![256,2048,8192].includes(count) || trial < 1 || trial > 8 || !Number.isSafeInteger(bytes) || bytes < count ||
+        if (![256,2048,8192].includes(count) || trial < 1 || trial > trials || !Number.isSafeInteger(bytes) || bytes < count ||
             (kind === "explicit-valid-payload-codec" && bytes !== count * 21) ||
             ![encode,decode].every(value => Number.isFinite(Number(value)))) throw Error("Invalid codec trial");
         const key = [workload,count,trial,mode].join("/");
@@ -37,7 +38,7 @@ function parseCodec(lines, competitor) {
         seen.add(key);
         rows.push({ name: mode === "Rival" ? name : "Networker", workload, count, trial, encodeSeconds:Number(encode), decodeSeconds:Number(decode), bytes });
     }
-    if (!completed || rows.length !== 96) throw Error("Incomplete codec comparison");
-    return { competitor, scope:kind, rows };
+    if (!completed || rows.length !== 12 * trials) throw Error("Incomplete codec comparison");
+    return { competitor, scope:kind, trials, rows };
 }
 module.exports = { competitors, prCompetitors, comparisonCompetitors, scope, parseCodec, engine };
