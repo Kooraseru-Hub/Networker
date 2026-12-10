@@ -227,3 +227,34 @@ test("unreliable echo evidence keeps delivery and adapter availability distinct"
     bad.unreliable=rows.find(row=>row.unreliable).unreliable;
     assert.throws(()=>parse(log(rows),manifest),/Unexpected unreliable case/);
 });
+
+
+test("Studio ZIP extraction uses Windows native tar even with MSYS2 on PATH", () => {
+    const {archiveCommand} = require("./studio-launch.cjs");
+    const root = String.raw`C:\Windows`;
+    const zip = String.raw`C:\msys64\tmp\networker-studio\fixture.zip`;
+    const directory = String.raw`C:\msys64\tmp\networker-studio`;
+    const expected = [String.raw`C:\Windows\System32\tar.exe`, "-xf", zip, "-C", directory];
+    assert.deepEqual(archiveCommand(zip, directory, "win32", {SystemRoot: root, PATH: String.raw`C:\msys64\usr\bin`}), expected);
+    assert.deepEqual(archiveCommand(zip, directory, "win32", {WINDIR: root}), expected);
+    assert.throws(() => archiveCommand(zip, directory, "win32", {}), /SystemRoot/);
+    for (const platform of ["linux", "darwin"])
+        assert.deepEqual(archiveCommand("/tmp/fixture.zip", "/tmp/fixture", platform, {}), ["unzip", "-q", "/tmp/fixture.zip", "-d", "/tmp/fixture"]);
+});
+
+
+test("Studio launcher uses native Windows temporary storage and explicit local-file fallback", () => {
+    const {launchArgs, temporaryRoot} = require("./studio-launch.cjs");
+    const local = String.raw`C:\Users\Reviewer\AppData\Local`;
+    const native = String.raw`C:\Users\Reviewer\AppData\Local\Temp`;
+    assert.equal(temporaryRoot("win32", {LOCALAPPDATA: local}, "/fallback", p => p === native), native);
+    assert.equal(temporaryRoot("win32", {LOCALAPPDATA: local}, "/fallback", () => false), "/fallback");
+    assert.equal(temporaryRoot("linux", {}, "/tmp", () => true), "/tmp");
+    const target = {args: [], translate: p => p};
+    const place = String.raw`C:\Users\Reviewer\Temp\Transport.rbxlx`;
+    const script = String.raw`C:\Users\Reviewer\Temp\studio-playtest.luau`;
+    const output = String.raw`C:\Users\Reviewer\Temp\studio-launch.log`;
+    assert.deepEqual(launchArgs(target, place, script, output), ["--task", "RunScript", "--localPlaceFile", place, "--runScriptFile", script, "--outputFile", output]);
+    assert.deepEqual(launchArgs(target, place, script, output, true), ["--task", "EditFile", "--localPlaceFile", place]);
+    assert.deepEqual(launchArgs({args: ["exec"], translate: p => "Z:" + p}, "/place", "/script", "/output", true), ["exec", "--task", "EditFile", "--localPlaceFile", "Z:/place"]);
+});
