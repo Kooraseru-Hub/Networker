@@ -441,5 +441,35 @@
       "kind": "engine",
       "status": "multiplayer-adapter-pending"
     }
-  ]
+  ],
+  "studioTools": {
+    "lune": {
+      "url": "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-linux-x86_64.zip",
+      "digest": "319d7ffaca3a0c18ce3bea918f05a9c4d92baec66b9dde4b497d528bdead6b7e",
+      "entry": "lune",
+      "format": "zip"
+    },
+    "flamework": {
+      "runtime": {
+        "url": "https://registry.npmjs.org/roblox-ts/-/roblox-ts-3.0.0.tgz",
+        "digest": "94e7ee8db40d0fab605601312838ca8d6d72242e78a8f01e02467f53c4232757",
+        "format": "tar",
+        "root": "package/include"
+      },
+      "dependencies": {
+        "services": {
+          "url": "https://registry.npmjs.org/@rbxts/services/-/services-1.1.5.tgz",
+          "digest": "5f256f96b15dd65ad77b3dbb5c85b6c361044ea94dd4955f970703351a509cf5",
+          "format": "tar",
+          "root": "package"
+        },
+        "signal": {
+          "url": "https://registry.npmjs.org/@rbxts/signal/-/signal-1.0.3.tgz",
+          "digest": "27cea07fc427c6df32acb050ae450c185bfe4e1eb637bba51aa602c6320e879d",
+          "format": "tar",
+          "root": "package"
+        }
+      }
+    }
+  }
 }

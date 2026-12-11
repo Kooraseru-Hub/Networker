@@ -76,13 +76,9 @@ jobs:
             printf 'Open Transport.rbxlx and start Test (F5). The benchmark starts automatically when the client joins. Run `node studio-log.cjs Transport.rbxlx.json` from the extracted folder before starting the benchmark or afterward to recover it from logs. The collector saves `Networker-Studio-PR-SESSION_ID.txt` and prints its path. Attach that file on the [file here] line.\n\n'
             printf '`/benchmark studio submit %s %s file`\n\n[file here]\n' "$GITHUB_RUN_ID" "$FIXTURE_ARTIFACT"
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: load shared CI packages
         if: steps.request.outputs.mode == 'submit'
-        with:
-          repository: Kooraseru-Hub/CI-Packages
-          ref: 4e3aac6fcee52f91dd9bbb1145da0a95f39af6e6
-          path: build/studio-ci
-          persist-credentials: false
+        run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.ciPackages
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         if: steps.request.outputs.mode == 'submit'
         with:
@@ -112,14 +108,10 @@ jobs:
           RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
           RCLONE_CLIENT_ID: ${{ vars.RCLONE_CLIENT_ID }}
         run: node .github/components/quality/benchmark/studio-submission.cjs persist
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: load managed renderer and theme
         if: steps.request.outputs.mode == 'submit'
-        with:
-          repository: Kooraseru-Hub/Template
-          ref: e164cdd4ad458d554e8fe15b69160b600b55dd6c
-          path: build/studio-template
-          persist-credentials: false
-      - name: Render Studio evidence with Template ECharts
+        run: node dependencies/packages/core/dependencyLoader/index.ts --only workspace.npm,tools.benchmarkTheme
+      - name: Render Studio evidence with managed ECharts
         id: render
         if: steps.request.outputs.mode == 'submit'
         run: node .github/components/quality/benchmark/studio-chart.cjs render
@@ -158,18 +150,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: Kooraseru-Hub/Template
-          ref: e164cdd4ad458d554e8fe15b69160b600b55dd6c
-          path: build/studio-template
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: Kooraseru-Hub/CI-Packages
-          ref: ce2256585575cad6d1d807b8d4291036097e2687
-          path: build/studio-ci
-          persist-credentials: false
+      - name: load shared CI packages
+        run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.ciPackages
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.evidence.outputs.bundle }}
@@ -215,7 +197,7 @@ jobs:
           path: build/studio-submission
           digest-mismatch: error
       - name: Load shared reporting tools
-        run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.reporting
+        run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.ciPackages
       - name: Inspect the existing feedback App
         id: installation
         env:

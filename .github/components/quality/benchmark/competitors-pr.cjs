@@ -16,7 +16,7 @@ const {config} = require("./paired.cjs");
 
 const build = "build/pr-competitors";
 const output = "build/pr-benchmark";
-const packages = path.resolve("build/ci-packages/packages");
+const packages = path.resolve("dependencies/managed/packages/ci-packages");
 const benchmarkRoot = "tests/network/benchmarks";
 const sha = /^[a-f0-9]{40}$/;
 const importTrials = 1;
@@ -159,7 +159,7 @@ async function measure(settings,env) {
     const readFixture = name => fs.readFileSync(path.join(build,name + ".rbxm"));
     const priorFile = "build/previous-pr-competitors.json";
     const previous = fs.existsSync(priorFile) ? JSON.parse(fs.readFileSync(priorFile,"utf8")) : undefined;
-    const transport = execFileSync("git",["-C","build/ci-packages","rev-parse","HEAD"],{encoding:"utf8"}).trim();
+    const transport = JSON.parse(fs.readFileSync("dependencies/dependencies.lock","utf8")).entries["tools.ciPackages"].resolution.commit;
     const comparisons = [], failures = [];
     for (const name of competitors) {
         try {

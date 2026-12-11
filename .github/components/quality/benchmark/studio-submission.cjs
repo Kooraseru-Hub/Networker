@@ -234,7 +234,7 @@ function accept({auth,artifact,manifestBytes,placeBytes,rawBytes,parse,validateS
 
 async function validate(auth, env) {
     const artifact=bindArtifact(auth,env.CI_DEFAULT_BRANCH,gh);
-    const {validateSubmission,hash}=require(path.resolve("build/studio-ci/packages/benchmark/submission.cjs"));
+    const {validateSubmission,hash}=require(path.resolve("dependencies/managed/packages/ci-packages/benchmark/submission.cjs"));
     const {parse}=require("../../../../tests/studio/transport-results.cjs");
     const manifestBytes=await fs.readFile(path.join(fixtureDirectory,manifestName));
     const placeBytes=await fs.readFile(path.join(fixtureDirectory,placeName));
@@ -264,7 +264,7 @@ async function persist(auth,env) {
         receipt.submission?.workflowSha===workflowSha && receipt.submission.actor===actor && receipt.submission.run===run &&
         receipt.submission.attempt===attempt && receipt.submission.rawSha256 === rawSha256,
         "Validated evidence does not match this submission");
-    const storage=require(path.resolve("build/studio-ci/packages/storage/storage.cjs"));
+    const storage=require(path.resolve("dependencies/managed/packages/ci-packages/storage/storage.cjs"));
     await storage.withDrive(await storage.load(repository),repository,async store=>{
         const prefix=["benchmarks","studio","pr",pr,base,head,run+"-"+attempt].join("/");
         const saved=await store.put(prefix,file);

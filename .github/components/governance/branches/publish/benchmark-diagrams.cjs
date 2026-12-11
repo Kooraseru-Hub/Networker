@@ -178,10 +178,10 @@ function main() {
     check(JSON.stringify(results)===JSON.stringify(parse(fs.readFileSync(path.join(input,"matrix.log"),"utf8").trim().split(/\r?\n/))),"Matrix log and result mismatch");
     const comparisons=read("codec-comparisons.json");
     const specs=chartSpecs({measurement,results,comparisons,imports:read("imports.json")});
-    const renderer=path.resolve("build/studio-template/.github/components/quality/benchmark");
-    const echarts=require(path.join(renderer,"node_modules/echarts"));
+    const renderer=path.resolve(".github/components/quality/benchmark");
+    const echarts=require(path.resolve("dependencies/managed/npm/node_modules/echarts"));
     const {render}=require(path.join(renderer,"render-extra.cjs"));
-    const theme=JSON.parse(fs.readFileSync("build/benchmark-theme.json","utf8"));
+    const theme=JSON.parse(fs.readFileSync("dependencies/managed/packages/benchmark-theme/benchmark-theme.json","utf8"));
     const output={};
     const temporary=fs.mkdtempSync(path.join(os.tmpdir(),"networker-codec-overview-"));
     try {

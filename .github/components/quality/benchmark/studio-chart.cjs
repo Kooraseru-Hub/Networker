@@ -5,7 +5,7 @@ const path = require("node:path");
 const {execFileSync}=require("node:child_process");
 const {verifyReceipt,labels:reportLabels}=require("./studio-feedback.cjs");
 const {writeReport}=require("./studio-report.cjs");
-const template=path.resolve("build/studio-template/.github/components/quality/benchmark");
+const template=path.resolve(".github/components/quality/benchmark");
 const directory="build/studio-submission";
 const svgName="comparison-extra.svg";
 const specName="comparison-extra.json";
@@ -35,15 +35,13 @@ function render(receipt,env) {
     verifyReceipt(receipt);
     const spec=chartSpec(receipt);
     if (spec) fs.writeFileSync(path.join(directory,specName),JSON.stringify(spec)+"\n",{flag:"wx"});
-    execFileSync("npm",["ci","--prefix",template,"--ignore-scripts","--no-audit","--no-fund"],{stdio:"inherit"});
-    const echarts=require(require.resolve("echarts",{paths:[template]}));
-    fs.copyFileSync(require.resolve("echarts/dist/echarts.min.js",{paths:[template]}),path.join(directory,"echarts.min.js"));
+    const echarts=require(require.resolve("echarts",{paths:[path.resolve("dependencies/managed/npm")]}));
+    fs.copyFileSync(require.resolve("echarts/dist/echarts.min.js",{paths:[path.resolve("dependencies/managed/npm")]}),path.join(directory,"echarts.min.js"));
     for (const name of ["LICENSE","NOTICE"]) {
-        const asset=path.join(path.dirname(require.resolve("echarts/package.json",{paths:[template]})),name);
+        const asset=path.join(path.dirname(require.resolve("echarts/package.json",{paths:[path.resolve("dependencies/managed/npm")]})),name);
         if (fs.existsSync(asset)) fs.copyFileSync(asset,path.join(directory,"ECharts-"+name));
     }
-    const theme=JSON.parse(execFileSync("curl",["--fail","--silent","--show-error","--location","--retry","3","--max-time","30",
-        "https://raw.githubusercontent.com/Kooraseru-Hub/.github/c971ee6387c451fccd3fe01f062065f249d29291/config/benchmark-theme.json"],{encoding:"utf8"}));
+    const theme=JSON.parse(fs.readFileSync("dependencies/managed/packages/benchmark-theme/benchmark-theme.json","utf8"));
     const sessionPath=path.join(directory,"studio-session.json");
     const session=fs.existsSync(sessionPath)?JSON.parse(fs.readFileSync(sessionPath,"utf8")):null;
     const result=writeReport(directory,receipt,session,theme,echarts,fs,path);
@@ -69,8 +67,8 @@ async function publish(receipt,env) {
         current.base?.ref!==env.CI_DEFAULT_BRANCH ||
         read(root+"/git/ref/heads/"+encodeURIComponent(env.CI_DEFAULT_BRANCH))?.object?.sha!==base ||
         current.base?.repo?.full_name!==repository || current.head?.repo?.full_name!==repository) return;
-    const settings=require(path.resolve("build/studio-ci/packages/documentation/config.cjs")).settings;
-    const {cloudflareDeploy}=require(path.resolve("build/studio-ci/packages/documentation/publish.cjs"));
+    const settings=require(path.resolve("dependencies/managed/packages/ci-packages/documentation/config.cjs")).settings;
+    const {cloudflareDeploy}=require(path.resolve("dependencies/managed/packages/ci-packages/documentation/publish.cjs"));
     const {publishValidated}=require(path.join(template,"preview-image.cjs"));
     const settingsData=settings("config/benchmark-previews.toml",env);
     if (!settingsData.enabled || !settingsData.shared) throw Error("Expected the existing shared benchmark preview");
