@@ -260,6 +260,7 @@ local function createDynamic(lookup: Registries): Serializer
 	local function encode(value: Value): buffer
 		if value == nil then return buffer.create(1) end
 
+		-- Measure and bound the entire table before allocating or writing any bytes.
 		if type(value) == "table" then
 			const size = measure(value, 0)
 			const data = allocate(size)
