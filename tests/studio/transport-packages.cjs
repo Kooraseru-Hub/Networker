@@ -7,12 +7,8 @@ const {execFileSync} = require("node:child_process");
 
 const fixture = path.join(__dirname, "transport");
 const maximum = 20 * 1024 * 1024;
-const lune = {
-    url: "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-linux-x86_64.zip",
-    digest: "319d7ffaca3a0c18ce3bea918f05a9c4d92baec66b9dde4b497d528bdead6b7e",
-    entry: "lune",
-    format: "zip",
-};
+const {studioTools} = require("../network/benchmarks/competitors.json");
+const lune = studioTools.lune;
 
 function execute(command, args, options = {}) {
     return execFileSync(command,args,{timeout:60000,maxBuffer:maximum,
@@ -83,24 +79,15 @@ function moduleArchive(asset,directory,name) {
     }));
 }
 
-const flameworkRuntime = {
-    url:"https://registry.npmjs.org/roblox-ts/-/roblox-ts-3.0.0.tgz",
-    digest:"94e7ee8db40d0fab605601312838ca8d6d72242e78a8f01e02467f53c4232757",
-    format:"tar",root:"package/include",
-};
-const flameworkDependencies = {
-    services:{version:"1.1.5",digest:"5f256f96b15dd65ad77b3dbb5c85b6c361044ea94dd4955f970703351a509cf5"},
-    signal:{version:"1.0.3",digest:"27cea07fc427c6df32acb050ae450c185bfe4e1eb637bba51aa602c6320e879d"},
-};
+const {runtime:flameworkRuntime,dependencies:flameworkDependencies} = studioTools.flamework;
 
 function flamework(pin,directory) {
     const sources = moduleArchive(pin.asset,directory,"package");
     const runtime = moduleArchive(flameworkRuntime,directory,"roblox-ts");
     for (const file of ["RuntimeLib.lua","Promise.lua"])
         sources.set(file,runtime.get(file));
-    for (const [name,{version,digest}] of Object.entries(flameworkDependencies)) {
-        const url = "https://registry.npmjs.org/@rbxts/"+name+"/-/"+name+"-"+version+".tgz";
-        const files = moduleArchive({url,digest,format:"tar",root:"package"},directory,name);
+    for (const [name,asset] of Object.entries(flameworkDependencies)) {
+        const files = moduleArchive(asset,directory,name);
         sources.set("node_modules/@rbxts/"+name+"/init.lua",files.get("init.lua"));
     }
     // Bootstrap the published event module with the original roblox-ts runtime.
