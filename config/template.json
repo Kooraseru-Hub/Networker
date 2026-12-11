@@ -8,6 +8,7 @@
     ".github/**",
     "dependencies/packages/**",
     ".vscode/**",
-    "schemas/**"
+    "schemas/**",
+    "tests/studio/benchmark/Runner.luau"
   ]
 }
