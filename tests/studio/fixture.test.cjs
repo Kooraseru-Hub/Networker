@@ -490,13 +490,15 @@ test("interrupted Studio collection reports progress and preserves the input log
     } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-test("fanout evidence binds all three modes to the same four-client session", () => {
+test("fanout evidence binds all five modes to the same four-client session", () => {
     const {parse} = require("./fanout-results.cjs");
     const fixture = "f".repeat(64), session = "11111111-2222-3333-4444-555555555555";
-    const rows = ["broadcast","personalized","concurrent"].flatMap((workload,i)=>
+    const rows = ["broadcast","personalized","concurrent","many-endpoints","request"].flatMap((workload,i)=>
         ["RobloxRemoteEvent","NetworkerBase","NetworkerCandidate"].map((library,j)=>({
-            workload,library,block:3*i+j+1,fixture,session,engine:"0.750.0.1",clients:4,plannedPerClient:480,
-            received:[480,470,480,480],duplicates:[0,1,0,0],serverCalls:[480,1920,0][i],
+            workload,library,block:3*i+j+1,fixture,session,engine:"0.750.0.1",clients:4,plannedPerClient:i===4?16:480,
+            received:i===4?[16,16,16,16]:[480,470,480,480],duplicates:[0,1,0,0],serverCalls:[480,1920,0,480,0][i],
+            ...(i===4?{requestSeconds:[0.5,0.5,0.5,0.5]}:{}),
+            ...([0,1,3].includes(i)?{submissionSeconds:0.08}:{}),
             offerSeconds:2,serverMaxFrameSeconds:0.02,
         })));
     const log = input => [...input.map(row=>"NETWORKER_FANOUT "+JSON.stringify(row)),

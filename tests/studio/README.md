@@ -246,16 +246,28 @@ different adapters and playtests may select different rates.
 ### Four-client scaling fixture
 
 A source-profile artifact also contains `Fanout.rbxlx`. Open it in Studio
-and start **Server & Clients** with exactly four clients. It runs three
+and start **Server & Clients** with exactly four clients. It runs five
 reliable workloads for native RemoteEvent and both Networker revisions:
 one broadcast to all clients, individually addressed updates with distinct
-sequence ranges, and concurrent client-to-server sends. Each window offers
+sequence ranges, concurrent client-to-server sends, and broadcasts round-robin
+across 16 endpoints. Every event delivers the same checked entity record.
+The fifth workload compares native RemoteFunction round trips with explicit
+Networker event request/reply across four peers. Networker has no native
+request endpoint on these revisions, so the report describes an event
+request/reply protocol. Each peer attempts up to 16 requests sequentially and
+reports total elapsed time for completed requests. Each window offers
 four messages per sender frame for 120 frames. The report retains per-peer
 delivery and duplicates through a fixed two-second drain, server API calls,
 and elapsed wall time. Rates are tied to the observed frame cadence.
 
 Export or retain the **Server** log and run
 `node fanout-results.cjs Fanout.rbxlx.json server.log`. The reader requires
-the exact fixture identity and nine ordered blocks followed by completion.
+the exact fixture identity and fifteen ordered blocks followed by completion.
 This is a separate local evidence report. The single-client submission
 command continues to accept only its original fixture format.
+
+The downstream lanes also record server send-call wall time, and Studio's
+MicroProfiler can show the `Networker benchmark: submit entity batch` scope.
+That scope includes payload creation and synchronous work in the send calls.
+Deferred flush, receiver decode/dispatch, and per-adapter allocation are
+outside its measurement boundary.
