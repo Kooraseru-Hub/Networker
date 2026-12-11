@@ -55,13 +55,9 @@ jobs:
           fi
           node dependencies/packages/checks/testSuites/benchmark.cjs --check
           echo 'enabled=true' >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: load shared CI packages
         if: steps.config.outputs.enabled == 'true'
-        with:
-          repository: Kooraseru-Hub/CI-Packages
-          ref: 841858242f2c825da8ec7f9d6ecc37f39e3ad9c6
-          path: build/ci-packages
-          persist-credentials: false
+        run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.ciPackages
       - name: install storage transport
         if: steps.config.outputs.enabled == 'true'
         run: |
