@@ -9,19 +9,23 @@ return table.freeze({
 	Tag = 6,
 
 	Measure = function(value: Value): number
-		if type(value) ~= "string" or #value > 65535 then
+		if type(value) ~= "string" then
 			error("Expected a string of at most 65535 bytes", 2)
 		end
-		return 2 + #value
+		const length = #value
+		if length > 65535 then error("Expected a string of at most 65535 bytes", 2) end
+		return 2 + length
 	end,
 
 	Write = function(data: buffer, offset: number, value: Value): number
-		if type(value) ~= "string" or #value > 65535 then
+		if type(value) ~= "string" then
 			error("Expected a string of at most 65535 bytes", 2)
 		end
-		buffer.writeu16(data, offset, #value)
+		const length = #value
+		if length > 65535 then error("Expected a string of at most 65535 bytes", 2) end
+		buffer.writeu16(data, offset, length)
 		buffer.writestring(data, offset + 2, value)
-		return offset + 2 + #value
+		return offset + 2 + length
 	end,
 
 	Read = function(data: buffer, offset: number): (string, number)

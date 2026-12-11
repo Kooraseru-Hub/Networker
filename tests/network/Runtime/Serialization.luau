@@ -64,6 +64,38 @@ return function(): boolean
 	buffer.writeu8(numberKey, 12, 3)
 	assert(buffer.tostring(dynamic.Encode({ [1.5] = false })) == buffer.tostring(numberKey))
 
+	-- A custom scalar tag can decode to a valid key regardless of its declared runtime kind.
+	const customCodecs = table.clone(Codecs)
+	customCodecs.Key = ValidateCodec({
+		Kind = "custom-key",
+		Tag = 255,
+		Measure = Codecs.u8.Measure,
+		Write = Codecs.u8.Write,
+		Read = Codecs.u8.Read,
+	}, "Key")
+	const customDynamic = CreateSerializer(table.freeze(customCodecs))
+	const customKey = buffer.create(7)
+	buffer.writeu8(customKey, 0, 1)
+	buffer.writeu16(customKey, 1, 1)
+	buffer.writeu8(customKey, 3, 255)
+	buffer.writeu8(customKey, 4, 7)
+	buffer.writeu8(customKey, 5, 3)
+	buffer.writeu8(customKey, 6, 1)
+	const customResult = customDynamic.Decode(customKey)
+	assert(type(customResult) == "table" and customResult[7] == true)
+
+	-- Table keys must remain scalar and unique. A nil table entry is malformed.
+	const duplicate = buffer.create(11)
+	buffer.copy(duplicate, 0, customKey)
+	buffer.writeu16(duplicate, 1, 2)
+	buffer.copy(duplicate, 7, customKey, 3, 4)
+	assert(not pcall(customDynamic.Decode, duplicate))
+	buffer.writeu8(customKey, 3, 1)
+	assert(not pcall(customDynamic.Decode, customKey))
+	buffer.writeu8(customKey, 3, 255)
+	buffer.writeu8(customKey, 5, 0)
+	assert(not pcall(customDynamic.Decode, customKey))
+
 	-- A table at the depth limit may be empty but cannot contain another entry.
 	local function nestedTable(depth: number): Value
 		local entries: { [Key]: Value } = {}
@@ -94,6 +126,37 @@ return function(): boolean
 	assert(resultFields.Target == 65535 and resultFields.Amount == 25.5)
 	assert(not pcall(explicit.Encode, { Target = 65536, Amount = 25.5 }))
 	assert(not pcall(dynamic.Decode, buffer.create(0)))
+
+	-- A named schema snapshots field membership while retaining mutable custom codec methods.
+	const mutableCodec = {
+		Measure = Codecs.u8.Measure,
+		Write = Codecs.u8.Write,
+		Read = Codecs.u8.Read,
+	}
+	const schema: { [string]: ValidateCodec.Codec } = { Count = mutableCodec }
+	const named = CreateSerializer(Codecs, schema)
+	schema.Count = Codecs.u16
+	mutableCodec.Write = function(data: buffer, offset: number, count: Value): number
+		assert(type(count) == "number")
+		return Codecs.u8.Write(data, offset, count + 1)
+	end
+	const customBytes = named.Encode({ Count = 3 })
+	assert(buffer.len(customBytes) == 1 and buffer.readu8(customBytes, 0) == 4)
+
+	-- Conflicting dynamic identities are still rejected for named serializers.
+	const conflicting = table.clone(Codecs)
+	conflicting.Other = Codecs.f64
+	assert(not pcall(CreateSerializer, table.freeze(conflicting), { Count = Codecs.u8 }))
+
+	-- Finite f32 values and nonfinite wire encodings retain their original behavior.
+	const floatBytes = buffer.create(4)
+	buffer.writeu32(floatBytes, 0, 0x7F7FFFFF)
+	const largest = Codecs.f32.Read(floatBytes, 0)
+	assert(largest == 3.4028234663852886e38)
+	for _, bits in {0x7F800000, 0xFF800000, 0x7FC00000} do
+		buffer.writeu32(floatBytes, 0, bits)
+		assert(not pcall(Codecs.f32.Read, floatBytes, 0))
+	end
 
 	const malformed = buffer.create(1)
 	buffer.writeu8(malformed, 0, 255)

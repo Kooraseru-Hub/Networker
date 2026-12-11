@@ -9,6 +9,17 @@ type Key = Values.Key
 
 type Codec = ValidateCodec.Codec
 type Schema = { [string]: Codec }
+type Registries = {
+	read ByKind: { [string]: Codec },
+	read ByTag: { [number]: Codec },
+}
+
+type Field = {
+	read Name: string,
+	read Measure: (Value) -> number,
+	read Write: (buffer, number, Value) -> number,
+	read Read: (buffer, number) -> (Value, number),
+}
 
 export type Serializer = {
 	read Encode: (Value) -> buffer,
@@ -19,13 +30,20 @@ const MAX_BYTES = 65535
 const MAX_DEPTH = 16
 const MAX_ENTRIES = 4096
 
---- Constructs a serializer from the installed codecs and optional named schema.
-return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
+const registries: { [{ [string]: Codec }]: Registries } = setmetatable({}, { __mode = "k" })
+
+--- Validates dynamic codec identities and shares lookups for immutable inventories.
+local function getRegistries(codecs: { [string]: Codec }): Registries
+	const cached = registries[codecs]
+	if cached then return cached end
+
+	local cacheable = table.isfrozen(codecs) and getmetatable(codecs) == nil
 	const byKind: { [string]: Codec } = {}
 	const byTag: { [number]: Codec } = {}
 
 	-- Build unambiguous runtime-kind and wire-tag lookups from installed codecs.
 	for name, codec in codecs do
+		cacheable = cacheable and table.isfrozen(codec) and getmetatable(codec) == nil
 		const kind, tag = codec.Kind, codec.Tag
 		if kind == nil or tag == nil then
 			continue
@@ -38,19 +56,94 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 		byKind[kind], byTag[tag] = codec, codec
 	end
 
-	-- Canonicalize schema fields once so both peers use the same field order.
-	const fields: { string } = {}
+	-- Publish only fully validated lookup tables.
+	const result: Registries = {
+		ByKind = table.freeze(byKind),
+		ByTag = table.freeze(byTag),
+	}
+	if cacheable then registries[codecs] = result end
+	return result
+end
 
-	-- Sort named fields so independently initialized peers encode them in the same order.
-	if schema then
-		for name in schema do
-			table.insert(fields, name)
-		end
-		table.sort(fields)
+--- Allocates an output buffer after checking the common codec size bound.
+local function allocate(size: number): buffer
+	if size < 0 or size > MAX_BYTES or size % 1 ~= 0 then error("Invalid encoded payload size", 2) end
+	return buffer.create(size)
+end
+
+--- Pre-resolves stable field functions and keeps method lookup live for custom mutable codecs.
+local function compileField(name: string, codec: Codec): Field
+	if table.isfrozen(codec) and getmetatable(codec) == nil then
+		return { Name = name, Measure = codec.Measure, Write = codec.Write, Read = codec.Read }
+	end
+	return {
+		Name = name,
+		Measure = function(value: Value): number
+			return codec.Measure(value)
+		end,
+		Write = function(data: buffer, offset: number, value: Value): number
+			return codec.Write(data, offset, value)
+		end,
+		Read = function(data: buffer, offset: number): (Value, number)
+			return codec.Read(data, offset)
+		end,
+	}
+end
+
+--- Builds the named-payload path with canonical field order and a snapshot of schema membership.
+local function createNamed(schema: Schema): Serializer
+	const names: { string } = {}
+	for name in schema do
+		table.insert(names, name)
+	end
+	table.sort(names)
+
+	const namedSchema = table.freeze(table.clone(schema))
+	const fields: { Field } = {}
+	for index, name in names do
+		fields[index] = compileField(name, namedSchema[name])
 	end
 
-	-- Snapshot the schema so later caller mutations cannot change the active codec layout.
-	const namedSchema = if schema then table.freeze(table.clone(schema)) else nil
+	--- Validates fields before allocating and writes them in the same order used by the decoder.
+	local function encode(value: Value): buffer
+		if type(value) ~= "table" then error("Expected a named payload table", 2) end
+		for key in value do
+			if type(key) ~= "string" or not namedSchema[key] then error(`Unexpected schema field {key}`, 2) end
+		end
+
+		local size = 0
+		for _, field in fields do
+			size += field.Measure(value[field.Name])
+		end
+
+		const data = allocate(size)
+		local offset = 0
+		for _, field in fields do
+			offset = field.Write(data, offset, value[field.Name])
+		end
+		if offset ~= size then error("Codec measurement mismatch", 2) end
+		return data
+	end
+
+	--- Reads canonical fields and rejects oversized packets and trailing bytes.
+	local function decode(data: buffer): Value
+		const size = buffer.len(data)
+		if size > MAX_BYTES then error("Payload exceeds size limit", 2) end
+		const entries: { [Key]: Value } = {}
+		local offset = 0
+		for _, field in fields do
+			entries[field.Name], offset = field.Read(data, offset)
+		end
+		if offset ~= size then error("Invalid payload length", 2) end
+		return entries
+	end
+
+	return table.freeze({ Encode = encode, Decode = decode })
+end
+
+--- Builds the tagged-payload path from the validated codec lookups.
+local function createDynamic(lookup: Registries): Serializer
+	const byKind, byTag = lookup.ByKind, lookup.ByTag
 
 	--- Measures supported values while enforcing a bounded recursion and packet size.
 	local function measure(value: Value, depth: number): number
@@ -77,8 +170,9 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 		end
 
 		-- Scalar values use the installed codec selected by their runtime kind.
-		const codec = byKind[typeof(value)]
-		if not codec then error(`Unsupported dynamic type: {typeof(value)}`, 2) end
+		const kind = typeof(value)
+		const codec = byKind[kind]
+		if not codec then error(`Unsupported dynamic type: {kind}`, 2) end
 		return 1 + codec.Measure(value)
 	end
 
@@ -120,6 +214,17 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 		return codec.Write(data, offset + 1, value)
 	end
 
+	--- Reads a key through the installed scalar tag, including custom codecs that return keys.
+	local function readKey(data: buffer, offset: number): (Key, number)
+		const tag = buffer.readu8(data, offset)
+		if tag <= 1 then error("Invalid table key", 2) end
+		const codec = byTag[tag]
+		if not codec then error(`Unknown dynamic codec tag {tag}`, 2) end
+		const key, nextOffset = codec.Read(data, offset + 1)
+		if type(key) ~= "string" and type(key) ~= "number" then error("Invalid table key", 2) end
+		return key, nextOffset
+	end
+
 	--- Reads one dynamic value; bounds violations fail before user callbacks run.
 	local function read(data: buffer, offset: number, depth: number): (Value, number)
 		if depth > MAX_DEPTH then error("Maximum nesting depth exceeded", 2) end
@@ -133,11 +238,12 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 			if count > MAX_ENTRIES then error("Too many table entries", 2) end
 			offset += 2
 			const entries: { [Key]: Value } = {}
+			const childDepth = depth + 1
+			if count > 0 and childDepth > MAX_DEPTH then error("Maximum nesting depth exceeded", 2) end
 			for _ = 1, count do
-				const key, nextOffset = read(data, offset, depth + 1)
-				if type(key) ~= "string" and type(key) ~= "number" then error("Invalid table key", 2) end
+				const key, nextOffset = readKey(data, offset)
 				if entries[key] ~= nil then error("Duplicate table key", 2) end
-				const value, endOffset = read(data, nextOffset, depth + 1)
+				const value, endOffset = read(data, nextOffset, childDepth)
 				if value == nil then error("Invalid nil table entry", 2) end
 				entries[key], offset = value, endOffset
 			end
@@ -150,66 +256,47 @@ return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
 		return codec.Read(data, offset)
 	end
 
-	--- Encodes a value into a precisely sized buffer.
+	--- Encodes tagged tables recursively and resolves a root scalar's codec once.
 	local function encode(value: Value): buffer
-		local size = 0
+		if value == nil then return buffer.create(1) end
 
-		-- Measure and validate the payload before allocating the output buffer.
-		if namedSchema then
-			if type(value) ~= "table" then error("Expected a named payload table", 2) end
-			const entries = value
-			for key in entries do
-				if type(key) ~= "string" or not namedSchema[key] then error(`Unexpected schema field {key}`, 2) end
-			end
-			for _, key in fields do
-				size += namedSchema[key].Measure(entries[key])
-			end
-		else
-			size = measure(value, 0)
+		-- Measure and bound the entire table before allocating or writing any bytes.
+		if type(value) == "table" then
+			const size = measure(value, 0)
+			const data = allocate(size)
+			if write(data, 0, value) ~= size then error("Codec measurement mismatch", 2) end
+			return data
 		end
 
-		-- Allocate exactly the measured size, then write fields in canonical order or use dynamic encoding.
-		if size < 0 or size > MAX_BYTES or size % 1 ~= 0 then error("Invalid encoded payload size", 2) end
-		const data = buffer.create(size)
-		local offset = 0
-
-		-- Explicit schemas omit dynamic tags and field names.
-		if namedSchema then
-			if type(value) ~= "table" then error("Expected a named payload table", 2) end
-			const entries = value
-			for _, key in fields do
-				offset = namedSchema[key].Write(data, offset, entries[key])
-			end
-		else
-			offset = write(data, 0, value)
-		end
-
-		-- Require codecs to write exactly the number of bytes they measured.
-		if offset ~= size then error("Codec measurement mismatch", 2) end
+		-- Scalar payloads carry a single tag followed by their codec bytes.
+		const kind = typeof(value)
+		const codec = byKind[kind]
+		if not codec then error(`Unsupported dynamic type: {kind}`, 2) end
+		const size = 1 + codec.Measure(value)
+		const data = allocate(size)
+		-- Read the tag after measurement so mutable custom codecs retain their call order.
+		const tag = codec.Tag
+		if tag == nil then error("Missing dynamic codec tag", 2) end
+		buffer.writeu8(data, 0, tag)
+		if codec.Write(data, 1, value) ~= size then error("Codec measurement mismatch", 2) end
 		return data
 	end
 
-	--- Decodes exactly one complete payload, rejecting trailing data.
+	--- Decodes exactly one tagged payload within the packet size limit.
 	local function decode(data: buffer): Value
-		if buffer.len(data) > MAX_BYTES then error("Payload exceeds size limit", 2) end
-		local value: Value
-		local offset = 0
-
-		-- Decode using the same field order and codec selection as the encoder.
-		if namedSchema then
-			const entries: { [Key]: Value } = {}
-			for _, key in fields do
-				entries[key], offset = namedSchema[key].Read(data, offset)
-			end
-			value = entries
-		else
-			value, offset = read(data, 0, 0)
-		end
-
-		-- Reject trailing bytes so each buffer contains exactly one payload.
-		if offset ~= buffer.len(data) then error("Invalid payload length", 2) end
+		const size = buffer.len(data)
+		if size > MAX_BYTES then error("Payload exceeds size limit", 2) end
+		const value, offset = read(data, 0, 0)
+		if offset ~= size then error("Invalid payload length", 2) end
 		return value
 	end
 
 	return table.freeze({ Encode = encode, Decode = decode })
+end
+
+--- Validates the installed codecs even when the serializer uses a named schema.
+return function(codecs: { [string]: Codec }, schema: Schema?): Serializer
+	const lookup = getRegistries(codecs)
+	if schema then return createNamed(schema) end
+	return createDynamic(lookup)
 end

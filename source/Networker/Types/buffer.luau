@@ -9,17 +9,20 @@ return table.freeze({
 	Tag = 7,
 
 	Measure = function(value: Value): number
-		if type(value) ~= "buffer" or buffer.len(value) > 65535 then
-			error("Expected a buffer of at most 65535 bytes", 2)
-		end
-		return 2 + buffer.len(value)
-	end,
-
-	Write = function(data: buffer, offset: number, value: Value): number
-		if type(value) ~= "buffer" or buffer.len(value) > 65535 then
+		if type(value) ~= "buffer" then
 			error("Expected a buffer of at most 65535 bytes", 2)
 		end
 		const length = buffer.len(value)
+		if length > 65535 then error("Expected a buffer of at most 65535 bytes", 2) end
+		return 2 + length
+	end,
+
+	Write = function(data: buffer, offset: number, value: Value): number
+		if type(value) ~= "buffer" then
+			error("Expected a buffer of at most 65535 bytes", 2)
+		end
+		const length = buffer.len(value)
+		if length > 65535 then error("Expected a buffer of at most 65535 bytes", 2) end
 		buffer.writeu16(data, offset, length)
 		buffer.copy(data, offset + 2, value)
 		return offset + 2 + length

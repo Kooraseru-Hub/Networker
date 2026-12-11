@@ -37,7 +37,8 @@ type Lane = {
 
 const server = RunService:IsServer()
 const lanes: { [string]: Lane } = {}
-const endpoints: { [string]: Endpoint } = {}
+const reliableEndpoints: { [string]: Endpoint } = {}
+const unreliableEndpoints: { [string]: Endpoint } = {}
 
 --- Resolves a transport lane only when a corresponding endpoint is constructed.
 local function getLane(reliable: boolean): Lane
@@ -123,67 +124,79 @@ local function bindTransport(remote: Remote, name: string)
 	}
 end
 
+--- Rejects SendAll outside the server realm.
+local function rejectSendAll(): ()
+	error("SendAll is server-only", 2)
+end
+
+--- Rejects SendExcept outside the server realm.
+local function rejectSendExcept(): ()
+	error("SendExcept is server-only", 2)
+end
+
+--- Rejects SendList outside the server realm.
+local function rejectSendList(): ()
+	error("SendList is server-only", 2)
+end
+
 --- Constructs an endpoint with a single serializer and the requested delivery guarantee.
 return function(reliable: boolean, name: string, configuration: Configuration?): Endpoint
-	if #name == 0 or #name > 128 then error("Expected an endpoint name of 1–128 bytes", 2) end
-	const identity = `{reliable}/{name}`
-	if endpoints[identity] then error(`Endpoint "{name}" is already declared`, 2) end
+	const nameLength = #name
+	if nameLength == 0 or nameLength > 128 then error("Expected an endpoint name of 1–128 bytes", 2) end
+	const endpoints = if reliable then reliableEndpoints else unreliableEndpoints
+	if endpoints[name] then error(`Endpoint "{name}" is already declared`, 2) end
 
 	const serializer = CreateSerializer(Codecs, if configuration then configuration.Schema else nil)
 	const lane = getLane(reliable)
 	const remote = lane.Remote
 
-	-- Bind concrete engine methods once; no class checks in the send path.
 	const transport = bindTransport(remote, name)
 	const callbacks: { [Connection]: (Player | Value, Value?) -> () } = {}
+	const budget = 900 - nameLength
 
-	--- Serializes one payload, enforcing a conservative unreliable payload budget.
+	--- Serializes one payload and enforces the unreliable byte budget.
 	local function encode(payload: Value): buffer
 		const data = serializer.Encode(payload)
-		if not reliable and buffer.len(data) + #name > 900 then
+		if not reliable and buffer.len(data) > budget then
 			error("Unreliable payload exceeds Networker's conservative byte budget", 2)
 		end
 		return data
 	end
 
-	--- Delivers validated payloads asynchronously to independent subscribers.
+	--- Delivers decoded payloads asynchronously with the existing callback arguments.
 	lane.Receivers[name] = function(player: Player?, payload: buffer)
 		if next(callbacks) == nil then return end
-		if not reliable and buffer.len(payload) + #name > 900 then return end
+		if not reliable and buffer.len(payload) > budget then return end
 		const ok, value = pcall(serializer.Decode, payload)
 		if not ok then return end
 
+		const first = player or value
+		const second = if player then value else nil
 		for _, callback in callbacks do
-			if player then
-				task.spawn(callback, player, value)
-			else
-				task.spawn(callback, value, nil)
-			end
+			task.spawn(callback, first, second)
 		end
 	end
 
-	--- Sends from the client to the server, or from the server to a specific player.
-	local function send(_: Endpoint, first: Player | Value, second: Value): ()
-		if server then
+	--- Sends from the client or server using the realm-specific payload arguments.
+	const send = if server
+		then function(_: Endpoint, first: Player | Value, second: Value): ()
 			if type(first) == "table" or typeof(first) ~= "Instance" or not first:IsA("Player") then
 				error("Server Send requires a Player followed by the payload", 2)
 			end
 			transport.ToClient(first, encode(second))
-		else
+		end
+		else function(_: Endpoint, first: Player | Value): ()
 			if typeof(first) == "Instance" then error("Cannot encode an Instance", 2) end
 			transport.ToServer(encode(first))
 		end
-	end
 
 	--- Broadcasts one encoded payload to every connected player.
 	local function sendAll(_: Endpoint, payload: Value): ()
-		if not server then error("SendAll is server-only", 2) end
 		transport.ToAll(encode(payload))
 	end
 
 	--- Sends one encoded payload to all players except the specified player.
 	local function sendExcept(_: Endpoint, player: Player, payload: Value): ()
-		if not server then error("SendExcept is server-only", 2) end
 		const data = encode(payload)
 		for _, recipient in Players:GetPlayers() do
 			if recipient ~= player then transport.ToClient(recipient, data) end
@@ -192,19 +205,20 @@ return function(reliable: boolean, name: string, configuration: Configuration?):
 
 	--- Sends one encoded payload to the supplied list of players.
 	local function sendList(_: Endpoint, players: { Player }, payload: Value): ()
-		if not server then error("SendList is server-only", 2) end
 		const data = encode(payload)
 		for _, player in players do
 			transport.ToClient(player, data)
 		end
 	end
 
+	local function disconnect(connection: Connection): ()
+		callbacks[connection] = nil
+	end
+
 	--- Subscribes a callback and returns an independently disconnectable handle.
 	local function connect(_: Endpoint, callback: (Player | Value, Value?) -> ()): Connection
 		const connection: Connection = table.freeze({
-			Disconnect = function(self: Connection)
-				callbacks[self] = nil
-			end,
+			Disconnect = disconnect,
 		})
 		callbacks[connection] = callback
 		return connection
@@ -212,11 +226,11 @@ return function(reliable: boolean, name: string, configuration: Configuration?):
 
 	const endpoint: Endpoint = table.freeze({
 		Send = send,
-		SendAll = sendAll,
-		SendExcept = sendExcept,
-		SendList = sendList,
+		SendAll = if server then sendAll else rejectSendAll,
+		SendExcept = if server then sendExcept else rejectSendExcept,
+		SendList = if server then sendList else rejectSendList,
 		Connect = connect,
 	})
-	endpoints[identity] = endpoint
+	endpoints[name] = endpoint
 	return endpoint
 end
