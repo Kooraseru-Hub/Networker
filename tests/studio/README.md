@@ -228,3 +228,11 @@ with the report. The collector and attachment reader use the same 8 MiB
 limit accepted by the shared validator. If the launcher observes Studio
 exiting before completion, it reports the last complete record count and
 partial-frame progress without changing the original log.
+
+To refine a capacity bracket, use `/benchmark studio prepare source LOW HIGH`.
+For example, `/benchmark studio prepare source 960 1920` tests 960, 1,280,
+1,600, and 1,920 messages/s for the same library inventory. Use the last
+passing and first failing tested points to narrow the next bracket. An
+unqualified point means the run did not establish either outcome at that rate.
+Changing bounds produces a distinct fixture, so the repeatability command
+requires repeated playtests within one bracket.

@@ -66,7 +66,15 @@ function identity(env, directory) {
         throw Error("Expected between 1 and 8 Studio trials");
     const cases = libraries.map(id => ({id, trials, samples, unit:"us"}));
     const {burstMessages, mixedLoadRate, maxSendsPerFrame, drainSeconds, quietSeconds} = settings;
-    const loadRates = profile === "source" ? settings.sourceLoadRates : settings.loadRates;
+    const bounds = env.BENCHMARK_STUDIO_BOUNDS;
+    let loadRates = profile === "source" ? settings.sourceLoadRates : settings.loadRates;
+    if (bounds) {
+        const match = /^([1-9]\d{0,3}),([1-9]\d{0,3})$/.exec(bounds);
+        const [low,high] = match?.slice(1).map(Number) ?? [];
+        if (profile !== "source" || !match || high > 2000 || high - low < 3)
+            throw Error("Invalid source sweep bounds");
+        loadRates = Array.from({length:4}, (_,i)=>low+Math.floor((high-low)*i/3));
+    }
     const loadSeconds = profile === "source" ? settings.sourceLoadSeconds : settings.loadSeconds;
     return {version:1,schemaVersion,fixtureVersion,repository,pr,base,head,builder,scope,cases,
         execution:{...schedule(libraries, [repository, pr, base, head, builder].join("/"), trials),

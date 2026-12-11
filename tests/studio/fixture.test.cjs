@@ -96,6 +96,10 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.equal(accepted.execution.blocks.length,8);
         assert.deepEqual(accepted.execution.loadRates,[120,480,960,1920]);
         assert.equal(accepted.execution.loadSeconds,4);
+        const narrowed = transport(output,mock,{...env,BENCHMARK_STUDIO_PROFILE:"source",BENCHMARK_STUDIO_BOUNDS:"960,1920"},dir);
+        assert.deepEqual(narrowed.execution.loadRates,[960,1280,1600,1920]);
+        assert.notEqual(narrowed.fixture,accepted.fixture);
+        assert.throws(()=>transport(output,mock,{...env,BENCHMARK_STUDIO_BOUNDS:"960,1920"},dir),/bounds/);
         assert.match(fs.readFileSync(output,"utf8"),/NetworkerTransportDownstream/);
         assert.notEqual(accepted.fixture,manifest.fixture);
         const single = transport(output,mock,{...env,BENCHMARK_STUDIO_TRIALS:"1"},dir);

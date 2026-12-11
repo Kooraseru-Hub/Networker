@@ -51,6 +51,7 @@ jobs:
           BENCHMARK_HEAD: ${{ steps.request.outputs.head }}
           BENCHMARK_BUILDER: ${{ github.sha }}
           BENCHMARK_STUDIO_PROFILE: ${{ steps.request.outputs.profile }}
+          BENCHMARK_STUDIO_BOUNDS: ${{ steps.request.outputs.bounds }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin "refs/pull/$BENCHMARK_PR/head"

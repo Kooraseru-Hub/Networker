@@ -23,6 +23,12 @@ function request(body) {
     const text = body.replaceAll("\r\n","\n").trim();
     if (text === "/benchmark studio prepare") return {mode:"prepare"};
     if (text === "/benchmark studio prepare source") return {mode:"prepare",profile:"source"};
+    const search = /^\/benchmark studio prepare source ([1-9]\d{0,3}) ([1-9]\d{0,3})$/.exec(text);
+    if (search) {
+        const [low,high] = search.slice(1).map(Number);
+        check(high <= 2000 && high - low >= 3, "Expected increasing source sweep bounds, at least three apart and no higher than 2000");
+        return {mode:"prepare",profile:"source",bounds:low+","+high};
+    }
     const attachment = /^\/benchmark studio submit ([1-9]\d{0,15}) ([1-9]\d{0,15}) file\n+([^\n]+)$/.exec(text);
     if (attachment) {
         const run = Number(attachment[1]), artifact = Number(attachment[2]);
@@ -277,7 +283,7 @@ async function main(env, mode) {
     if (mode==="resolve") {
         if (auth.request.mode==="submit") bindArtifact(auth,env.CI_DEFAULT_BRANCH,gh);
         const values={mode:auth.request.mode,pr:auth.pr,base:auth.base,head:auth.head,
-            run:auth.request.run??"",artifact:auth.request.artifact??"",profile:auth.request.profile??"pr",
+            run:auth.request.run??"",artifact:auth.request.artifact??"",profile:auth.request.profile??"pr",bounds:auth.request.bounds??"",
             fixture:fixtureName(auth.pr,auth.head,auth.attempt)};
         await fs.appendFile(env.GITHUB_OUTPUT,Object.entries(values).map(([key,value])=>key+"="+value+"\n").join(""));
     } else if (auth.request.mode==="submit" && mode==="validate") await validate(auth,env);

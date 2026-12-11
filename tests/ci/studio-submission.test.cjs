@@ -31,6 +31,10 @@ test("accepts only one bounded prepare or submit command",()=>{
     assert.deepEqual(request("/benchmark studio prepare"),{mode:"prepare"});
     assert.deepEqual(request("/benchmark studio prepare source"),{mode:"prepare",profile:"source"});
     assert.throws(()=>request("/benchmark studio prepare arbitrary"),/Use/);
+    assert.deepEqual(request("/benchmark studio prepare source 960 1920"),
+        {mode:"prepare",profile:"source",bounds:"960,1920"});
+    assert.throws(()=>request("/benchmark studio prepare source 120 121"),/bounds/);
+    assert.throws(()=>request("/benchmark studio prepare source 120 2001"),/bounds/);
     assert.deepEqual(request(body),{mode:"submit",run:100,artifact:300,raw:"RAW STUDIO LOG"});
     for(const input of ["hello","/benchmark studio submit 1 2\nraw",body+"\nextra",
         body.replace("100","9007199254740999"),body.replace("RAW","x".repeat(62100))]) assert.throws(()=>request(input));
