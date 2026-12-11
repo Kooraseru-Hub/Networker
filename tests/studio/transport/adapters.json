@@ -64,6 +64,16 @@
     "mixed": true,
     "unreliable": true
   },
+  "NetworkerBaseSchema": {
+    "module": "Networker",
+    "mixed": true,
+    "unreliable": false
+  },
+  "NetworkerCandidateSchema": {
+    "module": "Networker",
+    "mixed": true,
+    "unreliable": false
+  },
   "Packet": {
     "module": "Packet",
     "mixed": true,
