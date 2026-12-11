@@ -6,12 +6,12 @@
   },
   "Blink": {
     "module": "Generated",
-    "mixed": false,
+    "mixed": true,
     "unreliable": false
   },
   "BlinkBlox": {
     "module": "Generated",
-    "mixed": false,
+    "mixed": true,
     "unreliable": false
   },
   "BridgeNet2": {
@@ -51,7 +51,7 @@
   },
   "Netty": {
     "module": "Netty",
-    "mixed": false,
+    "mixed": true,
     "unreliable": false
   },
   "NetworkerBase": {
@@ -66,7 +66,7 @@
   },
   "Packet": {
     "module": "Packet",
-    "mixed": false,
+    "mixed": true,
     "unreliable": false
   },
   "QuickNet": {
@@ -96,17 +96,17 @@
   },
   "RoExpress": {
     "module": "RoExpress",
-    "mixed": false,
+    "mixed": true,
     "unreliable": false
   },
   "Satset": {
     "module": "Satset",
-    "mixed": false,
+    "mixed": true,
     "unreliable": false
   },
   "VirtualNet": {
     "module": "VirtualNet",
-    "mixed": false,
+    "mixed": true,
     "unreliable": false
   },
   "Warp": {
@@ -116,7 +116,7 @@
   },
   "Zap": {
     "module": "Generated",
-    "mixed": false,
+    "mixed": true,
     "unreliable": false
   }
 }

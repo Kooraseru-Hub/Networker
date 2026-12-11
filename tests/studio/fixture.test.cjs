@@ -91,7 +91,7 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.match(xml, /NETWORKER_TRANSPORT_CHUNK/);
         const adapterIndex = require("./transport/adapters.json");
         assert.deepEqual(Object.keys(adapterIndex).sort(),manifest.cases.map(row=>row.id).sort());
-        assert.deepEqual(manifest.execution.mixed,manifest.cases.map(row=>row.id).filter(id=>adapterIndex[id].mixed));
+        assert.deepEqual(manifest.execution.mixed,manifest.cases.map(row=>row.id));
         for (const name of new Set(Object.values(adapterIndex).map(row=>row.module)))
             assert.ok(xml.includes('<string name="Name">'+name+'</string>'));
         assert.match(xml, /<string name="Name">TransportAdapterContext<\/string>/);

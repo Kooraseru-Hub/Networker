@@ -4,19 +4,17 @@ local Types = require(script.Parent.Parent.TransportAdapterTypes)
 const RunService = game:GetService("RunService")
 
 return function(context: Types.Context): Types.Wire
-	const name = context.name
-	const provider = context.provider
-	const network = provider(name)
+	const network = context.provider(context.name)
+	const ping = if context.mixed then network.MixedPing else network.Ping
+	const pong = if context.mixed then network.MixedPong else network.Pong
 	if RunService:IsServer() then
 		return {
-			Send = function(player, value) network.Pong.Fire(assert(player), value) end,
-			Listen = function(callback) network.Ping.On(callback) end,
+			Send = function(player, value) pong.Fire(assert(player), context.makeValue(value)) end,
+			Listen = function(callback) ping.On(context.onServer(callback)) end,
 		}
 	end
 	return {
-		Send = function(_, value) network.Ping.Fire(value) end,
-		Listen = function(callback)
-			network.Pong.On(function(value: number) callback(nil, value) end)
-		end,
+		Send = function(_, value) ping.Fire(context.makeValue(value)) end,
+		Listen = function(callback) pong.On(context.onClient(callback)) end,
 	}
 end

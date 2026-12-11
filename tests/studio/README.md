@@ -310,3 +310,12 @@ Adding a new lane to an existing library requires changing its adapter and
 capability declaration, not Driver.luau. The common payload generation and
 validation stay in AdapterContext.luau. Modules are loaded lazily so the native
 startup interference probe does not initialize all competitors prematurely.
+
+All pinned transport subjects now declare a mixed-record lane. Satset and
+RoExpress use their native length-prefixed binary string fields for the byte
+payload because their pinned schema APIs lack a native buffer type; the
+adapter restores the buffer before complete payload validation. Packet uses
+its native dynamic codec for the buffer field. This conversion and validation
+cost remains inside the measured end-to-end path. These declarations describe
+attempted workloads, not proof that every adapter can deliver a 4 KiB record;
+failed or unavailable lanes must remain visible in the evidence.

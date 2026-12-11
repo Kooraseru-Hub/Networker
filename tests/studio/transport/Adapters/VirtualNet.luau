@@ -4,21 +4,18 @@ local Types = require(script.Parent.Parent.TransportAdapterTypes)
 const RunService = game:GetService("RunService")
 
 return function(context: Types.Context): Types.Wire
-	const name = context.name
-	const endpointName = context.endpointName
-	const provider = context.provider
-	const library = provider(name)
-	const packet = library.packet(endpointName, "u32", {lane = "reliable"})
+	const library = context.provider(context.name)
+	const schema = if context.mixed then {sequence = "u32", label = "string", active = "bool",
+		position = "vec3", data = "buffer"} else "u32"
+	const packet = library.packet(context.adapterName, schema, {lane = "reliable"})
 	if RunService:IsServer() then
 		return {
-			Send = function(player, value) packet.send(assert(player), value) end,
-			Listen = function(callback) packet.on(callback) end,
+			Send = function(player, value) packet.send(assert(player), context.makeValue(value)) end,
+			Listen = function(callback) packet.on(context.onServer(callback)) end,
 		}
 	end
 	return {
-		Send = function(_, value) packet.send(value) end,
-		Listen = function(callback)
-			packet.on(function(value: number) callback(nil, value) end)
-		end,
+		Send = function(_, value) packet.send(context.makeValue(value)) end,
+		Listen = function(callback) packet.on(context.onClient(callback)) end,
 	}
 end

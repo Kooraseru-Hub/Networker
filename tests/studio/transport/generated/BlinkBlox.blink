@@ -3,3 +3,6 @@ option ClientOutput = "./BlinkBloxClient.luau"
 option RemoteScope = "NetworkerBenchmarkBlinkBlox"
 event Ping { From: Client, Type: Reliable, Call: ManyAsync, Data: u32 }
 event Pong { From: Server, Type: Reliable, Call: ManyAsync, Data: u32 }
+struct MixedRecord { sequence: u32, label: string, active: boolean, position: vector, data: buffer }
+event MixedPing { From: Client, Type: Reliable, Call: ManyAsync, Data: MixedRecord }
+event MixedPong { From: Server, Type: Reliable, Call: ManyAsync, Data: MixedRecord }
