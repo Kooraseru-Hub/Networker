@@ -96,6 +96,11 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.equal(accepted.execution.blocks.length,8);
         assert.deepEqual(accepted.execution.loadRates,[120,480,960,1920]);
         assert.equal(accepted.execution.loadSeconds,4);
+        const fanout = fs.readFileSync(path.join(dir,"Fanout.rbxlx"),"utf8");
+        const fanoutManifest = JSON.parse(fs.readFileSync(path.join(dir,"Fanout.rbxlx.json"),"utf8"));
+        assert.equal(fanoutManifest.placeSha256,createHash("sha256").update(fanout).digest("hex"));
+        assert.match(fanout,/NETWORKER_FANOUT_COMPLETE/);
+        assert.doesNotMatch(fanout,/UNCOMMITTED_SOURCE/);
         const narrowed = transport(output,mock,{...env,BENCHMARK_STUDIO_PROFILE:"source",BENCHMARK_STUDIO_BOUNDS:"960,1920"},dir);
         assert.deepEqual(narrowed.execution.loadRates,[960,1280,1600,1920]);
         assert.notEqual(narrowed.fixture,accepted.fixture);
@@ -483,4 +488,20 @@ test("interrupted Studio collection reports progress and preserves the input log
             /Studio exited.*Incomplete Studio evidence:.*0 complete records, 1 chunks/);
         assert.equal(fs.readFileSync(file,"utf8"),log);
     } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test("fanout evidence binds all three modes to the same four-client session", () => {
+    const {parse} = require("./fanout-results.cjs");
+    const fixture = "f".repeat(64), session = "11111111-2222-3333-4444-555555555555";
+    const rows = ["broadcast","personalized","concurrent"].flatMap((workload,i)=>
+        ["RobloxRemoteEvent","NetworkerBase","NetworkerCandidate"].map((library,j)=>({
+            workload,library,block:3*i+j+1,fixture,session,engine:"0.750.0.1",clients:4,plannedPerClient:480,
+            received:[480,470,480,480],duplicates:[0,1,0,0],serverCalls:[480,1920,0][i],
+            offerSeconds:2,serverMaxFrameSeconds:0.02,
+        })));
+    const log = input => [...input.map(row=>"NETWORKER_FANOUT "+JSON.stringify(row)),
+        "NETWORKER_FANOUT_COMPLETE "+session].join("\n");
+    assert.deepEqual(parse(log(rows),{fixture}).rows,rows);
+    assert.throws(()=>parse(log(rows.slice(0,8)),{fixture}),/Incomplete/);
+    assert.throws(()=>parse(log([{...rows[0],received:[481,480,480,480]},...rows.slice(1)]),{fixture}),/Invalid/);
 });

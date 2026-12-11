@@ -147,7 +147,23 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
         fs.mkdirSync(path.dirname(output), {recursive:true});
         fs.writeFileSync(output,place);
         fs.writeFileSync(output + ".json",JSON.stringify(manifest,null,2) + "\n");
-        for (const tool of ["studio-log.cjs", "transport-results.cjs", "session-summary.cjs", "studio-playtest.luau"])
+        if (manifest.execution.profile === "source") {
+            const fanoutSource = fs.readFileSync(path.join(__dirname,"transport","Fanout.luau"),"utf8");
+            const fanout = source("TransportBenchmark",fanoutSource);
+            const subjects = instance("NetworkerBase",moduleTree(readModules(manifest.base,directory))) +
+                instance("NetworkerCandidate",moduleTree(readModules(manifest.head,directory)));
+            const fixture = hash(JSON.stringify({base:manifest.base,head:manifest.head,builder:manifest.builder}) +
+                workspace + players + lighting + subjects + fanout + server + client);
+            const fanoutStorage = container("ReplicatedStorage","ReplicatedStorage",subjects +
+                source("FanoutIdentity","return "+JSON.stringify(fixture)) + container("Folder","NetworkerTests",fanout));
+            const fanoutPlace = '<roblox version="4"><External>null</External><External>nil</External>' +
+                workspace + players + lighting + fanoutStorage + server + client + "</roblox>";
+            const fanoutPath = path.join(path.dirname(output),"Fanout.rbxlx");
+            fs.writeFileSync(fanoutPath,fanoutPlace);
+            fs.writeFileSync(fanoutPath+".json",JSON.stringify({fixture,base:manifest.base,head:manifest.head,
+                builder:manifest.builder,placeSha256:hash(fanoutPlace)},null,2)+"\n");
+        }
+        for (const tool of ["studio-log.cjs", "transport-results.cjs", "session-summary.cjs", "fanout-results.cjs", "studio-playtest.luau"])
             fs.copyFileSync(path.join(__dirname,tool),path.join(path.dirname(output),tool));
         return manifest;
     } finally {

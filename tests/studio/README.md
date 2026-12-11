@@ -242,3 +242,20 @@ the coarse sweep finds a passing rate followed by a failing rate. A midpoint
 that cannot offer enough traffic ends refinement without treating under-offer
 as saturation. The report lists these adaptive probes by block because
 different adapters and playtests may select different rates.
+
+### Four-client scaling fixture
+
+A source-profile artifact also contains `Fanout.rbxlx`. Open it in Studio
+and start **Server & Clients** with exactly four clients. It runs three
+reliable workloads for native RemoteEvent and both Networker revisions:
+one broadcast to all clients, individually addressed updates with distinct
+sequence ranges, and concurrent client-to-server sends. Each window offers
+four messages per sender frame for 120 frames. The report retains per-peer
+delivery and duplicates through a fixed two-second drain, server API calls,
+and elapsed wall time. Rates are tied to the observed frame cadence.
+
+Export or retain the **Server** log and run
+`node fanout-results.cjs Fanout.rbxlx.json server.log`. The reader requires
+the exact fixture identity and nine ordered blocks followed by completion.
+This is a separate local evidence report. The single-client submission
+command continues to accept only its original fixture format.
