@@ -178,3 +178,176 @@ validator. Missing, duplicate, malformed or corrupted frames are rejected;
 no measurements are synthesized. The submission format remains the original
 NETWORKER_TRANSPORT JSON rows. Historical unframed logs remain supported.
 The checksum detects accidental corruption; it is not authentication.
+
+### Methodology 7
+
+Reviewers can prepare the longer fixture with `/benchmark studio prepare source` on an open same-repository PR. The
+trusted builder still reads the exact pair and its own accepted benchmark
+definitions. The default PR profile retains two blocks and two-second sweeps.
+The source profile offers 120, 480, 960, and 1,920 messages/s for four seconds
+per rate, with eight blocks by default. The collector gives this longer profile
+three hours by default. Both profiles retain the same common 21-competitor
+numeric inventory. The mixed lanes use Networker source, candidate, and the
+native RemoteEvent where the fixture can deliver and validate identical fields.
+Other libraries remain unavailable in those lanes.
+
+The sweep reports actual submissions and distinct deliveries, first and last
+echo times, and bounded drain. It times selected messages already in the load
+stream for sampled RTT, keeping the number of missing probe echoes visible.
+The loaded frame and heap values describe the client runtime, including
+fixture work. The traffic table shows coarse Studio engine rate estimates
+before and during the window. They include other traffic, can lag the offered
+workload, and are separate from serialized codec bytes. Compare actual
+delivered rates when interpreting these readings.
+
+The source profile also measures one-way server-to-client mixed records.
+The client counts distinct, fully validated deliveries through drain without
+echoing them. Server send-call wall time and maximum frame time are measured
+on the server. Client frame and drain observations are measured on the client.
+Neither clock is used to infer time of flight. The fixture is single-client.
+It does not measure multi-client fan-out or per-player routing scalability,
+and cannot attribute deferred flush, decoder, or allocator work by adapter.
+
+The source report shows the last consecutive tested rate that satisfies all
+block budgets and identifies the next failed or unqualified point. A run must
+offer at least 95% of planned messages per block to qualify. A passing block
+delivers at least 99% in-window and all by drain, returns every sampled RTT
+within 100 ms, records no duplicates, and stays within 50 ms maximum client
+frame time. A separate recovery lane repeats 120 messages/s after the highest
+offered rate and reports its own delivery, latency, and frame observations. Passing the highest tested rate is a lower bound. The paired
+Open Cloud codec suite separately reports encode, decode, and bytes for
+single-scalar records, dense booleans, and seeded variable-length strings.
+
+For repeatability, restart Studio from the same fixture and retain a separate
+log for each playtest. Compare two or more collected exports with
+`node session-summary.cjs Transport.rbxlx.json evidence-a.txt evidence-b.txt`.
+The command checks exact fixture and engine identity, rejects duplicate
+sessions, and summarizes direction across complete paired sessions without
+pooling individual RTT samples. Preserve the original logs and the manifest
+with the report. The collector and attachment reader use the same 8 MiB
+limit accepted by the shared validator. If the launcher observes Studio
+exiting before completion, it reports the last complete record count and
+partial-frame progress without changing the original log.
+
+To refine a capacity bracket, use `/benchmark studio prepare source LOW HIGH`.
+For example, `/benchmark studio prepare source 960 1920` tests 960, 1,280,
+1,600, and 1,920 messages/s for the same library inventory. Use the last
+passing and first failing tested points to narrow the next bracket. An
+unqualified point means the run did not establish either outcome at that rate.
+Changing bounds produces a distinct fixture, so the repeatability command
+requires repeated playtests within one bracket.
+
+Source fixtures also run up to three midpoint probes per reliable block when
+the coarse sweep finds a passing rate followed by a failing rate. A midpoint
+that cannot offer enough traffic ends refinement without treating under-offer
+as saturation. The report lists these adaptive probes by block because
+different adapters and playtests may select different rates.
+
+### Four-client scaling fixture
+
+A source-profile artifact also contains `Fanout.rbxlx`. Open it in Studio
+and start **Server & Clients** with exactly four clients. It runs five
+reliable workloads for native RemoteEvent and both Networker revisions:
+one broadcast to all clients, individually addressed updates with distinct
+sequence ranges, concurrent client-to-server sends, and broadcasts round-robin
+across 16 endpoints. Every event delivers the same checked entity record.
+The fifth workload compares native RemoteFunction round trips with explicit
+Networker event request/reply across four peers. Networker has no native
+request endpoint on these revisions, so the report describes an event
+request/reply protocol. Each peer attempts up to 16 requests sequentially and
+reports total elapsed time for completed requests. Each window offers
+four messages per sender frame for 120 frames. The report retains per-peer
+delivery and duplicates through a fixed two-second drain, server API calls,
+and elapsed wall time. Rates are tied to the observed frame cadence.
+
+Export or retain the **Server** log and run
+`node fanout-results.cjs Fanout.rbxlx.json server.log`. The reader requires
+the exact fixture identity and fifteen ordered blocks followed by completion.
+This is a separate local evidence report. The single-client submission
+command continues to accept only its original fixture format.
+
+The downstream lanes also record server send-call wall time, and Studio's
+MicroProfiler can show the `Networker benchmark: submit entity batch` scope.
+That scope includes payload creation and synchronous work in the send calls.
+Deferred flush, receiver decode/dispatch, and per-adapter allocation are
+outside its measurement boundary.
+
+### Expanded mixed-payload lanes and profiling
+
+Mixed-record eligibility is independent of unreliable delivery. The fixture
+adds Remo, Comm, Warp, BridgeNet2, RbxNet, FlameworkNetworking, NetRay,
+Red, Jolt, ByteNet, ByteNetMax, QuickNet, and BitNet through their reliable
+event paths. Schema-based adapters declare all five fields including the
+variable-sized buffer; Jolt uses its normal dynamic serialization. The
+receiver validates the complete record. Libraries outside the mixed inventory
+retain their common numeric benchmark coverage. Studio runtime validation
+is required before claiming successful mixed-record delivery.
+
+The optional `FanoutProfiled.rbxlx` fixture adds separate MicroProfiler scopes for Networker encode,
+protected decode, and callback dispatch when the exact revision has the
+recognized implementation. The manifest records which revisions were
+instrumented. Use its matching manifest to parse its logs. The ordinary fan-out and
+transport places retain uninstrumented source. Dispatch includes scheduling callbacks and any immediate work
+inside those calls. Networker's reliable event sends directly and has no
+deferred flush phase. Third-party flush and memory observations use the separate diagnostic fixtures described below. Exact library-exclusive GC attribution is not exposed.
+
+### Transport benchmark contracts
+
+The fixture builder discovers ordered `Benchmarks/NN-Name.bench.luau` modules.
+Each returns a name, game-context requirement and `Run(context, evidence)`.
+The context provides measurement primitives and the currently selected adapter's
+capabilities. The runner executes the modules in filename order and rejects
+conflicting evidence fields. Existing methodology-7 field names are preserved;
+new evidence fields still need a corresponding validator/report contract.
+The startup RTT control probes and session orchestration remain in Driver.luau; measured RTT uses its own workload phase.
+
+Each transport adapter is declared in `transport/adapters.json` with its module
+and mixed/unreliable capabilities. Adapter modules in `transport/Adapters/`
+return a function from the shared typed context to a Send/Listen wire. The
+builder validates that the pinned competitor inventory and adapter files agree.
+Adding a new lane to an existing library requires changing its adapter and
+capability declaration, not Driver.luau. The common payload generation and
+validation stay in AdapterContext.luau. Modules are loaded lazily so the native
+startup interference probe does not initialize all competitors prematurely.
+
+All pinned transport subjects now declare a mixed-record lane. Satset and
+RoExpress use their native length-prefixed binary string fields for the byte
+payload because their pinned schema APIs lack a native buffer type; the
+adapter restores the buffer before complete payload validation. Packet uses
+its native dynamic codec for the buffer field. This conversion and validation
+cost remains inside the measured end-to-end path. These declarations describe
+attempted workloads, not proof that every adapter can deliver a 4 KiB record;
+failed or unavailable lanes must remain visible in the evidence.
+
+The RTT measurement now runs through the `00-RTT.bench.luau` definition in
+its own phase, retaining the original timing and frame-observation boundaries.
+Startup control probes still use the same measurement primitive. The four-client
+fixture discovers five `FanoutBenchmarks/*.bench.luau` definitions; each chooses
+its offer operation or client-driven mode, while the shared fanout coordinator
+owns the control protocol. The generic dispatcher lives in
+`tests/studio/benchmark/Runner.luau` and is identical to the proposed shared
+Roblox-Scaffold contract (Roblox-Scaffold #42), pending normal template propagation.
+
+### Isolated allocation and deferred-work diagnostics
+
+Source-profile artifacts also contain `diagnostics/<subject>.rbxlx` for every
+pinned subject, including the native control. Each place mounts only that
+subject (plus the native control lane) and emits `NETWORKER_DIAGNOSTIC_*`
+records, which are intentionally incompatible with ranking evidence. Run one
+selected place with one client and capture both client and server MicroProfiler
+frames under the same offered load. In Developer Console, inspect LuauHeap
+memory categories and take allocation snapshots outside the timed workload.
+The diagnostic manifest records recognized/matched/missing source anchors and
+owned encode/decode/dispatch coverage. Unrecognized third-party flushes remain
+explicitly uninstrumented rather than being assigned a made-up zero cost.
+
+Matched scheduler connections have adapter-specific deferred-flush profiler
+scopes and memory categories; public sends and receive callbacks have separate
+scopes and categories. These include the actual work executing in the wrapped
+thread and may contain adapter glue. Capture MicroProfiler allocation/X-Ray
+views for allocation activity and the engine's GC scopes in the isolated
+playtest. GC is VM-wide: the fixture isolates the active subject but cannot
+assign individual collector cycles, bytes freed, or GC CPU time exclusively to
+a library. Neither heap deltas nor category snapshots are allocation counts.
+Compare against the native-only control with identical settings. Do not mix
+instrumented timings or inferred GC costs into the uninstrumented ranking.

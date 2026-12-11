@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const {createHash}=require("node:crypto");
 const {execFileSync} = require("node:child_process");
 const path = require("node:path");
+const {fixtureVersions, maxEvidenceBytes} = require("../../../../tests/studio/transport-results.cjs");
 
 const workflow = ".github/workflows/studio-benchmark.yml";
 const fixtureDirectory = "build/studio-fixture";
@@ -21,6 +22,13 @@ function request(body) {
     if (typeof body !== "string" || Buffer.byteLength(body) > 62000) throw Error("Studio command is too large");
     const text = body.replaceAll("\r\n","\n").trim();
     if (text === "/benchmark studio prepare") return {mode:"prepare"};
+    if (text === "/benchmark studio prepare source") return {mode:"prepare",profile:"source"};
+    const search = /^\/benchmark studio prepare source ([1-9]\d{0,3}) ([1-9]\d{0,3})$/.exec(text);
+    if (search) {
+        const [low,high] = search.slice(1).map(Number);
+        check(high <= 2000 && high - low >= 3, "Expected increasing source sweep bounds, at least three apart and no higher than 2000");
+        return {mode:"prepare",profile:"source",bounds:low+","+high};
+    }
     const attachment = /^\/benchmark studio submit ([1-9]\d{0,15}) ([1-9]\d{0,15}) file\n+([^\n]+)$/.exec(text);
     if (attachment) {
         const run = Number(attachment[1]), artifact = Number(attachment[2]);
@@ -60,7 +68,7 @@ function collect(submission, command, read, root) {
 }
 
 async function readAttachment(file, fetchFile = fetch) {
-    const limit = 512 * 1024;
+
     let url = new URL(file);
     check(url.origin === "https://github.com" &&
         /^\/user-attachments\/files\/\d{1,20}\/[A-Za-z0-9._-]{1,160}\.txt$/.test(url.pathname) &&
@@ -79,13 +87,13 @@ async function readAttachment(file, fetchFile = fetch) {
                 "Untrusted GitHub attachment download destination");
             continue;
         }
-        check(response.ok && response.body && Number(response.headers.get("content-length")) <= limit,
-            "Studio attachment is unavailable or exceeds 512 KiB");
+        check(response.ok && response.body && Number(response.headers.get("content-length")) <= maxEvidenceBytes,
+            "Studio attachment is unavailable or exceeds 8 MiB");
         const chunks = [];
         let size = 0;
         for await (const chunk of response.body) {
             size += chunk.byteLength;
-            check(size <= limit, "Studio attachment exceeds 512 KiB");
+            check(size <= maxEvidenceBytes, "Studio attachment exceeds 8 MiB");
             chunks.push(chunk);
         }
         return new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks));
@@ -217,7 +225,7 @@ function receiptResults(log, manifest, parse) {
 function accept({auth,artifact,manifestBytes,placeBytes,rawBytes,parse,validateSubmission,hash}) {
     const {repository,pr,base,actor,permission,run,attempt}=auth;
     const {fixtureVersion} = JSON.parse(manifestBytes.toString("utf8"));
-    check([1,2,3,4,5,6].includes(fixtureVersion), "Unsupported Studio transport fixture version");
+    check(fixtureVersions.includes(fixtureVersion), "Unsupported Studio transport fixture version");
     return validateSubmission({manifestBytes,placeBytes,rawBytes,parse:(log, manifest) => receiptResults(log, manifest, parse),
         context:{repository,pr,schemaVersion:1,fixtureVersion,scope,...artifact,
             manifestSha256:hash(manifestBytes)},
@@ -275,7 +283,7 @@ async function main(env, mode) {
     if (mode==="resolve") {
         if (auth.request.mode==="submit") bindArtifact(auth,env.CI_DEFAULT_BRANCH,gh);
         const values={mode:auth.request.mode,pr:auth.pr,base:auth.base,head:auth.head,
-            run:auth.request.run??"",artifact:auth.request.artifact??"",
+            run:auth.request.run??"",artifact:auth.request.artifact??"",profile:auth.request.profile??"pr",bounds:auth.request.bounds??"",
             fixture:fixtureName(auth.pr,auth.head,auth.attempt)};
         await fs.appendFile(env.GITHUB_OUTPUT,Object.entries(values).map(([key,value])=>key+"="+value+"\n").join(""));
     } else if (auth.request.mode==="submit" && mode==="validate") await validate(auth,env);

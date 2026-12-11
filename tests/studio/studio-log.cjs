@@ -6,7 +6,7 @@ const path = require("node:path");
 const {createInterface} = require("node:readline/promises");
 const {setTimeout: delay} = require("node:timers/promises");
 const {parseArgs} = require("node:util");
-const {parse, maxRecordBytes} = require("./transport-results.cjs");
+const {parse, maxRecordBytes, maxEvidenceBytes} = require("./transport-results.cjs");
 
 const maximumLogBytes = 64 * 1024 * 1024;
 const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
@@ -99,11 +99,13 @@ function sessions(log, manifest) {
             active.error = error.message;
         }
     }
+    if (active) completed.push({id:active.id, pending:true, records:active.rows.length,
+        chunks:active.pending?.parts.length ?? 0});
     return completed;
 }
 
 function result(log, manifest) {
-    const match = sessions(log,manifest).at(-1);
+    const match = sessions(log,manifest).filter(session => !session.pending).at(-1);
     if (match?.error) throw Error(match.error);
     return match?.text ?? null;
 }
@@ -121,6 +123,7 @@ async function scan(locations, manifest, cache, allowEmpty = false) {
     const matches = new Map();
     const errors = [];
     const failures = new Map();
+    const pending = new Map();
     const files = (await Promise.all(locations.map(candidates))).flat();
     const location = locations.join(", ");
     if (!allowEmpty && !files.length) throw Error("No .log files in " + location + ". Start Roblox Studio or pass the client log file.");
@@ -136,6 +139,10 @@ async function scan(locations, manifest, cache, allowEmpty = false) {
                 cache.set(file,{key,results:sessions(await fs.readFile(file,"utf8"),manifest)});
             }
             for (const match of cache.get(file).results) {
+                if (match.pending) {
+                    pending.set(match.id, {...match,file});
+                    continue;
+                }
                 if (match.error) {
                     const diagnostic = match.id + " in " + file + " (" + match.error + ")";
                     errors.push(diagnostic);
@@ -152,7 +159,7 @@ async function scan(locations, manifest, cache, allowEmpty = false) {
             cache.delete(file);
         }
     }
-    return {matches,errors,failures};
+    return {matches,errors,failures,pending};
 }
 
 async function select(matches) {
@@ -210,14 +217,11 @@ async function defaultLogLocations() {
 async function main(args, launch) {
     const {positionals:[manifestFile,logLocation,...extra],values} = parseArgs({args,allowPositionals:true,options:{
         live:{type:"boolean"}, session:{type:"string"}, output:{type:"string"},
-        "timeout-seconds":{type:"string",default:"1800"},
+        "timeout-seconds":{type:"string"},
     }});
     if (!manifestFile || extra.length) throw Error("Usage: node studio-log.cjs Transport.rbxlx.json [log file or directory] [--live | --session SESSION_ID] [--output FILE] [--timeout-seconds SECONDS]");
     if (values.session && (!new RegExp("^"+uuid+"$","i").test(values.session) || values.live))
         throw Error("Use --session with one complete session UUID, or --live for a new session.");
-    const timeout = Number(values["timeout-seconds"]);
-    if (!Number.isSafeInteger(timeout) || timeout<1 || timeout>86400)
-        throw Error("--timeout-seconds must be an integer between 1 and 86400");
     const locate = async () => logLocation ? [path.resolve(logLocation)] : defaultLogLocations();
     let locations = await locate();
     if (!locations.length && !launch)
@@ -225,6 +229,9 @@ async function main(args, launch) {
     const manifest = JSON.parse(await fs.readFile(manifestFile,"utf8"));
     if (!/^[a-f0-9]{64}$/.test(manifest.fixture) || !Number.isSafeInteger(manifest.pr) || manifest.pr<1)
         throw Error("Invalid Studio fixture manifest. Use the JSON file from the matching fixture artifact.");
+    const timeout = Number(values["timeout-seconds"] ?? (manifest.fixtureVersion >= 7 && manifest.execution?.profile === "source" ? 10800 : 1800));
+    if (!Number.isSafeInteger(timeout) || timeout<1 || timeout>86400)
+        throw Error("--timeout-seconds must be an integer between 1 and 86400");
     const cache = new Map();
     let scanned;
     try { scanned = await scan(locations,manifest,cache,Boolean(launch)); }
@@ -241,6 +248,8 @@ async function main(args, launch) {
             !ignored.has(match.id) && (!values.session || match.id===values.session));
         if (matches.length) {
             const match = await select(matches);
+            if (Buffer.byteLength(match.text) > maxEvidenceBytes)
+                throw Error("Completed evidence exceeds the 8 MiB attachment limit. Keep the original log and exact fixture.");
             const destination = path.resolve(values.output || "Networker-Studio-"+manifest.pr+"-"+match.id+".txt");
             try { await fs.writeFile(destination,match.text,{flag:"wx"}); }
             catch (error) {
@@ -255,13 +264,21 @@ async function main(args, launch) {
         if (rejected.length)
             throw Error("Completed Studio session failed validation: " + rejected.map(([,diagnostic]) => diagnostic).join("; ") +
                 ". Keep the original log and fixture; try a Studio Output export with --session if available.");
+        const unfinished = [...scanned.pending.values()].filter(row =>
+            !ignored.has(row.id) && (!values.session || row.id === values.session) &&
+            !scanned.matches.has(row.id) && !scanned.failures.has(row.id));
+        const progress = unfinished.map(row =>
+            `${row.id} in ${row.file} (${row.records} complete records, ${row.chunks} chunks in the current record)`).join("; ");
         const stopped = launchError?.();
-        if (stopped) throw stopped;
+        if (stopped) {
+            if (progress) throw Error(stopped.message + ". Incomplete Studio evidence: " + progress, {cause:stopped});
+            throw stopped;
+        }
         const location = locations.join(", ") || "the default Studio log locations";
         if (values.session || Date.now() >= deadline) {
             const reason = values.session ? "No complete matching session " + values.session : "Timed out waiting for a matching session";
             const details = scanned.errors.length ? " Log diagnostics: " + scanned.errors.join("; ") + "." : "";
-            throw Error(reason + " in " + location + "." + details + " Check that Test (F5) ran in the Client tab with the matching fixture.");
+            throw Error(reason + " in " + location + "." + details + (progress ? " Incomplete Studio evidence: " + progress + "." : "") + " Check that Test (F5) ran in the Client tab with the matching fixture.");
         }
         if (!waiting) console.log("Waiting for a completed Studio client benchmark in " + location);
         waiting = true;

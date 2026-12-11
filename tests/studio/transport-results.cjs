@@ -4,6 +4,8 @@ const fs = require("node:fs");
 
 const marker = "NETWORKER_TRANSPORT ";
 const maxRecordBytes = 32000;
+const maxEvidenceBytes = 8 * 1024 * 1024;
+const fixtureVersions = Object.freeze([1, 2, 3, 4, 5, 6, 7]);
 const digest = /^[a-f0-9]{64}$/;
 const name = /^[A-Za-z][A-Za-z0-9_.-]{0,99}$/;
 const sessionId = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -54,10 +56,11 @@ function checkBursts(bursts, sizes, optional = false) {
     }
 }
 
-function checkExecution(execution) {
+function checkExecution(execution, telemetry) {
     if (!["pr", "source"].includes(execution.profile) || !count(execution.trials, 8) || execution.trials === 0 ||
-        !Array.isArray(execution.loadRates) || execution.loadRates.length !== 3 ||
+        !Array.isArray(execution.loadRates) || execution.loadRates.length !== (telemetry && execution.profile === "source" ? 4 : 3) ||
         execution.loadRates.some((rate, i, rates) => !count(rate, 2000) || rate <= (rates[i-1] ?? 0)) ||
+        (telemetry && (!count(execution.mixedLoadRate, 1000) || execution.mixedLoadRate === 0)) ||
         !count(execution.loadSeconds, 4) || execution.loadSeconds === 0 ||
         !count(execution.maxSendsPerFrame, 128) || execution.maxSendsPerFrame === 0 ||
         !positive(execution.drainSeconds) || execution.drainSeconds > 5 ||
@@ -71,7 +74,31 @@ function checkDelivery(row, offered) {
         (row.echoed > 0 || row.duplicates === 0) && nonnegative(row.submissionSeconds);
 }
 
-function checkSweeps(loads, execution) {
+function validEchoTimes(row, limit) {
+    if (row.echoed === 0) return row.firstEchoSeconds === undefined && row.lastEchoSeconds === undefined;
+    return nonnegative(row.firstEchoSeconds) && row.firstEchoSeconds <= row.lastEchoSeconds &&
+        row.lastEchoSeconds <= limit;
+}
+
+function validLoadTelemetry(row) {
+    if (!validEchoTimes(row, row.activeSeconds + row.drainSeconds)) return false;
+    if (row.status === "adapter-unavailable" || row.status === "adapter-timeout") {
+        return [row.probeSent, row.probeSamples, row.frameTotalSeconds, row.heapStartKiB,
+            row.heapPeakKiB, row.heapAfterDrainKiB, row.traffic].every(value => value === undefined);
+    }
+    const traffic = row.traffic;
+    return traffic && count(traffic.samples, Math.min(row.frames,32)) &&
+        [traffic.beforeSendKBps, traffic.beforeReceiveKBps, traffic.sendKBpsTotal, traffic.receiveKBpsTotal].every(nonnegative) &&
+        (traffic.samples > 0 || (traffic.sendKBpsTotal === 0 && traffic.receiveKBpsTotal === 0)) &&
+        count(row.probeSent, Math.min(32, row.sent)) && Array.isArray(row.probeSamples) &&
+        row.probeSamples.length <= Math.min(row.probeSent, row.echoed) &&
+        row.probeSamples.every(sample => positive(sample) && sample <= (row.activeSeconds + row.drainSeconds) * 1e6 + 1) &&
+        nonnegative(row.frameTotalSeconds) && row.frameTotalSeconds >= row.maxFrameSeconds &&
+        [row.heapStartKiB, row.heapPeakKiB, row.heapAfterDrainKiB].every(nonnegative) &&
+        row.heapPeakKiB >= row.heapStartKiB;
+}
+
+function checkSweeps(loads, execution, telemetry) {
     if (!Array.isArray(loads) || loads.length !== execution.loadRates.length ||
         loads.some((row, index) => {
             const rate = execution.loadRates[index];
@@ -79,7 +106,8 @@ function checkSweeps(loads, execution) {
                 !checkDelivery(row, row.planned) || !count(row.inWindow, row.echoed) ||
                 !nonnegative(row.activeSeconds) || !nonnegative(row.drainSeconds) ||
                 row.submissionSeconds > row.activeSeconds || !count(row.frames, Number.MAX_SAFE_INTEGER) ||
-                !nonnegative(row.maxFrameSeconds) || (row.frames === 0) !== (row.maxFrameSeconds === 0))
+                !nonnegative(row.maxFrameSeconds) || (row.frames === 0) !== (row.maxFrameSeconds === 0) ||
+                (telemetry && !validLoadTelemetry(row)))
                 return true;
             switch (row.status) {
                 case "observed": return row.activeSeconds < execution.loadSeconds || row.drainSeconds <= 0;
@@ -92,8 +120,46 @@ function checkSweeps(loads, execution) {
         })) throw Error("Invalid sustained transport observations");
 }
 
-function checkModern(record, execution, failed) {
-    const {bursts, unreliable, loads, unreliableLoads, mixedBursts, setupSeconds} = record;
+function capacityOutcome(row) {
+    if (row.status !== "observed" || row.sent < row.planned * 0.95) return "unqualified";
+    return row.inWindow >= row.sent * 0.99 && row.echoed === row.sent && row.duplicates === 0 &&
+        row.maxFrameSeconds <= 0.05 && row.probeSent > 0 &&
+        row.probeSamples.length === row.probeSent && row.probeSamples.every(sample => sample <= 100000)
+        ? "passed" : "failed";
+}
+
+function checkRefinements(rows, loads, execution) {
+    if (!Array.isArray(rows) || rows.length > execution.refinements) throw Error("Invalid capacity refinement count");
+    const stop = loads.findIndex(row => capacityOutcome(row) !== "passed");
+    let low = stop > 0 ? loads[stop-1].rate : 0;
+    let high = stop >= 0 && capacityOutcome(loads[stop]) === "failed" ? loads[stop].rate : 0;
+    for (const row of rows) {
+        if (!low || high - low < 2) throw Error("Missing capacity bracket");
+        const rate = Math.floor((low + high) / 2);
+        checkSweeps([row], {...execution, loadRates:[rate]}, true);
+        const result = capacityOutcome(row);
+        if (result === "passed") low = rate;
+        else if (result === "failed") high = rate;
+        else high = 0;
+    }
+}
+
+function checkDownstream(row, execution) {
+    if (row?.planned !== execution.mixedLoadRate * execution.loadSeconds)
+        throw Error("Invalid downstream workload");
+    if (["adapter-timeout","adapter-unavailable"].includes(row.status)) {
+        if (Object.keys(row).length === 2) return;
+    } else if (["observed","adapter-error"].includes(row.status) &&
+        count(row.sent,row.planned) && count(row.received,row.sent) &&
+        count(row.duplicates,Number.MAX_SAFE_INTEGER) && count(row.reordered,Math.max(0,row.received-1)) &&
+        positive(row.seconds) && (row.status !== "observed" || row.seconds >= execution.loadSeconds) &&
+        [row.callSeconds,row.maxServerFrameSeconds,row.maxClientFrameSeconds,row.drainSeconds].every(nonnegative) &&
+        row.callSeconds <= row.seconds && row.drainSeconds > 0) return;
+    throw Error("Invalid downstream observations");
+}
+
+function checkModern(record, execution, failed, telemetry) {
+    const {bursts, unreliable, loads, unreliableLoads, mixedBursts, mixedLoads, downstream, recoveryLoad, refinements, setupSeconds} = record;
     const {initializationProbe:probe} = record;
     const probeExpected = record.id === "RobloxRemoteEvent" && record.trial === 1;
     if (probeExpected ? !probe || ["before", "after"].some(side => {
@@ -102,29 +168,44 @@ function checkModern(record, execution, failed) {
             !Array.isArray(values) || values.length !== execution.samples || !values.every(positive);
     }) : probe !== undefined) throw Error("Invalid native initialization probe");
     if (failed) {
-        if ([bursts, unreliable, loads, unreliableLoads, mixedBursts, setupSeconds].some(value => value !== undefined))
+        if ([bursts, unreliable, loads, unreliableLoads, mixedBursts, mixedLoads, downstream, recoveryLoad, refinements, setupSeconds].some(value => value !== undefined))
             throw Error("Unexpected transport observations on initialization failure");
         return;
     }
     if (record.trial === 1 ? !nonnegative(setupSeconds) : setupSeconds !== undefined)
         throw Error("Invalid client adapter setup observation");
     const hasUnreliable = execution.unreliable.includes(record.id);
-    const cases = [[bursts, execution.bursts], ...(hasUnreliable ? [[unreliable, execution.bursts], [mixedBursts, [4,16]]] : [])];
-    if (!hasUnreliable && [unreliable, unreliableLoads, mixedBursts].some(value=>value !== undefined))
+    const hasMixed = (execution.mixed ?? execution.unreliable).includes(record.id);
+    if (telemetry && hasMixed && execution.profile === "source") checkDownstream(downstream, execution);
+    else if (downstream !== undefined) throw Error("Unexpected downstream observations");
+    const cases = [[bursts, execution.bursts], ...(hasUnreliable ? [[unreliable, execution.bursts]] : []), ...(hasMixed ? [[mixedBursts, [4,16]]] : [])];
+    if ((!telemetry && mixedLoads !== undefined) || (!hasUnreliable && [unreliable, unreliableLoads].some(value=>value !== undefined)) ||
+        (!hasMixed && [mixedBursts, mixedLoads].some(value=>value !== undefined)))
         throw Error("Unexpected specialized case");
     for (const [batches, sizes] of cases) {
         checkBursts(batches, sizes);
         if (batches.some(row => !checkDelivery(row, row.messages) || row.submissionSeconds > row.seconds ||
             (["adapter-timeout", "adapter-unavailable"].includes(row.status) && row.sent !== 0) ||
-            (row.status === "incomplete" && row.sent !== row.messages)))
+            (row.status === "incomplete" && row.sent !== row.messages) ||
+            (telemetry && (!validEchoTimes(row, row.seconds) ||
+                (row.seconds > 0 ? !nonnegative(row.drainSeconds) : row.drainSeconds !== undefined)))))
             throw Error("Invalid burst delivery counters");
     }
-    checkSweeps(loads, execution);
-    if (hasUnreliable) checkSweeps(unreliableLoads, execution);
+    checkSweeps(loads, execution, telemetry);
+    if (telemetry && execution.refinements === 3 && execution.profile === "source")
+        checkRefinements(refinements, loads, execution);
+    else if (refinements !== undefined) throw Error("Unexpected capacity refinements");
+    if (telemetry && execution.profile === "source") {
+        checkSweeps([recoveryLoad], {...execution, loadRates:execution.loadRates.slice(0,1)}, true);
+    } else if (recoveryLoad !== undefined) throw Error("Unexpected recovery observations");
+    if (hasUnreliable) {
+        checkSweeps(unreliableLoads, execution, telemetry);
+    }
+    if (telemetry && hasMixed) checkSweeps(mixedLoads, {...execution, loadRates:[execution.mixedLoadRate]}, true);
 }
 
 function parse(log, manifest) {
-    if (manifest?.version !== 1 || manifest.schemaVersion !== 1 || ![1, 2, 3, 4, 5, 6].includes(manifest.fixtureVersion) ||
+    if (manifest?.version !== 1 || manifest.schemaVersion !== 1 || !fixtureVersions.includes(manifest.fixtureVersion) ||
         manifest.scope !== scope || !digest.test(manifest.fixture || "") || !Array.isArray(manifest.cases) ||
         !manifest.cases.length || !manifest.cases.every(spec => name.test(spec?.id || "") &&
             (manifest.fixtureVersion >= 5 ? spec.trials === manifest.execution?.trials : spec.trials === 8) && spec.samples === (manifest.fixtureVersion === 1 ? 32 : 16) && spec.unit === "us") ||
@@ -132,7 +213,8 @@ function parse(log, manifest) {
         throw Error("Invalid transport fixture manifest");
 
     const modern = manifest.fixtureVersion >= 5;
-    if (modern) checkExecution(manifest.execution);
+    const telemetry = manifest.fixtureVersion >= 7;
+    if (modern) checkExecution(manifest.execution, telemetry);
     const rows = new Map(manifest.cases.map(spec => [spec.id, []]));
     const specs = new Map(manifest.cases.map(spec => [spec.id, spec]));
     const blocks = manifest.fixtureVersion >= 2 ? schedule(manifest) : null;
@@ -143,6 +225,10 @@ function parse(log, manifest) {
     if (manifest.fixtureVersion >= 4 &&
         JSON.stringify(unreliable) !== '["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"]')
         throw Error("Invalid unreliable burst inventory");
+    const mixed = manifest.execution?.mixed;
+    if (mixed !== undefined && (!telemetry || !Array.isArray(mixed) || new Set(mixed).size !== mixed.length ||
+        mixed.some(id=>!specs.has(id)) || unreliable.some(id=>!mixed.includes(id))))
+        throw Error("Invalid mixed transport inventory");
     let session, engine, previous = {index: 0, elapsed: 0};
     for (const line of log.split(/\r?\n/)) {
         const offset = line.indexOf(marker);
@@ -169,7 +255,7 @@ function parse(log, manifest) {
                 !Array.isArray(record.values) || record.values.length !== spec.samples || !record.values.every(positive)))
             throw Error("Invalid transport trial for " + record.id);
         if (blocks) previous = checkContext(record, blocks, previous);
-        if (modern) checkModern(record, manifest.execution, failed);
+        if (modern) checkModern(record, manifest.execution, failed, telemetry);
         else if (burstSizes) {
             if (failed && (record.bursts !== undefined || record.unreliable !== undefined))
                 throw Error("Unexpected observations on a failed RTT block");
@@ -187,7 +273,12 @@ function parse(log, manifest) {
         trials.push(blocks ? {...evidence, context: record.context, ...(burstSizes && record.bursts ? {bursts:record.bursts} : {}),
             ...(unreliable && record.unreliable ? {unreliable:record.unreliable} : {}),
             ...(modern && record.initializationProbe ? {initializationProbe:record.initializationProbe} : {}),
-            ...(modern && !failed ? {loads:record.loads, ...(record.unreliableLoads ? {unreliableLoads:record.unreliableLoads, mixedBursts:record.mixedBursts} : {}),
+            ...(modern && !failed ? {loads:record.loads, ...(record.unreliableLoads ? {unreliableLoads:record.unreliableLoads} : {}),
+                ...(record.mixedBursts ? {mixedBursts:record.mixedBursts} : {}),
+                ...(telemetry && record.mixedLoads ? {mixedLoads:record.mixedLoads} : {}),
+                ...(telemetry && record.downstream ? {downstream:record.downstream} : {}),
+                ...(telemetry && record.refinements ? {refinements:record.refinements} : {}),
+                ...(telemetry && record.recoveryLoad ? {recoveryLoad:record.recoveryLoad} : {}),
                 ...(record.trial === 1 ? {setupSeconds:record.setupSeconds} : {})} : {})} : evidence);
     }
     if (!session) throw Error("No live transport results found");
@@ -197,7 +288,7 @@ function parse(log, manifest) {
         fixture:manifest.fixture,session,engine,...(modern ? {execution:manifest.execution} : {}),cases:[...rows].map(([id,trials]) => ({id,trials}))};
 }
 
-module.exports = {parse, maxRecordBytes};
+module.exports = {parse, maxRecordBytes, maxEvidenceBytes, fixtureVersions, capacityOutcome};
 if (require.main === module) {
     try {
         const [log, manifest] = process.argv.slice(2);

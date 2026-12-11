@@ -1,0 +1,122 @@
+{
+  "BitNet": {
+    "module": "BitNet",
+    "mixed": true,
+    "unreliable": false
+  },
+  "Blink": {
+    "module": "Generated",
+    "mixed": true,
+    "unreliable": false
+  },
+  "BlinkBlox": {
+    "module": "Generated",
+    "mixed": true,
+    "unreliable": false
+  },
+  "BridgeNet2": {
+    "module": "BridgeNet2",
+    "mixed": true,
+    "unreliable": false
+  },
+  "ByteNet": {
+    "module": "ByteNet",
+    "mixed": true,
+    "unreliable": false
+  },
+  "ByteNetMax": {
+    "module": "ByteNet",
+    "mixed": true,
+    "unreliable": false
+  },
+  "Comm": {
+    "module": "Comm",
+    "mixed": true,
+    "unreliable": false
+  },
+  "FlameworkNetworking": {
+    "module": "FlameworkNetworking",
+    "mixed": true,
+    "unreliable": false
+  },
+  "Jolt": {
+    "module": "Jolt",
+    "mixed": true,
+    "unreliable": false
+  },
+  "NetRay": {
+    "module": "NetRay",
+    "mixed": true,
+    "unreliable": false
+  },
+  "Netty": {
+    "module": "Netty",
+    "mixed": true,
+    "unreliable": false
+  },
+  "NetworkerBase": {
+    "module": "Networker",
+    "mixed": true,
+    "unreliable": true
+  },
+  "NetworkerCandidate": {
+    "module": "Networker",
+    "mixed": true,
+    "unreliable": true
+  },
+  "Packet": {
+    "module": "Packet",
+    "mixed": true,
+    "unreliable": false
+  },
+  "QuickNet": {
+    "module": "QuickNet",
+    "mixed": true,
+    "unreliable": false
+  },
+  "RbxNet": {
+    "module": "RbxNet",
+    "mixed": true,
+    "unreliable": false
+  },
+  "Red": {
+    "module": "Red",
+    "mixed": true,
+    "unreliable": false
+  },
+  "Remo": {
+    "module": "Remo",
+    "mixed": true,
+    "unreliable": false
+  },
+  "RobloxRemoteEvent": {
+    "module": "Native",
+    "mixed": true,
+    "unreliable": true
+  },
+  "RoExpress": {
+    "module": "RoExpress",
+    "mixed": true,
+    "unreliable": false
+  },
+  "Satset": {
+    "module": "Satset",
+    "mixed": true,
+    "unreliable": false
+  },
+  "VirtualNet": {
+    "module": "VirtualNet",
+    "mixed": true,
+    "unreliable": false
+  },
+  "Warp": {
+    "module": "Warp",
+    "mixed": true,
+    "unreliable": false
+  },
+  "Zap": {
+    "module": "Generated",
+    "mixed": true,
+    "unreliable": false
+  }
+}
