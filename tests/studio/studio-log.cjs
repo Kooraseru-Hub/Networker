@@ -6,7 +6,7 @@ const path = require("node:path");
 const {createInterface} = require("node:readline/promises");
 const {setTimeout: delay} = require("node:timers/promises");
 const {parseArgs} = require("node:util");
-const {parse} = require("./transport-results.cjs");
+const {parse, maxRecordBytes} = require("./transport-results.cjs");
 
 const maximumLogBytes = 64 * 1024 * 1024;
 const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
@@ -16,7 +16,6 @@ const row = /NETWORKER_TRANSPORT (\{.*\})/;
 const chunkMarker = "NETWORKER_TRANSPORT_CHUNK ";
 const chunk = new RegExp("^" + uuid + " ([1-9]\\d{0,3}) ([1-9]\\d{0,2})/([1-9]\\d{0,2}) ([1-9]\\d{0,4}) ([a-f0-9]{8}) ([a-f0-9]{2,640}) END(?:\\s+-\\s+.*)?\\s*$", "i");
 const chunkBytes = 320;
-const maxRecordBytes = 32000;
 
 function checksum(bytes) {
     let a = 1, b = 0;
@@ -50,7 +49,7 @@ function appendChunk(active, payload) {
         const bytes = Buffer.concat(pending.parts);
         if (bytes.length !== length || checksum(bytes) !== expectedChecksum)
             throw Error("Transport evidence chunk checksum mismatch");
-        const json = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
+        const json = new TextDecoder("utf-8", {fatal:true,ignoreBOM:true}).decode(bytes);
         JSON.parse(json);
         active.rows.push("NETWORKER_TRANSPORT " + json);
         active.pending = undefined;

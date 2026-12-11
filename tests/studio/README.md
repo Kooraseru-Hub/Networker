@@ -159,10 +159,13 @@ produced reliable RTT measurements and BridgeNet2 stopped at its first trial.
 
 The transport workloads and sample counts are unchanged. The fixture disables
 Players.CharacterAutoLoads before client connection and serializes Unified
-Lighting with Soft style and PrioritizeLightingQuality disabled. This avoids
-unrelated avatar loading and legacy lighting migration in the empty place.
-The generated service properties are included in the fixture identity. Do not
-pool methodology 5 and 6 as equivalent environments.
+Lighting with Soft style and PrioritizeLightingQuality disabled. The service
+properties are included in the fixture identity. Do not pool methodology 5
+and 6 as equivalent environments.
+
+The driver uses HttpService for JSON encoding and session UUIDs. The fixture
+does not enable outbound HTTP or require credentials. Confirm warning behavior
+by opening the generated place in Studio and checking the client and server logs.
 
 Studio disk logs observed on PR #56 clipped complete CreatorOutput lines at
 1022 characters including their prefix; all 48 measurement records were
