@@ -45,7 +45,10 @@ function benchmarkModules(folder, name) {
     const files = fs.readdirSync(folder).filter(file=>file.endsWith(".bench.luau")).sort();
     if (!files.length || files.some(file=>!/^\d{2}-[A-Za-z][A-Za-z0-9]*\.bench\.luau$/.test(file)))
         throw Error("Invalid benchmark filenames");
-    return container("Folder",name,files.map(file=>source(file.slice(0,-5),fs.readFileSync(path.join(folder,file),"utf8"))).join(""));
+    const names = files.map(file=>file.slice(0,-5));
+    const inventory = source("BenchmarkInventory","return {"+names.map(moduleName=>JSON.stringify(moduleName)).join(",")+"}");
+    const modules = files.map((file,index)=>source(names[index],fs.readFileSync(path.join(folder,file),"utf8"))).join("");
+    return container("Folder",name,inventory+modules);
 }
 
 function transportModules() {

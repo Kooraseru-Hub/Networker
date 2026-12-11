@@ -96,8 +96,18 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
             assert.ok(xml.includes('<string name="Name">'+name+'</string>'));
         assert.match(xml, /<string name="Name">TransportAdapterContext<\/string>/);
         assert.match(xml, /<string name="Name">TransportWorkloadTypes<\/string>/);
-        for (const file of fs.readdirSync(path.join(__dirname,"transport","Benchmarks")).filter(name=>name.endsWith(".bench.luau")))
-            assert.ok(xml.includes('<string name="Name">'+file.slice(0,-5)+'</string>'));
+        function assertWorkloadInventory(place, group) {
+            const names = fs.readdirSync(path.join(__dirname,"transport",group))
+                .filter(file=>file.endsWith(".bench.luau")).sort().map(file=>file.slice(0,-5));
+            const inventory = '<string name="Name">BenchmarkInventory</string>';
+            const lua = "return {"+names.map(name=>"&quot;"+name+"&quot;").join(",")+"}";
+            const start = place.indexOf(inventory);
+            assert.ok(start >= 0, group+" must include a replicated workload inventory");
+            assert.ok(place.slice(start,place.indexOf("</Item>",start)).includes(lua));
+            for (const name of names)
+                assert.ok(place.includes('<string name="Name">'+name+'</string>'));
+        }
+        assertWorkloadInventory(xml,"Benchmarks");
         assert.doesNotMatch(fs.readFileSync(path.join(__dirname,"transport","Driver.luau"),"utf8"),/if name == "Jolt"/);
         assert.equal(manifest.execution.blocks.length,2);
         assert.ok(manifest.cases.every(row=>row.trials===2));
@@ -111,8 +121,7 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.equal(fanoutManifest.placeSha256,createHash("sha256").update(fanout).digest("hex"));
         assert.match(fanout,/NETWORKER_FANOUT_COMPLETE/);
         assert.match(fanout,/<string name="Name">BenchmarkRunner<\/string>/);
-        for (const file of fs.readdirSync(path.join(__dirname,"transport","FanoutBenchmarks")).filter(name=>name.endsWith(".bench.luau")))
-            assert.ok(fanout.includes('<string name="Name">'+file.slice(0,-5)+'</string>'));
+        assertWorkloadInventory(fanout,"FanoutBenchmarks");
         const profiled = JSON.parse(fs.readFileSync(path.join(dir,"FanoutProfiled.rbxlx.json"),"utf8"));
         assert.notEqual(profiled.fixture,fanoutManifest.fixture);
         const diagnosticDir = path.join(dir,"diagnostics");
