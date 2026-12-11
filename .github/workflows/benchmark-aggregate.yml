@@ -30,18 +30,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: Kooraseru-Hub/CI-Packages
-          ref: 841858242f2c825da8ec7f9d6ecc37f39e3ad9c6
-          path: build/ci-packages
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: Kooraseru-Hub/Template
-          ref: cc50a7969a39f1e3b5a5693151bb3be54bd3d971
-          path: build/benchmark-template
-          persist-credentials: false
+      - name: load shared CI packages
+        run: node dependencies/packages/core/dependencyLoader/index.ts --only tools.ciPackages
       - name: Install storage transport
         run: |
           if ! command -v rclone >/dev/null; then
@@ -60,7 +50,7 @@ jobs:
       - name: Render aggregate comparisons
         run: |
           for group in build/benchmark-aggregate/*/; do
-            bash build/benchmark-template/.github/components/quality/benchmark/render.sh "$group" grid
+            bash .github/components/quality/benchmark/render.sh "$group" grid
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

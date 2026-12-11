@@ -186,7 +186,7 @@ async function main(env = process.env) {
         return;
     }
     if (!relevant) throw Error("No change to the Networker benchmark workload");
-    const root = path.resolve("build/ci-packages/packages");
+    const root = path.resolve("dependencies/managed/packages/ci-packages");
     const bytes = model(settings,base,head,require(path.join(root,"roblox/model.cjs")));
     const {openBinary} = require(path.join(root,"benchmark/binary.cjs"));
     // The pinned transport accepts dispatches. The real event and exact pair were

@@ -12,7 +12,7 @@ const {comparisonCompetitors} = require("../../../../tests/network/benchmarks/co
 const sha = /^[a-f0-9]{40}$/;
 const id = /^[1-9][0-9]{0,19}$/;
 const output = "build/pr-benchmark";
-const ciPackages = "build/ci-packages";
+const ciPackages = "dependencies/managed/packages/ci-packages";
 const maxBytes = 4 * 1024 * 1024;
 const maxAge = 24 * 60 * 60 * 1000;
 const paths = [
@@ -84,8 +84,8 @@ async function main(mode, env) {
     const git = args => execFileSync("git",args,{encoding:"utf8"}).trim();
     if (git(["rev-parse","HEAD"]) !== current.base) throw Error("Benchmark checkout changed before storage");
     const key = identity(current.base,current.head,settings,(commit,file) => git(["rev-parse",commit+":"+file]),
-        git(["-C",ciPackages,"rev-parse","HEAD"]));
-    const storage = require(path.resolve(ciPackages,"packages/storage/storage.cjs"));
+        JSON.parse(fs.readFileSync("dependencies/dependencies.lock","utf8")).entries["tools.ciPackages"].resolution.commit);
+    const storage = require(path.resolve(ciPackages,"storage/storage.cjs"));
     const snapshot = await storage.load(current.repository);
     const archive = "benchmarks/pr/" + current.pr;
     const prefix = archive + "/" + key;
