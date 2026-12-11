@@ -391,6 +391,14 @@ test("validates and reports methodology 5 through 7 transport evidence", () => {
         .find(row=>row.refinements?.length)?.refinements[1].rate,1680);
     first.refinements[1].rate = 1700;
     assert.throws(()=>parse(log(adaptiveRows),adaptive),/Invalid sustained/);
+    const expanded = {...v7,execution:{...v7.execution,mixed:[...execution.unreliable,"Warp"]}};
+    const nativeRow = v7Rows.find(row=>row.id==="RobloxRemoteEvent");
+    const expandedRows = v7Rows.map(row=>row.id==="Warp" ? {
+        ...row,mixedLoads:nativeRow.mixedLoads,mixedBursts:nativeRow.mixedBursts,downstream:nativeRow.downstream,
+    } : row);
+    const warp = parse(log(expandedRows),expanded).cases.find(row=>row.id==="Warp");
+    assert.ok(warp.trials.every(row=>row.mixedLoads?.length===1 && row.unreliableLoads===undefined));
+    assert.throws(()=>parse(log(expandedRows),v7),/Unexpected/);
     const parsedV7 = parse(log(v7Rows),v7);
     const extended = summarizeSession(parsedV7);
     assert.equal(extended.loads[0].capacity.lastPassingRate,1920);
@@ -506,4 +514,19 @@ test("fanout evidence binds all five modes to the same four-client session", () 
     assert.deepEqual(parse(log(rows),{fixture}).rows,rows);
     assert.throws(()=>parse(log(rows.slice(0,8)),{fixture}),/Incomplete/);
     assert.throws(()=>parse(log([{...rows[0],received:[481,480,480,480]},...rows.slice(1)]),{fixture}),/Invalid/);
+});
+
+
+test("profiles recognized Networker encode, decode and dispatch without editing source modules", () => {
+    const {instrumentOwned} = require("./transport.cjs");
+    const file = "Internal/Event.luau";
+    const original = fs.readFileSync(path.resolve("source/Networker",file),"utf8");
+    const modules = new Map([[file,original]]);
+    const profiled = instrumentOwned(modules,"NetworkerBase");
+    assert.equal(modules.get(file),original);
+    const code = profiled.get(file);
+    for (const phase of ["encode","decode","dispatch"]) assert.ok(code.includes('debug.profilebegin("NetworkerBase '+phase+'")'));
+    assert.equal((code.match(/debug.profileend\(\)/g)??[]).length,3);
+    const incompatible = new Map([[file,"return {}"]]);
+    assert.equal(instrumentOwned(incompatible,"NetworkerBase"),incompatible);
 });

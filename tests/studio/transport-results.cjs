@@ -175,10 +175,12 @@ function checkModern(record, execution, failed, telemetry) {
     if (record.trial === 1 ? !nonnegative(setupSeconds) : setupSeconds !== undefined)
         throw Error("Invalid client adapter setup observation");
     const hasUnreliable = execution.unreliable.includes(record.id);
-    if (telemetry && hasUnreliable && execution.profile === "source") checkDownstream(downstream, execution);
+    const hasMixed = (execution.mixed ?? execution.unreliable).includes(record.id);
+    if (telemetry && hasMixed && execution.profile === "source") checkDownstream(downstream, execution);
     else if (downstream !== undefined) throw Error("Unexpected downstream observations");
-    const cases = [[bursts, execution.bursts], ...(hasUnreliable ? [[unreliable, execution.bursts], [mixedBursts, [4,16]]] : [])];
-    if ((!telemetry && mixedLoads !== undefined) || (!hasUnreliable && [unreliable, unreliableLoads, mixedBursts, mixedLoads].some(value=>value !== undefined)))
+    const cases = [[bursts, execution.bursts], ...(hasUnreliable ? [[unreliable, execution.bursts]] : []), ...(hasMixed ? [[mixedBursts, [4,16]]] : [])];
+    if ((!telemetry && mixedLoads !== undefined) || (!hasUnreliable && [unreliable, unreliableLoads].some(value=>value !== undefined)) ||
+        (!hasMixed && [mixedBursts, mixedLoads].some(value=>value !== undefined)))
         throw Error("Unexpected specialized case");
     for (const [batches, sizes] of cases) {
         checkBursts(batches, sizes);
@@ -198,8 +200,8 @@ function checkModern(record, execution, failed, telemetry) {
     } else if (recoveryLoad !== undefined) throw Error("Unexpected recovery observations");
     if (hasUnreliable) {
         checkSweeps(unreliableLoads, execution, telemetry);
-        if (telemetry) checkSweeps(mixedLoads, {...execution, loadRates:[execution.mixedLoadRate]}, true);
     }
+    if (telemetry && hasMixed) checkSweeps(mixedLoads, {...execution, loadRates:[execution.mixedLoadRate]}, true);
 }
 
 function parse(log, manifest) {
@@ -223,6 +225,10 @@ function parse(log, manifest) {
     if (manifest.fixtureVersion >= 4 &&
         JSON.stringify(unreliable) !== '["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"]')
         throw Error("Invalid unreliable burst inventory");
+    const mixed = manifest.execution?.mixed;
+    if (mixed !== undefined && (!telemetry || !Array.isArray(mixed) || new Set(mixed).size !== mixed.length ||
+        mixed.some(id=>!specs.has(id)) || unreliable.some(id=>!mixed.includes(id))))
+        throw Error("Invalid mixed transport inventory");
     let session, engine, previous = {index: 0, elapsed: 0};
     for (const line of log.split(/\r?\n/)) {
         const offset = line.indexOf(marker);
@@ -267,7 +273,8 @@ function parse(log, manifest) {
         trials.push(blocks ? {...evidence, context: record.context, ...(burstSizes && record.bursts ? {bursts:record.bursts} : {}),
             ...(unreliable && record.unreliable ? {unreliable:record.unreliable} : {}),
             ...(modern && record.initializationProbe ? {initializationProbe:record.initializationProbe} : {}),
-            ...(modern && !failed ? {loads:record.loads, ...(record.unreliableLoads ? {unreliableLoads:record.unreliableLoads, mixedBursts:record.mixedBursts} : {}),
+            ...(modern && !failed ? {loads:record.loads, ...(record.unreliableLoads ? {unreliableLoads:record.unreliableLoads} : {}),
+                ...(record.mixedBursts ? {mixedBursts:record.mixedBursts} : {}),
                 ...(telemetry && record.mixedLoads ? {mixedLoads:record.mixedLoads} : {}),
                 ...(telemetry && record.downstream ? {downstream:record.downstream} : {}),
                 ...(telemetry && record.refinements ? {refinements:record.refinements} : {}),

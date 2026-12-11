@@ -19,6 +19,7 @@ const schemaVersion = 1, fixtureVersion = settings.methodology, scope = "studio-
 const pins = competitors.filter(spec => spec.kind !== "engine");
 const libraries = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", ...pins.map(pin => pin.name)];
 const unreliable = ["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"];
+const mixed = [...unreliable,"Remo","Comm","Warp","BridgeNet2","RbxNet","FlameworkNetworking","NetRay","Red"];
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const source = (name, code) => instance(name, {head:code, children:new Map()});
 const container = (kind, name, children) => '<Item class="' + kind + '"><Properties><string name="Name">' +
@@ -78,11 +79,32 @@ function identity(env, directory) {
     const loadSeconds = profile === "source" ? settings.sourceLoadSeconds : settings.loadSeconds;
     return {version:1,schemaVersion,fixtureVersion,repository,pr,base,head,builder,scope,cases,
         execution:{...schedule(libraries, [repository, pr, base, head, builder].join("/"), trials),
-            profile, trials, refinements:profile === "source" ? 3 : 0, bursts:burstMessages, loadRates, loadSeconds, mixedLoadRate, maxSendsPerFrame, drainSeconds, quietSeconds, unreliable}};
+            profile, trials, refinements:profile === "source" ? 3 : 0, bursts:burstMessages, loadRates, loadSeconds, mixedLoadRate, maxSendsPerFrame, drainSeconds, quietSeconds, unreliable, mixed}};
 }
 
 function fetchProvider(pin, directory) {
     return pin.asset ? fetchStudioPackage(pin, directory) : fetchPackage(pin,directory);
+}
+
+// Instrument exact recognized code in the diagnostic fixture only.
+function instrumentOwned(modules, subject) {
+    const file = "Internal/Event.luau";
+    let code = modules.get(file);
+    if (!code) return modules;
+    const encode = "\t\tconst data = serializer.Encode(payload)";
+    const decode = "\t\tconst ok, value = pcall(serializer.Decode, payload)";
+    const dispatch = "\t\tfor _, callback in callbacks do";
+    function scope(line, name) {
+        const label = JSON.stringify(subject+" "+name);
+        return "\t\tdebug.profilebegin("+label+")\n"+line+"\n\t\tdebug.profileend()";
+    }
+    if ([encode,decode,dispatch].some(anchor=>code.split(anchor).length!==2)) return modules;
+    const end = "\n\tend\n\n\t--- Sends from the client";
+    if (code.split(end).length!==2) return modules;
+    code = code.replace(encode,scope(encode,"encode")).replace(decode,scope(decode,"decode"))
+        .replace(dispatch,"\t\tdebug.profilebegin("+JSON.stringify(subject+" dispatch")+")\n"+dispatch)
+        .replace(end,"\n\t\tdebug.profileend()"+end);
+    return new Map(modules).set(file,code);
 }
 
 function transport(output, fetch = fetchProvider, env = process.env, directory = root) {
@@ -126,7 +148,7 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
             ", samples=" + samples + ", bursts=" + luaArray(bursts) +
             ", loadRates=" + luaArray(loadRates) + ", loadSeconds=" + loadSeconds +
             ", mixedLoadRate=" + mixedLoadRate + ", maxSendsPerFrame=" + maxSendsPerFrame + ", drainSeconds=" + drainSeconds +
-            ", quietSeconds=" + quietSeconds + ", unreliable=" + luaArray(unreliable) + "}";
+            ", quietSeconds=" + quietSeconds + ", unreliable=" + luaArray(unreliable) + ", mixed=" + luaArray(mixed) + "}";
         const driver = container("Folder","NetworkerTests",source("TransportLibraries","return "+JSON.stringify(libraries).replace("[","{").replace("]","}"))+
             source("TransportSchedule", execution) + source("TransportBenchmark",
             fs.readFileSync(path.join(__dirname,"transport","Driver.luau"),"utf8")));
@@ -150,8 +172,12 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
         if (manifest.execution.profile === "source") {
             const fanoutSource = fs.readFileSync(path.join(__dirname,"transport","Fanout.luau"),"utf8");
             const fanout = source("TransportBenchmark",fanoutSource);
-            const subjects = instance("NetworkerBase",moduleTree(readModules(manifest.base,directory))) +
-                instance("NetworkerCandidate",moduleTree(readModules(manifest.head,directory)));
+            const baseModules = readModules(manifest.base,directory);
+            const headModules = readModules(manifest.head,directory);
+            const profiledBase = instrumentOwned(baseModules,"NetworkerBase");
+            const profiledHead = instrumentOwned(headModules,"NetworkerCandidate");
+            const subjects = instance("NetworkerBase",moduleTree(profiledBase)) +
+                instance("NetworkerCandidate",moduleTree(profiledHead));
             const fixture = hash(JSON.stringify({base:manifest.base,head:manifest.head,builder:manifest.builder}) +
                 workspace + players + lighting + subjects + fanout + server + client);
             const fanoutStorage = container("ReplicatedStorage","ReplicatedStorage",subjects +
@@ -161,7 +187,8 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
             const fanoutPath = path.join(path.dirname(output),"Fanout.rbxlx");
             fs.writeFileSync(fanoutPath,fanoutPlace);
             fs.writeFileSync(fanoutPath+".json",JSON.stringify({fixture,base:manifest.base,head:manifest.head,
-                builder:manifest.builder,placeSha256:hash(fanoutPlace)},null,2)+"\n");
+                builder:manifest.builder,profiled:{NetworkerBase:profiledBase!==baseModules,NetworkerCandidate:profiledHead!==headModules},
+                placeSha256:hash(fanoutPlace)},null,2)+"\n");
         }
         for (const tool of ["studio-log.cjs", "transport-results.cjs", "session-summary.cjs", "fanout-results.cjs", "studio-playtest.luau"])
             fs.copyFileSync(path.join(__dirname,tool),path.join(path.dirname(output),tool));
@@ -171,5 +198,5 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
     }
 }
 
-module.exports = {transport,readModules};
+module.exports = {transport,readModules,instrumentOwned};
 if (require.main === module) transport(process.argv[2] || "build/artifacts/tests/studio/Transport.rbxlx");
