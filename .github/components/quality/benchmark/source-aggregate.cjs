@@ -56,7 +56,7 @@ async function main(env) {
     const config = JSON.parse(await fs.readFile("config/benchmarks.json", "utf8"));
     const identify = commit => inputs(commit, config);
     const identity = identify(env.GITHUB_SHA);
-    const storage = require(path.resolve("build/ci-packages/packages/storage/storage.cjs"));
+    const storage = require(path.resolve("dependencies/managed/packages/ci-packages/storage/storage.cjs"));
     const snapshot = await storage.load(env.GITHUB_REPOSITORY);
     const root = "build/benchmark-aggregate";
     const entries = await storage.withDrive(snapshot, env.GITHUB_REPOSITORY, async store => {

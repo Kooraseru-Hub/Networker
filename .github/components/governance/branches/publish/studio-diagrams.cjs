@@ -7,7 +7,7 @@ const {execFileSync} = require("node:child_process");
 const {chartSpec} = require("../../../quality/benchmark/studio-chart.cjs");
 
 const staging = "build/benchmark-publication/main/benchmarks";
-const template = "build/studio-template/.github/components/quality/benchmark/render.sh";
+const template = ".github/components/quality/benchmark/render.sh";
 const sha = /^[a-f0-9]{40}$/;
 
 function lookup(pulls, repository, branch, revision) {
@@ -147,7 +147,7 @@ async function main(env) {
         entry.path === "source" && entry.type === "tree")?.sha;
     // Squash and merge commits can share evidence only when the published source tree matches.
     if (tree(head) !== git(["rev-parse",revision+":source"])) return;
-    const storage = require(path.resolve("build/ci-packages/packages/storage/storage.cjs"));
+    const storage = require(path.resolve("dependencies/managed/packages/ci-packages/storage/storage.cjs"));
     const published = await storage.withDrive(await storage.load(repository),repository,
         store => stage(store,{repository,pr:pull.number,base,head},revision),env);
     console.log(published ? "Staged verified Studio chart for generated main" :
