@@ -289,8 +289,7 @@ recognized implementation. The manifest records which revisions were
 instrumented. Use its matching manifest to parse its logs. The ordinary fan-out and
 transport places retain uninstrumented source. Dispatch includes scheduling callbacks and any immediate work
 inside those calls. Networker's reliable event sends directly and has no
-deferred flush phase. Third-party flush and GC attribution require separate
-adapter-specific instrumentation.
+deferred flush phase. Third-party flush and memory observations use the separate diagnostic fixtures described below. Exact library-exclusive GC attribution is not exposed.
 
 ### Transport benchmark contracts
 
@@ -300,7 +299,7 @@ The context provides measurement primitives and the currently selected adapter's
 capabilities. The runner executes the modules in filename order and rejects
 conflicting evidence fields. Existing methodology-7 field names are preserved;
 new evidence fields still need a corresponding validator/report contract.
-The initial RTT probe and session orchestration remain in Driver.luau.
+The startup RTT control probes and session orchestration remain in Driver.luau; measured RTT uses its own workload phase.
 
 Each transport adapter is declared in `transport/adapters.json` with its module
 and mixed/unreliable capabilities. Adapter modules in `transport/Adapters/`

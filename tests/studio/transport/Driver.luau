@@ -85,8 +85,8 @@ local function emit(value: { [string]: unknown })
 		const hex = string.gsub(bytes, ".", function(character)
 			return string.format("%02x", string.byte(character))
 		end)
-		print(string.format("%s_CHUNK %s %d %d/%d %d %s %s END",
-			if diagnostic then "NETWORKER_DIAGNOSTIC" else "NETWORKER_TRANSPORT", tostring(value.session), emitted, index, count, #encoded, checksum, hex))
+		print(string.format("%s %s %d %d/%d %d %s %s END",
+			if diagnostic then "NETWORKER_DIAGNOSTIC_CHUNK" else "NETWORKER_TRANSPORT_CHUNK", tostring(value.session), emitted, index, count, #encoded, checksum, hex))
 	end
 end
 
