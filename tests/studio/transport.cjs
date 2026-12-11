@@ -19,7 +19,7 @@ const schemaVersion = 1, fixtureVersion = settings.methodology, scope = "studio-
 const pins = competitors.filter(spec => spec.kind !== "engine");
 const libraries = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", ...pins.map(pin => pin.name)];
 const unreliable = ["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"];
-const mixed = [...unreliable,"Remo","Comm","Warp","BridgeNet2","RbxNet","FlameworkNetworking","NetRay","Red"];
+const mixed = [...unreliable,"Remo","Comm","Warp","BridgeNet2","RbxNet","FlameworkNetworking","NetRay","Red","Jolt","ByteNet","ByteNetMax","QuickNet","BitNet"];
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const source = (name, code) => instance(name, {head:code, children:new Map()});
 const container = (kind, name, children) => '<Item class="' + kind + '"><Properties><string name="Name">' +

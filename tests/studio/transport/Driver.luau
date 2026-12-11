@@ -20,30 +20,11 @@ type Wire = {
 	Listen: ((Player?, number) -> ()) -> (),
 }
 
-type RemoteStyle = {
-	FireClient: (RemoteStyle, Player, number) -> (),
-	FireServer: (RemoteStyle, number) -> (),
-	OnServerEvent: {Connect: (any, (Player?, number) -> ()) -> ()},
-	OnClientEvent: {Connect: (any, (number) -> ()) -> ()},
-}
-
 local endpointName = "TransportBenchmark"
 
---- Adapt libraries with Roblox-style event methods without bypassing their transport.
-local function remoteWire(event: RemoteStyle): Wire
-	if RunService:IsServer() then
-		return {
-			Send = function(player, value) event:FireClient(assert(player), value) end,
-			Listen = function(callback) event.OnServerEvent:Connect(callback) end,
-		}
-	end
-	return {
-		Send = function(_, value) event:FireServer(value) end,
-		Listen = function(callback)
-			event.OnClientEvent:Connect(function(value) callback(nil, value) end)
-		end,
-	}
-end
+-- BitNet assigns event IDs by declaration order. Mount both schemas once on
+-- each peer, irrespective of when their respective measurement lanes open.
+local bitNetEvents: {scalar: any, mixed: any}? = nil
 
 local function provider(name: string): any
 	return load(assert(Storage:FindFirstChild(name)) :: ModuleScript)
@@ -257,47 +238,77 @@ local function open(name: string, useUnreliable: boolean?, mixed: boolean?): Wir
 		}
 	end
 
+	--- Use the actual public event for both scalar and schema-defined records.
+	local function remoteWire(event: any): Wire
+		if RunService:IsServer() then
+			return {
+				Send = function(player, value) event:FireClient(assert(player), makeValue(value)) end,
+				Listen = function(callback) event.OnServerEvent:Connect(onServer(callback)) end,
+			}
+		end
+		return {
+			Send = function(_, value) event:FireServer(makeValue(value)) end,
+			Listen = function(callback) event.OnClientEvent:Connect(onClient(callback)) end,
+		}
+	end
+
 	if name == "QuickNet" then
 		const quick = provider(name)
-		return remoteWire(quick:register(endpointName, quick.Data.NumberU32))
+		const data = quick.Data
+		const schema = if mixed then {sequence = data.NumberU32, label = data.String,
+			active = data.Boolean, position = data.Vector3F32, data = data.Buffer} else data.NumberU32
+		return remoteWire(quick:register(adapterName, schema))
 	end
 
 	if name == "BitNet" then
-		const bitnet = provider(name)({})
-		return remoteWire(bitnet.event({Args = bitnet.types.tuple(bitnet.types.u32)}))
+		if not bitNetEvents then
+			const bitnet = provider(name)({})
+			const types = bitnet.types
+			const scalar = bitnet.event({Args = types.tuple(types.u32)})
+			const record = types.struct({sequence = types.u32, label = types.string,
+				active = types.bool, position = types.vec3, data = types.buffer})
+			const rich = bitnet.event({Args = types.tuple(record)})
+			bitNetEvents = {scalar = scalar, mixed = rich}
+		end
+		const events = assert(bitNetEvents)
+		return remoteWire(if mixed then events.mixed else events.scalar)
 	end
 
 	if name == "Jolt" then
 		const jolt = provider(name)
 		if RunService:IsServer() then
-			const channel = jolt.Server(endpointName)
+			const channel = jolt.Server(adapterName)
 			return {
-				Send = function(player, value) channel:Fire(assert(player), value) end,
-				Listen = function(callback) channel:Connect(callback) end,
+				Send = function(player, value) channel:Fire(assert(player), makeValue(value)) end,
+				Listen = function(callback) channel:Connect(onServer(callback)) end,
 			}
 		end
-		const channel = jolt.Client(endpointName)
+		const channel = jolt.Client(adapterName)
 		return {
-			Send = function(_, value) channel:Fire(value) end,
-			Listen = function(callback)
-				channel:Connect(function(value: number) callback(nil, value) end)
-			end,
+			Send = function(_, value) channel:Fire(makeValue(value)) end,
+			Listen = function(callback) channel:Connect(onClient(callback)) end,
 		}
 	end
 
 	if name == "ByteNet" or name == "ByteNetMax" then
 		const library = provider(name)
-		const namespace = library.defineNamespace(endpointName, function()
-			const packets = {Echo = library.definePacket({value = library.uint32, reliabilityType = "reliable"})}
+		const namespace = library.defineNamespace(adapterName, function()
+			const schema = if mixed then library.struct({sequence = library.uint32, label = library.string,
+				active = library.bool, position = library.vec3, data = library.buff}) else library.uint32
+			const packets = {Echo = library.definePacket({value = schema, reliabilityType = "reliable"})}
 			return if name == "ByteNetMax" then {packets = packets} else packets
 		end)
 		const packet = assert(if name == "ByteNetMax" then namespace.packets.Echo else namespace.Echo)
 		return {
 			Send = function(player, value)
-				if player then packet.sendTo(value, player) else packet.send(value) end
+				const payload = makeValue(value)
+				if player then packet.sendTo(payload, player) else packet.send(payload) end
 			end,
 			Listen = function(callback)
-				packet.listen(function(value: number, player: Player?) callback(player, value) end)
+				packet.listen(function(payload: unknown, player: Player?)
+					const value = readSequence(payload, mixed)
+					if value then callback(player, value) end
+				end)
 			end,
 		}
 	end

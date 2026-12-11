@@ -276,8 +276,12 @@ outside its measurement boundary.
 
 Mixed-record eligibility is independent of unreliable delivery. The fixture
 adds Remo, Comm, Warp, BridgeNet2, RbxNet, FlameworkNetworking, NetRay,
-and Red through their reliable event paths. The receiver validates the complete record. Libraries outside the
-mixed inventory retain their common numeric benchmark coverage.
+Red, Jolt, ByteNet, ByteNetMax, QuickNet, and BitNet through their reliable
+event paths. Schema-based adapters declare all five fields including the
+variable-sized buffer; Jolt uses its normal dynamic serialization. The
+receiver validates the complete record. Libraries outside the mixed inventory
+retain their common numeric benchmark coverage. Studio runtime validation
+is required before claiming successful mixed-record delivery.
 
 The optional `FanoutProfiled.rbxlx` fixture adds separate MicroProfiler scopes for Networker encode,
 protected decode, and callback dispatch when the exact revision has the
