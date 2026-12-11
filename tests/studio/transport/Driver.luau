@@ -579,10 +579,13 @@ local Runner = require(script.Parent.BenchmarkRunner)
 local function client()
 	assert(RunService:IsStudio() and RunService:IsClient() and Players.LocalPlayer, "Studio client required")
 	const fixture = load(assert(Storage:FindFirstChild("TransportFixtureIdentity")) :: ModuleScript)
+	-- Wait for every workload before starting the session or its server deadlines.
+	const folder = script.Parent:WaitForChild("Benchmarks", 30)
+	assert(folder and folder:IsA("Folder"), "Missing transport benchmark folder")
+	const workloads = Runner.Discover(folder)
 	if not Storage:GetAttribute(startAttribute) then start() end
 	const session = awaitStart()
 	const engine = version()
-	const workloads = Runner.Discover(assert(script.Parent:FindFirstChild("Benchmarks")))
 	print((if diagnostic then "NETWORKER_DIAGNOSTIC_START " else "NETWORKER_TRANSPORT_START ") .. fixture .. " " .. session)
 	const failures: { [string]: string } = {}
 	const connections: { [string]: Receiver } = {}

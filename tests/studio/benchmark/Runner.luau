@@ -8,18 +8,25 @@ export type Benchmark<Context> = {
 	Run: (Context, Evidence) -> Evidence,
 }
 
--- No library or workload is required until its definition is discovered.
+--- Waits for the complete fixture workload inventory before loading any definitions.
 local function Discover(folder: Instance): {Benchmark<any>}
+	const load: (ModuleScript) -> any = require
+	const deadline = os.clock() + 30
+	const inventory = folder:WaitForChild("BenchmarkInventory", math.max(0, deadline - os.clock()))
+	assert(inventory and inventory:IsA("ModuleScript"), "Missing benchmark inventory in " .. folder:GetFullName())
+	const expected: {string} = load(inventory)
+	assert(#expected > 0, "Empty benchmark inventory in " .. folder:GetFullName())
+
+	-- The client can receive the folder and its ModuleScripts on different frames.
 	const modules: {ModuleScript} = {}
-	for _, child in folder:GetChildren() do
-		if child:IsA("ModuleScript") and child.Name:sub(-5) == ".bench" then
-			table.insert(modules, child)
-		end
+	for index, name in expected do
+		const child = folder:WaitForChild(name, math.max(0, deadline - os.clock()))
+		assert(child and child:IsA("ModuleScript"), "Missing benchmark module " .. name .. " in " .. folder:GetFullName())
+		modules[index] = child
 	end
-	table.sort(modules, function(a: ModuleScript, b: ModuleScript) return a.Name < b.Name end)
+
 	const benchmarks: {Benchmark<any>} = {}
 	const names: {[string]: boolean} = {}
-	const load: (ModuleScript) -> any = require
 	for _, module in modules do
 		const benchmark = load(module)
 		assert(type(benchmark) == "table" and type(benchmark.Name) == "string"
@@ -31,7 +38,6 @@ local function Discover(folder: Instance): {Benchmark<any>}
 		names[benchmark.Name] = true
 		table.insert(benchmarks, benchmark)
 	end
-	assert(#benchmarks > 0, "No .bench modules discovered")
 	return benchmarks
 end
 
