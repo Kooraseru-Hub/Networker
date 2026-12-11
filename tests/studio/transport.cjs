@@ -176,19 +176,24 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
             const headModules = readModules(manifest.head,directory);
             const profiledBase = instrumentOwned(baseModules,"NetworkerBase");
             const profiledHead = instrumentOwned(headModules,"NetworkerCandidate");
-            const subjects = instance("NetworkerBase",moduleTree(profiledBase)) +
-                instance("NetworkerCandidate",moduleTree(profiledHead));
-            const fixture = hash(JSON.stringify({base:manifest.base,head:manifest.head,builder:manifest.builder}) +
-                workspace + players + lighting + subjects + fanout + server + client);
-            const fanoutStorage = container("ReplicatedStorage","ReplicatedStorage",subjects +
-                source("FanoutIdentity","return "+JSON.stringify(fixture)) + container("Folder","NetworkerTests",fanout));
-            const fanoutPlace = '<roblox version="4"><External>null</External><External>nil</External>' +
-                workspace + players + lighting + fanoutStorage + server + client + "</roblox>";
-            const fanoutPath = path.join(path.dirname(output),"Fanout.rbxlx");
-            fs.writeFileSync(fanoutPath,fanoutPlace);
-            fs.writeFileSync(fanoutPath+".json",JSON.stringify({fixture,base:manifest.base,head:manifest.head,
-                builder:manifest.builder,profiled:{NetworkerBase:profiledBase!==baseModules,NetworkerCandidate:profiledHead!==headModules},
-                placeSha256:hash(fanoutPlace)},null,2)+"\n");
+            for (const [filename,baseSource,headSource] of [
+                ["Fanout.rbxlx",baseModules,headModules],
+                ["FanoutProfiled.rbxlx",profiledBase,profiledHead],
+            ]) {
+                const subjects = instance("NetworkerBase",moduleTree(baseSource)) +
+                    instance("NetworkerCandidate",moduleTree(headSource));
+                const fixture = hash(JSON.stringify({base:manifest.base,head:manifest.head,builder:manifest.builder,filename}) +
+                    workspace + players + lighting + subjects + fanout + server + client);
+                const fanoutStorage = container("ReplicatedStorage","ReplicatedStorage",subjects +
+                    source("FanoutIdentity","return "+JSON.stringify(fixture)) + container("Folder","NetworkerTests",fanout));
+                const fanoutPlace = '<roblox version="4"><External>null</External><External>nil</External>' +
+                    workspace + players + lighting + fanoutStorage + server + client + "</roblox>";
+                const fanoutPath = path.join(path.dirname(output),filename);
+                fs.writeFileSync(fanoutPath,fanoutPlace);
+                fs.writeFileSync(fanoutPath+".json",JSON.stringify({fixture,base:manifest.base,head:manifest.head,
+                    builder:manifest.builder,profiled:{NetworkerBase:baseSource!==baseModules,NetworkerCandidate:headSource!==headModules},
+                    placeSha256:hash(fanoutPlace)},null,2)+"\n");
+            }
         }
         for (const tool of ["studio-log.cjs", "transport-results.cjs", "session-summary.cjs", "fanout-results.cjs", "studio-playtest.luau"])
             fs.copyFileSync(path.join(__dirname,tool),path.join(path.dirname(output),tool));

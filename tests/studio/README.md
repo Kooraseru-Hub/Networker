@@ -279,11 +279,11 @@ adds Remo, Comm, Warp, BridgeNet2, RbxNet, FlameworkNetworking, NetRay,
 and Red through their reliable event paths. The receiver validates the complete record. Libraries outside the
 mixed inventory retain their common numeric benchmark coverage.
 
-Fanout fixtures add separate MicroProfiler scopes for Networker encode,
+The optional `FanoutProfiled.rbxlx` fixture adds separate MicroProfiler scopes for Networker encode,
 protected decode, and callback dispatch when the exact revision has the
 recognized implementation. The manifest records which revisions were
-instrumented. The ordinary transport place retains the uninstrumented
-source. Dispatch includes scheduling callbacks and any immediate work
+instrumented. Use its matching manifest to parse its logs. The ordinary fan-out and
+transport places retain uninstrumented source. Dispatch includes scheduling callbacks and any immediate work
 inside those calls. Networker's reliable event sends directly and has no
 deferred flush phase. Third-party flush and GC attribution require separate
 adapter-specific instrumentation.
