@@ -125,6 +125,30 @@ local function measureRoundTrip(serializer: Serializer, size: number, trial: num
 	return elapsed * 1e9 / COUNT
 end
 
+--- Prebuild payloads with distinct serialization costs before measuring either revision.
+local function additionalInputs(shape: string, trial: number): { Value }
+	const inputs: { Value } = {}
+	const random = Random.new(137 + trial)
+	for index = 1, COUNT do
+		if shape == "scalar" then
+			inputs[index] = {index % 256}
+		elseif shape == "booleans" then
+			const fields: { [Key]: Value } = {}
+			for field = 1, 64 do
+				fields[field] = random:NextInteger(0, 1) == 1
+			end
+			inputs[index] = fields
+		else
+			const bytes: {string} = {}
+			for byte = 1, 64 + index % 128 do
+				bytes[byte] = string.char(random:NextInteger(32, 126))
+			end
+			inputs[index] = {index, table.concat(bytes)}
+		end
+	end
+	return inputs
+end
+
 --- Measures cold root import and both owned serializers in the paired task.
 local function run(subject: ModuleScript, trial: number): { [string]: number }
 	const start = os.clock()
@@ -155,6 +179,13 @@ local function run(subject: ModuleScript, trial: number): { [string]: number }
 	}
 	for _, shape in {"numeric-repeated", "numeric-unique", "string-unique", "mixed-flat", "mixed-nested"} do
 		const encode, decode, bytes = measure(dynamic, dynamicInputs(inputs, shape))
+		const prefix = "dynamic." .. shape .. "."
+		metrics[prefix .. "encode_ns"] = encode
+		metrics[prefix .. "decode_ns"] = decode
+		metrics[prefix .. "bytes"] = bytes
+	end
+	for _, shape in {"scalar", "booleans", "changing-string"} do
+		const encode, decode, bytes = measure(dynamic, additionalInputs(shape, trial))
 		const prefix = "dynamic." .. shape .. "."
 		metrics[prefix .. "encode_ns"] = encode
 		metrics[prefix .. "decode_ns"] = decode

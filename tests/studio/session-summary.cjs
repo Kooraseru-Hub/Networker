@@ -19,6 +19,22 @@ function summarizeLoad(trials, field, rates) {
     });
 }
 
+// Qualify a tested rate only when every scheduled block meets the declared budget.
+function capacity(reliable, expectedBlocks) {
+    const points = reliable.map(load => {
+        const usable = load.blocks.filter(block => block.status === "observed" && block.sent >= block.planned * 0.95);
+        const passes = block => block.inWindow >= block.sent * 0.99 &&
+            block.echoed === block.sent && block.duplicates === 0 &&
+            block.maxFrameSeconds <= 0.05 && block.probeSent > 0 &&
+            block.probeSamples.length === block.probeSent && block.probeSamples.every(sample => sample <= 100000);
+        return {rate:load.rate, status:usable.length !== expectedBlocks ? "unqualified" :
+            usable.every(passes) ? "passed" : "failed"};
+    });
+    const firstUnqualified = points.findIndex(point => point.status !== "passed");
+    const prefix = firstUnqualified < 0 ? points : points.slice(0, firstUnqualified);
+    return {lastPassingRate:prefix.at(-1)?.rate ?? null, next:points[prefix.length] ?? null, points};
+}
+
 function summarizeSession(result) {
     if (result.fixtureVersion < 2) return null;
     const modern = result.fixtureVersion >= 5;
@@ -67,12 +83,23 @@ function summarizeSession(result) {
                 adapterFailures:blocks.filter(row=>!["measured","incomplete"].includes(row.status))};
         })};
     }) : undefined;
-    const loads = modern ? result.cases.map(({id,trials}) => ({
-        id, reliable:summarizeLoad(trials, "loads", result.execution.loadRates),
+    const loads = modern ? result.cases.map(({id,trials}) => {
+        const reliable = summarizeLoad(trials, "loads", result.execution.loadRates);
+        const extended = result.fixtureVersion >= 7;
+        return {
+        id, reliable,
         unreliable:result.execution.unreliable.includes(id) ? summarizeLoad(trials, "unreliableLoads", result.execution.loadRates) : null,
         setupSeconds:trials[0].setupSeconds ?? null,
         mixedBursts:trials.flatMap(trial=>(trial.mixedBursts ?? []).map(row=>({trial:trial.trial,...row}))),
-    })) : undefined;
+        ...(extended ? {
+            mixed:summarizeLoad(trials, "mixedLoads", [result.execution.mixedLoadRate]),
+            downstream:trials.flatMap(trial=>trial.downstream ? [{trial:trial.trial, ...trial.downstream}] : []),
+            recovery:summarizeLoad(trials.map(trial=>({...trial,recovery:trial.recoveryLoad ? [trial.recoveryLoad] : []})),
+                "recovery", result.execution.profile === "source" ? result.execution.loadRates.slice(0,1) : []),
+            capacity:result.execution.profile === "source" ? capacity(reliable,result.execution.trials) : null,
+        } : {}),
+        };
+    }) : undefined;
     const probe = modern ? result.cases.find(row => row.id === "RobloxRemoteEvent")?.trials[0].initializationProbe : undefined;
     const initializationProbe = probe ? {
         beforeMs:probe.before ? median(probe.before) / 1000 : null,
@@ -89,4 +116,38 @@ function summarizeSession(result) {
         interpretation: "Descriptive paired block summaries from one session. All valid observations remain in the evidence."};
 }
 
-module.exports = {summarizeSession};
+function compareSessions(results) {
+    if (results.length < 2) throw Error("Supply at least two independent playtests of the same fixture");
+    const first = results[0];
+    if (first.fixtureVersion < 2 || results.some(result => result.fixture !== first.fixture || result.engine !== first.engine) ||
+        new Set(results.map(result => result.session)).size !== results.length)
+        throw Error("Expected distinct sessions with the same exact fixture and Studio engine");
+    const sessions = results.map(summarizeSession);
+    const expected = first.execution?.trials ?? 8;
+    const paired = sessions.map(row => ({session:row.session, blocks:row.paired.length,
+        medianDifferenceMs:row.medianDifferenceMs, incompleteControl:row.unstable.incompleteControl}));
+    const valid = paired.filter(row => row.blocks === expected && !row.incompleteControl);
+    const signs = valid.map(row => Math.sign(row.medianDifferenceMs));
+    const count = sign => signs.filter(value => value === sign).length;
+    return {fixture:first.fixture, fixtureVersion:first.fixtureVersion, engine:first.engine, sessions:paired,
+        direction:{faster:count(-1), tied:count(0), slower:count(1), incomplete:paired.length - valid.length},
+        medianSessionDifferenceMs:valid.length ? median(valid.map(row => row.medianDifferenceMs)) : null,
+        interpretation:"Each playtest is one observation. Direction counts are descriptive and exclude incomplete pairs or controls."};
+}
+
+module.exports = {summarizeSession, compareSessions};
+if (require.main === module) {
+    try {
+        const {readFileSync} = require("node:fs");
+        const {parse} = require("./transport-results.cjs");
+        const [manifestFile, ...logs] = process.argv.slice(2);
+        if (!manifestFile || logs.length < 2)
+            throw Error("Usage: node session-summary.cjs Transport.rbxlx.json evidence-a.txt evidence-b.txt [more-evidence.txt...]");
+        const manifest = JSON.parse(readFileSync(manifestFile,"utf8"));
+        const results = logs.map(file => parse(readFileSync(file,"utf8"),manifest));
+        console.log(JSON.stringify(compareSessions(results),null,2));
+    } catch (error) {
+        console.error(error.message);
+        process.exitCode = 1;
+    }
+}

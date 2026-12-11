@@ -21,7 +21,7 @@ function config(data) {
         || !exact(data.destination, ["universeId","placeId"]) || !Object.values(data.destination).every(v => match(NUMBER,v))
         || !match(NUMBER, data.placeVersion) || !relative(data.source,"source") || !relative(data.harness,"tests")
         || !data.harness.endsWith(".luau") || !Number.isInteger(data.pairs) || data.pairs < 1 || data.pairs > 16 || (data.pairs !== 1 && data.pairs % 2)
-        || !Array.isArray(data.metrics) || !data.metrics.length || data.metrics.length > 24
+        || !Array.isArray(data.metrics) || !data.metrics.length || data.metrics.length > 40
         || data.metrics.some(v => !match(METRIC,v)) || new Set(data.metrics).size !== data.metrics.length)
         throw Error("Invalid trusted PR benchmark configuration");
     return data;

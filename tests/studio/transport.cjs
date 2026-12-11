@@ -65,10 +65,12 @@ function identity(env, directory) {
     if (!/^[1-9][0-9]*$/.test(configured) || !Number.isSafeInteger(trials) || trials > 8)
         throw Error("Expected between 1 and 8 Studio trials");
     const cases = libraries.map(id => ({id, trials, samples, unit:"us"}));
-    const {burstMessages, loadRates, loadSeconds, maxSendsPerFrame, drainSeconds, quietSeconds} = settings;
+    const {burstMessages, mixedLoadRate, maxSendsPerFrame, drainSeconds, quietSeconds} = settings;
+    const loadRates = profile === "source" ? settings.sourceLoadRates : settings.loadRates;
+    const loadSeconds = profile === "source" ? settings.sourceLoadSeconds : settings.loadSeconds;
     return {version:1,schemaVersion,fixtureVersion,repository,pr,base,head,builder,scope,cases,
         execution:{...schedule(libraries, [repository, pr, base, head, builder].join("/"), trials),
-            profile, trials, bursts:burstMessages, loadRates, loadSeconds, maxSendsPerFrame, drainSeconds, quietSeconds, unreliable}};
+            profile, trials, bursts:burstMessages, loadRates, loadSeconds, mixedLoadRate, maxSendsPerFrame, drainSeconds, quietSeconds, unreliable}};
 }
 
 function fetchProvider(pin, directory) {
@@ -110,12 +112,12 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
         const modules = instance("NetworkerBase",moduleTree(readModules(manifest.base,directory))) +
             instance("NetworkerCandidate",moduleTree(readModules(manifest.head,directory))) + packages;
         const blocks = JSON.stringify(manifest.execution.blocks).replaceAll("[", "{").replaceAll("]", "}");
-        const {warmup, samples, bursts, loadRates, loadSeconds, maxSendsPerFrame, drainSeconds, quietSeconds} = manifest.execution;
+        const {profile, warmup, samples, bursts, loadRates, loadSeconds, mixedLoadRate, maxSendsPerFrame, drainSeconds, quietSeconds} = manifest.execution;
         const luaArray = array => JSON.stringify(array).replaceAll("[", "{").replaceAll("]", "}");
-        const execution = "return {blocks=" + blocks + ", warmup=" + warmup +
+        const execution = "return {profile=" + JSON.stringify(profile) + ", blocks=" + blocks + ", warmup=" + warmup +
             ", samples=" + samples + ", bursts=" + luaArray(bursts) +
             ", loadRates=" + luaArray(loadRates) + ", loadSeconds=" + loadSeconds +
-            ", maxSendsPerFrame=" + maxSendsPerFrame + ", drainSeconds=" + drainSeconds +
+            ", mixedLoadRate=" + mixedLoadRate + ", maxSendsPerFrame=" + maxSendsPerFrame + ", drainSeconds=" + drainSeconds +
             ", quietSeconds=" + quietSeconds + ", unreliable=" + luaArray(unreliable) + "}";
         const driver = container("Folder","NetworkerTests",source("TransportLibraries","return "+JSON.stringify(libraries).replace("[","{").replace("]","}"))+
             source("TransportSchedule", execution) + source("TransportBenchmark",
@@ -137,7 +139,7 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
         fs.mkdirSync(path.dirname(output), {recursive:true});
         fs.writeFileSync(output,place);
         fs.writeFileSync(output + ".json",JSON.stringify(manifest,null,2) + "\n");
-        for (const tool of ["studio-log.cjs", "transport-results.cjs", "studio-playtest.luau"])
+        for (const tool of ["studio-log.cjs", "transport-results.cjs", "session-summary.cjs", "studio-playtest.luau"])
             fs.copyFileSync(path.join(__dirname,tool),path.join(path.dirname(output),tool));
         return manifest;
     } finally {

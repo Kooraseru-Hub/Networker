@@ -178,3 +178,53 @@ validator. Missing, duplicate, malformed or corrupted frames are rejected;
 no measurements are synthesized. The submission format remains the original
 NETWORKER_TRANSPORT JSON rows. Historical unframed logs remain supported.
 The checksum detects accidental corruption; it is not authentication.
+
+### Methodology 7
+
+Reviewers can prepare the longer fixture with `/benchmark studio prepare source` on an open same-repository PR. The
+trusted builder still reads the exact pair and its own accepted benchmark
+definitions. The default PR profile retains two blocks and two-second sweeps.
+The source profile offers 120, 480, 960, and 1,920 messages/s for four seconds
+per rate, with eight blocks by default. The collector gives this longer profile
+three hours by default. Both profiles retain the same common 21-competitor
+numeric inventory. The mixed lanes use Networker source, candidate, and the
+native RemoteEvent where the fixture can deliver and validate identical fields.
+Other libraries remain unavailable in those lanes.
+
+The sweep reports actual submissions and distinct deliveries, first and last
+echo times, and bounded drain. It times selected messages already in the load
+stream for sampled RTT, keeping the number of missing probe echoes visible.
+The loaded frame and heap values describe the client runtime, including
+fixture work. The traffic table shows coarse Studio engine rate estimates
+before and during the window. They include other traffic, can lag the offered
+workload, and are separate from serialized codec bytes. Compare actual
+delivered rates when interpreting these readings.
+
+The source profile also measures one-way server-to-client mixed records.
+The client counts distinct, fully validated deliveries through drain without
+echoing them. Server send-call wall time and maximum frame time are measured
+on the server. Client frame and drain observations are measured on the client.
+Neither clock is used to infer time of flight. The fixture is single-client.
+It does not measure multi-client fan-out or per-player routing scalability,
+and cannot attribute deferred flush, decoder, or allocator work by adapter.
+
+The source report shows the last consecutive tested rate that satisfies all
+block budgets and identifies the next failed or unqualified point. A run must
+offer at least 95% of planned messages per block to qualify. A passing block
+delivers at least 99% in-window and all by drain, returns every sampled RTT
+within 100 ms, records no duplicates, and stays within 50 ms maximum client
+frame time. A separate recovery lane repeats 120 messages/s after the highest
+offered rate and reports its own delivery, latency, and frame observations. Passing the highest tested rate is a lower bound. The paired
+Open Cloud codec suite separately reports encode, decode, and bytes for
+single-scalar records, dense booleans, and seeded variable-length strings.
+
+For repeatability, restart Studio from the same fixture and retain a separate
+log for each playtest. Compare two or more collected exports with
+`node session-summary.cjs Transport.rbxlx.json evidence-a.txt evidence-b.txt`.
+The command checks exact fixture and engine identity, rejects duplicate
+sessions, and summarizes direction across complete paired sessions without
+pooling individual RTT samples. Preserve the original logs and the manifest
+with the report. The collector and attachment reader use the same 8 MiB
+limit accepted by the shared validator. If the launcher observes Studio
+exiting before completion, it reports the last complete record count and
+partial-frame progress without changing the original log.

@@ -50,6 +50,7 @@ jobs:
           BENCHMARK_BASE: ${{ steps.request.outputs.base }}
           BENCHMARK_HEAD: ${{ steps.request.outputs.head }}
           BENCHMARK_BUILDER: ${{ github.sha }}
+          BENCHMARK_STUDIO_PROFILE: ${{ steps.request.outputs.profile }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin "refs/pull/$BENCHMARK_PR/head"

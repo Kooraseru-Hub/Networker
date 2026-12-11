@@ -32,6 +32,15 @@
     "dynamic.mixed-nested.decode_ns",
     "dynamic.mixed-nested.bytes",
     "dynamic.roundtrip-16.ns",
-    "dynamic.roundtrip-1024.ns"
+    "dynamic.roundtrip-1024.ns",
+    "dynamic.scalar.encode_ns",
+    "dynamic.scalar.decode_ns",
+    "dynamic.scalar.bytes",
+    "dynamic.booleans.encode_ns",
+    "dynamic.booleans.decode_ns",
+    "dynamic.booleans.bytes",
+    "dynamic.changing-string.encode_ns",
+    "dynamic.changing-string.decode_ns",
+    "dynamic.changing-string.bytes"
   ]
 }

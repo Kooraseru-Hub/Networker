@@ -231,7 +231,7 @@ function reportTables(model,compact=false) {
     }),r.unreliable.sent?r.unreliable.echoed+"/"+r.unreliable.sent:"N/A",state(r)])));
     const sweeps=rows=>model.modern&&!compact&&rows.some(row=>row.load)?details("Sustained load sweep",table(
         ["Library","Lane","Target/s","Observed blocks","Actual sends/s (median)","In-window echoes/s (median; range)","Echoed / submitted","Duplicates","Reordered","Submission (median µs/call)","Max client frame (ms)"],
-        rows.flatMap(row=>["reliable","unreliable"].flatMap(lane=>(row.load?.[lane]??[]).map(load=>[
+        rows.flatMap(row=>["reliable","unreliable","mixed","recovery"].flatMap(lane=>(row.load?.[lane]??[]).map(load=>[
             row.name,lane,load.rate,load.observed+"/"+load.blocks.length,format(median(load.offered)),
             load.active.length?`${format(median(load.active))} (${format(Math.min(...load.active))} to ${format(Math.max(...load.active))})`:"N/A",
             load.observed?`${load.echoed}/${load.sent}`:"N/A",load.duplicates,load.reordered,
@@ -239,6 +239,52 @@ function reportTables(model,compact=false) {
                 .map(block=>block.submissionSeconds*1e6/block.sent))),
             load.observed?format(1000*Math.max(...load.blocks.filter(block=>block.status==="observed").map(block=>block.maxFrameSeconds))):"N/A",
         ]))))):"";
+    const telemetry=rows=>model.fixtureVersion>=7&&!compact?details("Loaded latency and client runtime",table(
+        ["Library","Lane","Target/s","Probe echoes / sent","Median probe (ms)","Max probe (ms)",
+            "Median frame (mean ms per block)","Median sampled heap growth (KiB)","Median heap after drain minus start (KiB)"],
+        rows.flatMap(row=>["reliable","unreliable","mixed","recovery"].flatMap(lane=>(row.load?.[lane]??[]).map(load=>{
+            const blocks = load.blocks.filter(block=>block.status==="observed");
+            const probes = blocks.flatMap(block=>block.probeSamples);
+            return [row.name,lane,load.rate,blocks.length?`${probes.length}/${blocks.reduce((n, block)=>n+block.probeSent,0)}`:"N/A",
+                format(median(probes.map(sample=>sample/1000))),format(probes.length?Math.max(...probes)/1000:null),
+                format(median(blocks.filter(block=>block.frames>0).map(block=>block.frameTotalSeconds*1000/block.frames))),
+                format(median(blocks.map(block=>block.heapPeakKiB-block.heapStartKiB))),
+                format(median(blocks.map(block=>block.heapAfterDrainKiB-block.heapStartKiB)))];
+        })))
+    )+"<p>RTT probes sample the measured traffic. Heap readings include the whole client Luau runtime and fixture bookkeeping.</p>"):"";
+    const traffic=rows=>model.fixtureVersion>=7&&!compact?details("Studio client traffic (KB/s)",table(
+        ["Library","Lane","Target/s","Median delivered/s","Pre-window send","Active send","Pre-window receive","Active receive"],
+        rows.flatMap(row=>["reliable","unreliable","mixed","recovery"].flatMap(lane=>(row.load?.[lane]??[]).map(load=>{
+            const samples = load.blocks.filter(block=>block.status==="observed"&&block.traffic.samples>0).map(block=>block.traffic);
+            return [row.name,lane,load.rate,format(median(load.active)),
+                format(median(samples.map(value=>value.beforeSendKBps))),
+                format(median(samples.map(value=>value.sendKBpsTotal/value.samples))),
+                format(median(samples.map(value=>value.beforeReceiveKBps))),
+                format(median(samples.map(value=>value.receiveKBpsTotal/value.samples)))];
+        })))
+    )+"<p>Engine rate estimates include other Studio traffic and may lag the window. Compare delivered rates before comparing these readings.</p>"):"";
+    const capacity=model.profile==="source"&&model.fixtureVersion>=7&&!compact?details("Qualified reliable echo rates",table(
+        ["Library","Last passing tested rate/s","Next tested point","Observations"],
+        model.rows.map(row=>{
+            const value = row.load?.capacity;
+            const point = value?.next;
+            return [row.name,format(value?.lastPassingRate),point?`${point.rate}/s (${point.status})`:value?"Sweep ceiling":"N/A",
+                value?.points.map(p=>`${p.rate}: ${p.status}`).join(", ")??"N/A"];
+        })
+    )+"<p>All scheduled blocks must offer at least 95% of planned traffic, echo at least 99% in-window and all by drain, report zero duplicates, stay within 50 ms maximum client frame time, and return every sampled RTT in at most 100 ms. The separate recovery lane repeats the lowest rate after the highest offered rate. The highest passing point is a tested rate. A pass at the sweep ceiling establishes a lower bound.</p>"):"";
+    const downstream=model.profile==="source"&&model.fixtureVersion>=7&&!compact
+        ?details("One-way server-to-client mixed payload delivery",table(
+            ["Library","Block","Status","Sent / planned","Received","Server sends/s","Server send-call ms",
+                "Peak server frame ms","Peak client frame ms","Client drain ms"],
+            model.rows.flatMap(row=>row.load?.downstream?.length ? row.load.downstream.map(block=>[
+                row.name,block.trial,block.status,block.sent===undefined?"N/A":`${block.sent}/${block.planned}`,
+                format(block.received),format(block.seconds>0?block.sent/block.seconds:null),
+                format(block.callSeconds===undefined?null:block.callSeconds*1000),
+                format(block.maxServerFrameSeconds===undefined?null:block.maxServerFrameSeconds*1000),
+                format(block.maxClientFrameSeconds===undefined?null:block.maxClientFrameSeconds*1000),
+                format(block.drainSeconds===undefined?null:block.drainSeconds*1000)
+            ]) : [[row.name,"N/A","Unavailable","N/A","N/A","N/A","N/A","N/A","N/A","N/A"]])
+        )+"<p>The client records receipt through drain. The sender uses its own clock. No application echoes are sent.</p>"):"";
     const note="Median uses the middle observations. Other percentiles use nearest rank. Standard deviation uses n-1. Mean AD and median AD are absolute deviations from their respective centers. Mode uses exact recorded values; N/A indicates no repeated value.";
     const probe=model.initializationProbe;
     const startup=probe&&!compact?details("Native RTT before and after endpoint setup",table(
@@ -252,7 +298,7 @@ function reportTables(model,compact=false) {
         ["Library","Payload","Block","Echoed / submitted","Status","Seconds"],mixedRows)):"";
     const setup=model.modern&&!compact&&model.rows.some(row=>row.load)?details("Client adapter setup",table(
         ["Library","Wall time (ms)"],model.rows.map(row=>[row.name,format(row.load?.setupSeconds==null?null:row.load.setupSeconds*1000)]))):"";
-    return {headline,self:[self,selfRates,delivery(model.self),sweeps(model.self),startup,mixed].filter(Boolean).join("\n\n"),competitors:[competitorStats,competitorRates,delivery(model.competitors),sweeps(model.competitors),setup,note].filter(Boolean).join("\n\n")};
+    return {headline,self:[self,selfRates,delivery(model.self),sweeps(model.self),telemetry(model.self),traffic(model.self),startup,mixed,downstream].filter(Boolean).join("\n\n"),competitors:[competitorStats,competitorRates,delivery(model.competitors),sweeps(model.competitors),telemetry(model.competitors),traffic(model.competitors),capacity,setup,note].filter(Boolean).join("\n\n")};
 }
 
 function summarize(model) {

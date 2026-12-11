@@ -29,6 +29,8 @@ const read=(changed={})=>key=>Object.hasOwn(changed,key)?changed[key]:facts[key]
 
 test("accepts only one bounded prepare or submit command",()=>{
     assert.deepEqual(request("/benchmark studio prepare"),{mode:"prepare"});
+    assert.deepEqual(request("/benchmark studio prepare source"),{mode:"prepare",profile:"source"});
+    assert.throws(()=>request("/benchmark studio prepare arbitrary"),/Use/);
     assert.deepEqual(request(body),{mode:"submit",run:100,artifact:300,raw:"RAW STUDIO LOG"});
     for(const input of ["hello","/benchmark studio submit 1 2\nraw",body+"\nextra",
         body.replace("100","9007199254740999"),body.replace("RAW","x".repeat(62100))]) assert.throws(()=>request(input));
@@ -110,7 +112,9 @@ test("reads a bounded public GitHub text attachment from an authenticated submis
     assert.equal(raw,"RAW");
     assert.deepEqual(calls,["github.com","objects.githubusercontent.com"]);
     await assert.rejects(readAttachment(url,async()=>Response.redirect("https://example.com/file")),/Untrusted/);
-    await assert.rejects(readAttachment(url,async()=>new Response("x".repeat(512*1024+1))),/exceeds/);
+    const limit = 8 * 1024 * 1024;
+    assert.equal((await readAttachment(url,async()=>new Response("x".repeat(limit)))).length,limit);
+    await assert.rejects(readAttachment(url,async()=>new Response("x".repeat(limit+1))),/exceeds/);
 });
 
 test("source and candidate may advance independently of the fixture",()=>{

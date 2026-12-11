@@ -1,9 +1,12 @@
 {
-  "methodology": 6,
+  "methodology": 7,
   "trials": {"pr": 2, "source": 8},
   "burstMessages": [16, 64],
   "loadRates": [120, 480, 960],
   "loadSeconds": 2,
+  "sourceLoadRates": [120, 480, 960, 1920],
+  "sourceLoadSeconds": 4,
+  "mixedLoadRate": 480,
   "maxSendsPerFrame": 64,
   "drainSeconds": 2,
   "quietSeconds": 0.5

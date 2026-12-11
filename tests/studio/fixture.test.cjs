@@ -83,8 +83,9 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.match(xml,/ByteMaxStorage/);
         assert.ok(fs.statSync(path.join(dir,"studio-log.cjs")).isFile());
         assert.ok(fs.statSync(path.join(dir,"transport-results.cjs")).isFile());
+        assert.ok(fs.statSync(path.join(dir,"session-summary.cjs")).isFile());
         assert.deepEqual(transport(output,mock,env,dir),manifest);
-        assert.equal(manifest.fixtureVersion,6);
+        assert.equal(manifest.fixtureVersion,7);
         assert.match(xml, /class="Players"><Properties>[\s\S]*?<bool name="CharacterAutoLoads">false<\/bool>/);
         assert.match(xml, /class="Lighting"><Properties>[\s\S]*?<token name="Technology">5<\/token><token name="LightingStyle">1<\/token><bool name="PrioritizeLightingQuality">false<\/bool>/);
         assert.match(xml, /NETWORKER_TRANSPORT_CHUNK/);
@@ -93,6 +94,9 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.doesNotMatch(xml,/reliableSpacing|reliableGroup/);
         const accepted = transport(output,mock,{...env,BENCHMARK_STUDIO_PROFILE:"source"},dir);
         assert.equal(accepted.execution.blocks.length,8);
+        assert.deepEqual(accepted.execution.loadRates,[120,480,960,1920]);
+        assert.equal(accepted.execution.loadSeconds,4);
+        assert.match(fs.readFileSync(output,"utf8"),/NetworkerTransportDownstream/);
         assert.notEqual(accepted.fixture,manifest.fixture);
         const single = transport(output,mock,{...env,BENCHMARK_STUDIO_TRIALS:"1"},dir);
         assert.equal(single.execution.blocks.length,1);
@@ -272,7 +276,7 @@ test("Studio launcher uses native Windows temporary storage and explicit local-f
     assert.deepEqual(launchArgs({args: ["exec"], translate: p => "Z:" + p}, "/place", "/script", "/output", true), ["exec", "--task", "EditFile", "--localPlaceFile", "Z:/place"]);
 });
 
-test("v5 admits independent workload evidence and reports descriptive delivery and offered load", () => {
+test("validates and reports methodology 5 through 7 transport evidence", () => {
     const {schedule} = require("./transport/schedule.cjs");
     const {parse} = require("./transport-results.cjs");
     const {summarizeSession} = require("./session-summary.cjs");
@@ -351,6 +355,42 @@ test("v5 admits independent workload evidence and reports descriptive delivery a
             },
         });
     }
+    const v7 = {...manifest,fixtureVersion:7,execution:{...execution,profile:"source",
+        loadRates:settings.sourceLoadRates,loadSeconds:settings.sourceLoadSeconds,mixedLoadRate:settings.mixedLoadRate}};
+    const runtime = {
+        firstEchoSeconds:0.008,lastEchoSeconds:3.99,frameTotalSeconds:4,heapStartKiB:100,
+        heapPeakKiB:150,heapAfterDrainKiB:115,probeSent:2,probeSamples:[33000,50000],
+        traffic:{beforeSendKBps:0.25,beforeReceiveKBps:0.25,samples:4,sendKBpsTotal:40,receiveKBpsTotal:64},
+    };
+    const timedBursts = records => records.map(row=>({...row,firstEchoSeconds:0.01,lastEchoSeconds:0.05,drainSeconds:0.5}));
+    const paced = rates => rates.map(rate=>({...loads()[0],...runtime,rate,planned:rate*4,sent:rate*4,
+        inWindow:rate*4,echoed:rate*4,activeSeconds:4,duplicates:0,reordered:0}));
+    const v7Rows = rows.map(row=>({...row,bursts:timedBursts(row.bursts),
+        loads:paced(v7.execution.loadRates),recoveryLoad:paced(v7.execution.loadRates.slice(0,1))[0],...(row.unreliable ? {
+            unreliable:timedBursts(row.unreliable),mixedBursts:timedBursts(row.mixedBursts),
+            unreliableLoads:paced(v7.execution.loadRates),mixedLoads:paced([settings.mixedLoadRate]),
+            downstream:{status:"observed",planned:1920,sent:1920,received:1920,duplicates:0,reordered:0,
+                seconds:4,callSeconds:0.01,maxServerFrameSeconds:0.03,maxClientFrameSeconds:0.03,drainSeconds:0.5},
+        } : {})}));
+    const parsedV7 = parse(log(v7Rows),v7);
+    const extended = summarizeSession(parsedV7);
+    assert.equal(extended.loads[0].capacity.lastPassingRate,1920);
+    assert.equal(extended.loads.find(row=>row.id==="Warp").downstream.length,0);
+    const nextSession = "00000000-0000-0000-0000-000000000002";
+    const second = parse(log(v7Rows.map(row=>({...row,session:nextSession}))),v7);
+    const {compareSessions} = require("./session-summary.cjs");
+    assert.deepEqual(compareSessions([parsedV7,second]).direction,{faster:0,tied:0,slower:0,incomplete:2});
+    assert.throws(()=>compareSessions([parsedV7,parsedV7]),/distinct/);
+    const extendedReport = reportTables(makeModel({...receipt,fixtureVersion:7},extended));
+    assert.match(extendedReport.self,/One-way server-to-client mixed payload delivery/);
+    assert.match(extendedReport.competitors,/Qualified reliable echo rates/);
+    const invalid = structuredClone(v7Rows);
+    invalid[0].loads[0].probeSent = 1;
+    assert.throws(()=>parse(log(invalid),v7),/Invalid sustained transport observations/);
+    const badDownstream = structuredClone(v7Rows);
+    const downstream = badDownstream.find(row=>row.downstream).downstream;
+    downstream.received = downstream.sent + 1;
+    assert.throws(()=>parse(log(badDownstream),v7),/Invalid downstream observations/);
     assert.throws(()=>parse(log(rows.slice(0,-1)),manifest),/Incomplete transport/);
     assert.throws(()=>parse(log(rows),{...manifest,fixtureVersion:4}),/Invalid transport fixture/);
     rows[0].loads[0].inWindow = rows[0].loads[0].sent+1;
@@ -406,5 +446,22 @@ test("live collection reports a new invalid completed session without timing out
             fs.writeFileSync(path.join(dir,"client.log"),"NETWORKER_TRANSPORT_START "+fixture+" "+session+
                 "\nNETWORKER_TRANSPORT {\"id\":\"Warp\"\nNETWORKER_TRANSPORT_COMPLETE "+session+"\n");
         }),/Completed Studio session failed validation:.*Truncated transport evidence row/);
+    } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test("interrupted Studio collection reports progress and preserves the input log", async () => {
+    const {main} = require("./studio-log.cjs");
+    const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(),"networker-interrupted-"));
+    const fixture = "e".repeat(64), session = "11111111-2222-3333-4444-555555555555";
+    const file = path.join(dir,"client.log"), manifest = path.join(dir,"Transport.rbxlx.json");
+    const raw = JSON.stringify({fixture,session,id:"Warp",trial:1,engine:"0.750.0.7502041",
+        error:"partial".repeat(100)});
+    const log = "NETWORKER_TRANSPORT_START "+fixture+" "+session+"\n"+frameRecord(raw,session,1)[0]+"\n";
+    fs.writeFileSync(manifest,JSON.stringify({pr:56,fixture}));
+    fs.writeFileSync(file,log);
+    try {
+        await assert.rejects(main([manifest,file,"--live"],()=>()=>Error("Studio exited")),
+            /Studio exited.*Incomplete Studio evidence:.*0 complete records, 1 chunks/);
+        assert.equal(fs.readFileSync(file,"utf8"),log);
     } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
