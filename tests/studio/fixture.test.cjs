@@ -110,6 +110,9 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         const fanoutManifest = JSON.parse(fs.readFileSync(path.join(dir,"Fanout.rbxlx.json"),"utf8"));
         assert.equal(fanoutManifest.placeSha256,createHash("sha256").update(fanout).digest("hex"));
         assert.match(fanout,/NETWORKER_FANOUT_COMPLETE/);
+        assert.match(fanout,/<string name="Name">BenchmarkRunner<\/string>/);
+        for (const file of fs.readdirSync(path.join(__dirname,"transport","FanoutBenchmarks")).filter(name=>name.endsWith(".bench.luau")))
+            assert.ok(fanout.includes('<string name="Name">'+file.slice(0,-5)+'</string>'));
         const profiled = JSON.parse(fs.readFileSync(path.join(dir,"FanoutProfiled.rbxlx.json"),"utf8"));
         assert.notEqual(profiled.fixture,fanoutManifest.fixture);
         assert.equal(fanoutManifest.profiled.NetworkerBase,false);

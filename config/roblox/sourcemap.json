@@ -39,5 +39,13 @@
   "@game/ReplicatedStorage/NetworkerTests/Benchmarks/40-Recovery.bench": "tests/studio/transport/Benchmarks/40-Recovery.bench.luau",
   "@game/ReplicatedStorage/NetworkerTests/Benchmarks/50-Unreliable.bench": "tests/studio/transport/Benchmarks/50-Unreliable.bench.luau",
   "@game/ReplicatedStorage/NetworkerTests/Benchmarks/60-Mixed.bench": "tests/studio/transport/Benchmarks/60-Mixed.bench.luau",
-  "@game/ReplicatedStorage/NetworkerTests/Benchmarks/70-Downstream.bench": "tests/studio/transport/Benchmarks/70-Downstream.bench.luau"
+  "@game/ReplicatedStorage/NetworkerTests/Benchmarks/70-Downstream.bench": "tests/studio/transport/Benchmarks/70-Downstream.bench.luau",
+  "@game/ReplicatedStorage/NetworkerTests/BenchmarkRunner": "tests/studio/benchmark/Runner.luau",
+  "@game/ReplicatedStorage/NetworkerTests/Benchmarks/00-RTT.bench": "tests/studio/transport/Benchmarks/00-RTT.bench.luau",
+  "@game/ReplicatedStorage/NetworkerTests/FanoutTypes": "tests/studio/transport/FanoutTypes.luau",
+  "@game/ReplicatedStorage/NetworkerTests/FanoutBenchmarks/10-Broadcast.bench": "tests/studio/transport/FanoutBenchmarks/10-Broadcast.bench.luau",
+  "@game/ReplicatedStorage/NetworkerTests/FanoutBenchmarks/20-Personalized.bench": "tests/studio/transport/FanoutBenchmarks/20-Personalized.bench.luau",
+  "@game/ReplicatedStorage/NetworkerTests/FanoutBenchmarks/30-Concurrent.bench": "tests/studio/transport/FanoutBenchmarks/30-Concurrent.bench.luau",
+  "@game/ReplicatedStorage/NetworkerTests/FanoutBenchmarks/40-ManyEndpoints.bench": "tests/studio/transport/FanoutBenchmarks/40-ManyEndpoints.bench.luau",
+  "@game/ReplicatedStorage/NetworkerTests/FanoutBenchmarks/50-Request.bench": "tests/studio/transport/FanoutBenchmarks/50-Request.bench.luau"
 }

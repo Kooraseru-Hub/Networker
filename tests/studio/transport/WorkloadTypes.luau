@@ -12,10 +12,7 @@ export type Context = {
 	refine: (any) -> any,
 	downstream: () -> any,
 }
-export type Evidence = {[string]: any}
-export type Benchmark = {
-	Name: string,
-	RequiresGameContext: boolean,
-	Run: (Context, Evidence) -> Evidence,
-}
+local Runner = require(script.Parent.BenchmarkRunner)
+export type Evidence = Runner.Evidence
+export type Benchmark = Runner.Benchmark<Context>
 return {}

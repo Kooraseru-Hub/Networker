@@ -319,3 +319,12 @@ its native dynamic codec for the buffer field. This conversion and validation
 cost remains inside the measured end-to-end path. These declarations describe
 attempted workloads, not proof that every adapter can deliver a 4 KiB record;
 failed or unavailable lanes must remain visible in the evidence.
+
+The RTT measurement now runs through the `00-RTT.bench.luau` definition in
+its own phase, retaining the original timing and frame-observation boundaries.
+Startup control probes still use the same measurement primitive. The four-client
+fixture discovers five `FanoutBenchmarks/*.bench.luau` definitions; each chooses
+its offer operation or client-driven mode, while the shared fanout coordinator
+owns the control protocol. The generic dispatcher lives in
+`tests/studio/benchmark/Runner.luau` and is identical to the proposed shared
+Roblox-Scaffold contract (Roblox-Scaffold #42), pending normal template propagation.

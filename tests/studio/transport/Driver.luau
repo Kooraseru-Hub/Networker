@@ -540,36 +540,7 @@ end
 
 local WorkloadTypes = require(script.Parent.TransportWorkloadTypes)
 
---- Discover workload modules in stable order. The filename is the ordering key.
-local function discoverWorkloads(): {WorkloadTypes.Benchmark}
-	const folder = assert(script.Parent:FindFirstChild("Benchmarks"))
-	const modules: {ModuleScript} = {}
-	for _, child in folder:GetChildren() do
-		if child:IsA("ModuleScript") and child.Name:sub(-5) == ".bench" then table.insert(modules, child) end
-	end
-	table.sort(modules, function(a: ModuleScript, b: ModuleScript) return a.Name < b.Name end)
-	const workloads: {WorkloadTypes.Benchmark} = {}
-	const names: {[string]: boolean} = {}
-	for _, module in modules do
-		const benchmark = load(module)
-		assert(type(benchmark) == "table" and type(benchmark.Name) == "string"
-			and type(benchmark.Run) == "function" and benchmark.RequiresGameContext == true, "Invalid transport benchmark: " .. module.Name)
-		assert(not names[benchmark.Name], "Duplicate benchmark name: " .. benchmark.Name)
-		names[benchmark.Name] = true
-		table.insert(workloads, benchmark)
-	end
-	assert(#workloads > 0, "No transport benchmark modules discovered")
-	return workloads
-end
-
-local function runWorkloads(workloads: {WorkloadTypes.Benchmark}, context: WorkloadTypes.Context, evidence: WorkloadTypes.Evidence)
-	for _, workload in workloads do
-		for key, value in workload.Run(context, evidence) do
-			assert(evidence[key] == nil, "Duplicate evidence field: " .. key)
-			evidence[key] = value
-		end
-	end
-end
+local Runner = require(script.Parent.BenchmarkRunner)
 
 --- Warm up outside the measured blocks and retain failures independently.
 local function client()
@@ -578,7 +549,7 @@ local function client()
 	if not Storage:GetAttribute(startAttribute) then start() end
 	const session = awaitStart()
 	const engine = version()
-	const workloads = discoverWorkloads()
+	const workloads = Runner.Discover(assert(script.Parent:FindFirstChild("Benchmarks")))
 	print("NETWORKER_TRANSPORT_START " .. fixture .. " " .. session)
 	const failures: { [string]: string } = {}
 	const connections: { [string]: Receiver } = {}
@@ -646,8 +617,13 @@ local function client()
 				totalDelta += delta
 				maxDelta = math.max(maxDelta, delta)
 			end)
-			const outcome = if previous then {ok = false, result = previous}
-				else runTrial(function() return measure(connections[name], trial, execution.samples) end)
+			const rtt: WorkloadTypes.Evidence = {}
+			if not previous then
+				Runner.Run(workloads, {measure = function()
+					const outcome = runTrial(function() return measure(connections[name], trial, execution.samples) end)
+					return if outcome.ok then {values = outcome.result} else {rttError = tostring(outcome.result):sub(1, 500)}
+				end}, rtt, "rtt")
+			end
 			observed:Disconnect()
 			const context = {position = position, elapsed = os.clock() - started,
 				frames = frames, frameTotal = totalDelta, frameMax = maxDelta,
@@ -681,10 +657,9 @@ local function client()
 				downstream = function() return measureDownstream(mixedState, name, trial) end,
 			}
 			const record: {[string]: any} = {id = name, trial = trial, fixture = fixture, session = session, engine = engine,
-				values = if outcome.ok then outcome.result else nil,
-				rttError = if outcome.ok then nil else tostring(outcome.result):sub(1, 500), context = context,
+				values = rtt.values, rttError = rtt.rttError, context = context,
 				setupSeconds = if trial == 1 then state.setupSeconds else nil, initializationProbe = probe}
-			runWorkloads(workloads, contextForWorkload, record)
+			Runner.Run(workloads, contextForWorkload, record)
 			emit(record)
 		end
 	end

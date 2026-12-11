@@ -9,7 +9,8 @@ const HttpService = game:GetService("HttpService")
 const load: (ModuleScript) -> any = require
 const native = "RobloxRemoteEvent"
 const ids = {native, "NetworkerBase", "NetworkerCandidate"}
-const workloads = {"broadcast", "personalized", "concurrent", "many-endpoints", "request"}
+local Runner = require(script.Parent.BenchmarkRunner)
+local FanoutTypes = require(script.Parent.FanoutTypes)
 const clients = 4
 const frames = 120
 const perFrame = 4
@@ -180,7 +181,9 @@ local function server()
 	for slot, player in roster do slots[player] = slot end
 	const fixture = load(Storage:WaitForChild("FanoutIdentity") :: ModuleScript)
 	const session = HttpService:GenerateGUID(false)
-	for _, workload in workloads do
+	const workloads = Runner.Discover(assert(script.Parent:FindFirstChild("FanoutBenchmarks")))
+	for _, definition in workloads do
+		const workload = definition.Name
 		for _, id in ids do
 			block += 1
 			finished = 0
@@ -204,7 +207,23 @@ local function server()
 			const observeFrame = RunService.Heartbeat:Connect(function(delta)
 				maxFrame = math.max(maxFrame, delta)
 			end)
-			if workload == "concurrent" or workload == "request" then
+			const operations: FanoutTypes.Context = {
+				broadcast = function(sequence)
+					wires[id].broadcast(sequence)
+					return 1
+				end,
+				manyEndpoints = function(sequence)
+					endpoints[id][endpointFor(sequence)].broadcast(sequence)
+					return 1
+				end,
+				personalized = function(sequence)
+					for slot, player in roster do wires[id].send(player, sequence + slot * 1000) end
+					return #roster
+				end,
+			}
+			const plan: Runner.Evidence = {}
+			Runner.Run({definition}, operations, plan)
+			if plan.clientDriven then
 				control:FireAllClients("send", block)
 				await(function() return finished == clients end)
 			else
@@ -214,15 +233,7 @@ local function server()
 					debug.profilebegin("Networker benchmark: submit entity batch")
 					for offset = 0, perFrame - 1 do
 						const sequence = first + frame * perFrame + offset
-						if workload == "broadcast" then
-							wires[id].broadcast(sequence)
-							calls += 1
-						elseif workload == "many-endpoints" then
-							endpoints[id][endpointFor(sequence)].broadcast(sequence)
-							calls += 1
-						else
-							for slot, player in roster do wires[id].send(player, sequence + slot * 1000); calls += 1 end
-						end
+						calls += plan.offer(sequence)
 					end
 					debug.profileend()
 					submissionSeconds += os.clock() - submissionStart

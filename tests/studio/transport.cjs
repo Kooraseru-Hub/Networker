@@ -36,6 +36,17 @@ const entry = (side, kind) => source("StartTransportBenchmark",
     'require(game:GetService("ReplicatedStorage").NetworkerTests.TransportBenchmark).' + side + '()')
     .replace('class="ModuleScript"', 'class="' + kind + '"');
 
+function benchmarkRunner() {
+    return source("BenchmarkRunner",fs.readFileSync(path.join(__dirname,"benchmark","Runner.luau"),"utf8"));
+}
+
+function benchmarkModules(folder, name) {
+    const files = fs.readdirSync(folder).filter(file=>file.endsWith(".bench.luau")).sort();
+    if (!files.length || files.some(file=>!/^\d{2}-[A-Za-z][A-Za-z0-9]*\.bench\.luau$/.test(file)))
+        throw Error("Invalid benchmark filenames");
+    return container("Folder",name,files.map(file=>source(file.slice(0,-5),fs.readFileSync(path.join(folder,file),"utf8"))).join(""));
+}
+
 function transportModules() {
     const folder = path.join(__dirname,"transport");
     const read = file => fs.readFileSync(path.join(folder,file),"utf8");
@@ -44,17 +55,14 @@ function transportModules() {
     if (JSON.stringify(actual)!==JSON.stringify(adapterNames.map(name=>name+".luau")))
         throw Error("Transport adapter files do not match declarations");
     const adapters = container("Folder","Adapters",adapterNames.map(name=>source(name,read("Adapters/"+name+".luau"))).join(""));
-    const benchmarkNames = fs.readdirSync(path.join(folder,"Benchmarks")).filter(file=>file.endsWith(".bench.luau")).sort();
-    if (!benchmarkNames.length || benchmarkNames.some(file=>!/^\d{2}-[A-Za-z][A-Za-z0-9]*\.bench\.luau$/.test(file)))
-        throw Error("Invalid transport benchmark filenames");
-    const benchmarks = container("Folder","Benchmarks",benchmarkNames.map(file=>source(file.slice(0,-5),read("Benchmarks/"+file))).join(""));
+    const benchmarks = benchmarkModules(path.join(folder,"Benchmarks"),"Benchmarks");
     const index = "return {"+libraries.map(id=>{
         const spec=adapterIndex[id];
         return "["+JSON.stringify(id)+"]={module="+JSON.stringify(spec.module)+",mixed="+spec.mixed+",unreliable="+spec.unreliable+"}";
     }).join(",")+"}";
     return source("TransportAdapterIndex",index)+source("TransportAdapterTypes",read("AdapterTypes.luau"))+
         source("TransportAdapterContext",read("AdapterContext.luau"))+source("TransportWorkloadTypes",read("WorkloadTypes.luau"))+
-        adapters+benchmarks;
+        benchmarkRunner()+adapters+benchmarks;
 }
 
 function git(args, directory) {
@@ -200,7 +208,9 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
         fs.writeFileSync(output + ".json",JSON.stringify(manifest,null,2) + "\n");
         if (manifest.execution.profile === "source") {
             const fanoutSource = fs.readFileSync(path.join(__dirname,"transport","Fanout.luau"),"utf8");
-            const fanout = source("TransportBenchmark",fanoutSource);
+            const fanout = source("TransportBenchmark",fanoutSource)+benchmarkRunner()+
+                source("FanoutTypes",fs.readFileSync(path.join(__dirname,"transport","FanoutTypes.luau"),"utf8"))+
+                benchmarkModules(path.join(__dirname,"transport","FanoutBenchmarks"),"FanoutBenchmarks");
             const baseModules = readModules(manifest.base,directory);
             const headModules = readModules(manifest.head,directory);
             const profiledBase = instrumentOwned(baseModules,"NetworkerBase");
