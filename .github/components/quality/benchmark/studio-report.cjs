@@ -52,7 +52,7 @@ function palette(theme,ids,overrides={}) {
 }
 
 function makeModel(receipt,session) {
-    const name=id=>({NetworkerBase:"Networker (source)",NetworkerCandidate:"Networker (candidate)",RobloxRemoteEvent:"Roblox RemoteEvent"}[id]??roster.displayNames[id]??id);
+    const name=id=>({NetworkerBase:"Networker (source)",NetworkerCandidate:"Networker (candidate)",NetworkerBaseSchema:"Networker (source, schema)",NetworkerCandidateSchema:"Networker (candidate, schema)",RobloxRemoteEvent:"Roblox RemoteEvent"}[id]??roster.displayNames[id]??id);
     const bursts=new Map((session?.bursts??[]).map(row=>[row.id,row.workloads]));
     const unreliable=new Map((session?.unreliable??[]).map(row=>[row.id,row.workloads??[]]));
     const modern = receipt.fixtureVersion >= 5;
@@ -301,9 +301,18 @@ function reportTables(model,compact=false) {
     ]));
     const mixed=mixedRows.length&&!compact?details("Mixed reliable payload bursts",table(
         ["Library","Payload","Block","Echoed / submitted","Status","Seconds"],mixedRows)):"";
+    const schemaComparison = !compact && model.rows.some(row=>row.id==="NetworkerCandidateSchema")
+        ? details("Mixed-record submission by schema mode",table(
+            ["Library","Trial","Target/s","Echoed / submitted","Client submission (µs/message)"],
+            model.rows.filter(row=>["NetworkerBase","NetworkerCandidate","NetworkerBaseSchema","NetworkerCandidateSchema","BitNet","RobloxRemoteEvent"].includes(row.id))
+                .flatMap(row=>(row.load?.mixed??[]).flatMap(load=>load.blocks.map(block=>[
+                    row.name,block.trial,load.rate,block.status==="observed"?block.echoed+"/"+block.sent:block.status,
+                    format(block.status==="observed"&&block.sent>0?block.submissionSeconds*1e6/block.sent:null),
+                ])))
+        )+"<p>Client submission includes payload construction and adapter calls. Deferred processing occurs outside this timer.</p>") : "";
     const setup=model.modern&&!compact&&model.rows.some(row=>row.load)?details("Client adapter setup",table(
         ["Library","Wall time (ms)"],model.rows.map(row=>[row.name,format(row.load?.setupSeconds==null?null:row.load.setupSeconds*1000)]))):"";
-    return {headline,self:[self,selfRates,delivery(model.self),sweeps(model.self),telemetry(model.self),traffic(model.self),startup,mixed,downstream].filter(Boolean).join("\n\n"),competitors:[competitorStats,competitorRates,delivery(model.competitors),sweeps(model.competitors),telemetry(model.competitors),traffic(model.competitors),capacity,setup,note].filter(Boolean).join("\n\n")};
+    return {headline,self:[self,selfRates,delivery(model.self),sweeps(model.self),telemetry(model.self),traffic(model.self),startup,schemaComparison,mixed,downstream].filter(Boolean).join("\n\n"),competitors:[competitorStats,competitorRates,delivery(model.competitors),sweeps(model.competitors),telemetry(model.competitors),traffic(model.competitors),capacity,setup,note].filter(Boolean).join("\n\n")};
 }
 
 function summarize(model) {

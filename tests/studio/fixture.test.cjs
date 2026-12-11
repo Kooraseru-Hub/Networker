@@ -91,6 +91,12 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.match(xml, /NETWORKER_TRANSPORT_CHUNK/);
         const adapterIndex = require("./transport/adapters.json");
         assert.deepEqual(Object.keys(adapterIndex).sort(),manifest.cases.map(row=>row.id).sort());
+        const modes = ["NetworkerBase","NetworkerCandidate","NetworkerBaseSchema","NetworkerCandidateSchema"];
+        for (const [index, block] of manifest.execution.blocks.entries()) {
+            const order = index % 2 ? [...modes].reverse() : modes;
+            assert.deepEqual(block.slice(block.indexOf(order[0]),block.indexOf(order[0])+4),order);
+        }
+        assert.deepEqual(manifest.execution.unreliable,["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"]);
         assert.deepEqual(manifest.execution.mixed,manifest.cases.map(row=>row.id));
         for (const name of new Set(Object.values(adapterIndex).map(row=>row.module)))
             assert.ok(xml.includes('<string name="Name">'+name+'</string>'));
@@ -131,6 +137,9 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.equal(diagnostic.subject,"Jolt");
         assert.equal(diagnostic.placeSha256,createHash("sha256").update(fs.readFileSync(diagnosticFile)).digest("hex"));
         assert.equal(fs.readdirSync(diagnosticDir).filter(name=>name.endsWith(".rbxlx")).length,manifest.cases.length);
+        const schemaDiagnostic = fs.readFileSync(path.join(diagnosticDir,"NetworkerCandidateSchema.rbxlx"),"utf8");
+        assert.match(schemaDiagnostic,/<string name="Name">NetworkerCandidate<\/string>/);
+        assert.doesNotMatch(schemaDiagnostic,/<string name="Name">NetworkerCandidateSchema<\/string>/);
         assert.notEqual(diagnostic.fixture,accepted.fixture);
         assert.equal(fanoutManifest.profiled.NetworkerBase,false);
         assert.doesNotMatch(fanout,/UNCOMMITTED_SOURCE/);

@@ -11,8 +11,9 @@ const candidate = "NetworkerCandidate";
 
 function schedule(libraries, identity, count = trials) {
     const seed = createHash("sha256").update(identity).digest().readUInt32LE();
-    // Keep the candidate and base adjacent, with an even split when the block count is even.
-    const groups = [[base, candidate], ...libraries.filter(id => ![base, candidate, control].includes(id)).map(id => [id])];
+    // Keep both revisions and their schema cases together, alternating the order each block.
+    const revisions = [base, candidate, base+"Schema", candidate+"Schema"].filter(id=>libraries.includes(id));
+    const groups = [revisions, ...libraries.filter(id=>id!==control && !revisions.includes(id)).map(id=>[id])];
     let state = seed;
     for (let i = groups.length - 1; i > 0; i--) {
         state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -24,7 +25,7 @@ function schedule(libraries, identity, count = trials) {
         const rotated = [...groups.slice(offset), ...groups.slice(0, offset)];
         // Insert the control at a group boundary so the revision pair stays adjacent.
         rotated.splice(Math.floor(rotated.length / 2), 0, [control]);
-        return rotated.flatMap(group => round % 2 === 1 && group.length === 2 ? [...group].reverse() : group);
+        return rotated.flatMap(group => round % 2 === 1 && group === revisions ? [...group].reverse() : group);
     });
     return {design: "shuffled-rotations", seed, warmup, samples, blocks};
 }
