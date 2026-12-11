@@ -328,3 +328,27 @@ its offer operation or client-driven mode, while the shared fanout coordinator
 owns the control protocol. The generic dispatcher lives in
 `tests/studio/benchmark/Runner.luau` and is identical to the proposed shared
 Roblox-Scaffold contract (Roblox-Scaffold #42), pending normal template propagation.
+
+### Isolated allocation and deferred-work diagnostics
+
+Source-profile artifacts also contain `diagnostics/<subject>.rbxlx` for every
+pinned subject, including the native control. Each place mounts only that
+subject (plus the native control lane) and emits `NETWORKER_DIAGNOSTIC_*`
+records, which are intentionally incompatible with ranking evidence. Run one
+selected place with one client and capture both client and server MicroProfiler
+frames under the same offered load. In Developer Console, inspect LuauHeap
+memory categories and take allocation snapshots outside the timed workload.
+The diagnostic manifest records recognized/matched/missing source anchors and
+owned encode/decode/dispatch coverage. Unrecognized third-party flushes remain
+explicitly uninstrumented rather than being assigned a made-up zero cost.
+
+Matched scheduler connections have adapter-specific deferred-flush profiler
+scopes and memory categories; public sends and receive callbacks have separate
+scopes and categories. These include the actual work executing in the wrapped
+thread and may contain adapter glue. Capture MicroProfiler allocation/X-Ray
+views for allocation activity and the engine's GC scopes in the isolated
+playtest. GC is VM-wide: the fixture isolates the active subject but cannot
+assign individual collector cycles, bytes freed, or GC CPU time exclusively to
+a library. Neither heap deltas nor category snapshots are allocation counts.
+Compare against the native-only control with identical settings. Do not mix
+instrumented timings or inferred GC costs into the uninstrumented ranking.

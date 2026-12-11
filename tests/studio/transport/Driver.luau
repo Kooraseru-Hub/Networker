@@ -21,6 +21,34 @@ type Wire = AdapterTypes.Wire
 const adapters = load(assert(script.Parent:FindFirstChild("TransportAdapterIndex")) :: ModuleScript)
 const adapterContext = load(assert(script.Parent:FindFirstChild("TransportAdapterContext")) :: ModuleScript)
 const adapterFolder = assert(script.Parent:FindFirstChild("Adapters"))
+const diagnostic = script.Parent:FindFirstChild("TransportDiagnostic") ~= nil
+
+--- Scope the actual public adapter call and callback independently. These
+--- labels include fixture payload construction/validation where applicable.
+local function diagnosticWire(name: string, wire: Wire): Wire
+	const sendLabel = name .. " adapter send"
+	const callbackLabel = name .. " adapter callback"
+	return {
+		Send = function(player, value)
+			const category = debug.setmemorycategory(sendLabel)
+			debug.profilebegin(sendLabel)
+			const ok, problem = pcall(wire.Send, player, value)
+			debug.profileend()
+			debug.setmemorycategory(category)
+			if not ok then error(problem, 0) end
+		end,
+		Listen = function(callback)
+			wire.Listen(function(player, value)
+				const category = debug.setmemorycategory(callbackLabel)
+				debug.profilebegin(callbackLabel)
+				const ok, problem = pcall(callback, player, value)
+				debug.profileend()
+				debug.setmemorycategory(category)
+				if not ok then error(problem, 0) end
+			end)
+		end,
+	}
+end
 
 --- Resolve a declared capability to a lazy adapter module.
 local function open(name: string, useUnreliable: boolean?, mixed: boolean?): Wire
@@ -30,7 +58,8 @@ local function open(name: string, useUnreliable: boolean?, mixed: boolean?): Wir
 	assert(not useUnreliable or spec.unreliable, "Unreliable lane not declared")
 	assert(not mixed or spec.mixed, "Mixed lane not declared")
 	const adapter = load(assert(adapterFolder:FindFirstChild(spec.module)) :: ModuleScript)
-	return adapter(adapterContext.context(name, useUnreliable, mixed))
+	const wire: Wire = adapter(adapterContext.context(name, useUnreliable, mixed))
+	return if diagnostic then diagnosticWire(name, wire) else wire
 end
 
 -- Disk CreatorOutput records can be truncated to 1022 bytes including the log prefix.
@@ -56,8 +85,8 @@ local function emit(value: { [string]: unknown })
 		const hex = string.gsub(bytes, ".", function(character)
 			return string.format("%02x", string.byte(character))
 		end)
-		print(string.format("NETWORKER_TRANSPORT_CHUNK %s %d %d/%d %d %s %s END",
-			tostring(value.session), emitted, index, count, #encoded, checksum, hex))
+		print(string.format("%s_CHUNK %s %d %d/%d %d %s %s END",
+			if diagnostic then "NETWORKER_DIAGNOSTIC" else "NETWORKER_TRANSPORT", tostring(value.session), emitted, index, count, #encoded, checksum, hex))
 	end
 end
 
@@ -189,7 +218,9 @@ local function server()
 			Storage:SetAttribute(adapterStartAttribute, true)
 		end
 	end)
-	const bridgeOk, bridgeError = pcall(prepareBridgeNet2)
+	const bridgeOk, bridgeError = pcall(function()
+		if table.find(libraries, "BridgeNet2") then prepareBridgeNet2() end
+	end)
 	if not bridgeOk then Storage:SetAttribute("TransportFailedBridgeNet2", tostring(bridgeError)) end
 	request.Parent = Storage
 	if execution.profile == "source" then installDownstream() end
@@ -550,7 +581,7 @@ local function client()
 	const session = awaitStart()
 	const engine = version()
 	const workloads = Runner.Discover(assert(script.Parent:FindFirstChild("Benchmarks")))
-	print("NETWORKER_TRANSPORT_START " .. fixture .. " " .. session)
+	print((if diagnostic then "NETWORKER_DIAGNOSTIC_START " else "NETWORKER_TRANSPORT_START ") .. fixture .. " " .. session)
 	const failures: { [string]: string } = {}
 	const connections: { [string]: Receiver } = {}
 	const unreliableConnections: { [string]: Receiver } = {}
@@ -663,7 +694,7 @@ local function client()
 			emit(record)
 		end
 	end
-	print("NETWORKER_TRANSPORT_COMPLETE " .. session)
+	print((if diagnostic then "NETWORKER_DIAGNOSTIC_COMPLETE " else "NETWORKER_TRANSPORT_COMPLETE ") .. session)
 end
 
 return {server = server, client = client, start = start}

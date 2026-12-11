@@ -9,6 +9,7 @@ const {fetchPackage, instance, moduleTree, packageInstances} = require("../netwo
 const {competitors} = require("../network/benchmarks/competitors.json");
 
 const {fetchStudioPackage} = require("./transport-packages.cjs");
+const {instrumentProvider} = require("./transport-profile.cjs");
 const {schedule, samples} = require("./transport/schedule.cjs");
 
 const settings = require("../../config/studio-benchmark.json");
@@ -152,6 +153,7 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
             if (!(pin.import && sha.test(pin.revision) || pin.asset))
                 throw Error("Missing Studio package pin: " + pin.name);
         }
+        const diagnosticPackages = new Map();
         const packages = pins.map(spec => {
             const {name} = spec;
             let imported;
@@ -159,7 +161,9 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
                 imported = fetch(spec, path.join(temp, name));
             } catch (error) {
                 console.warn(name + " fixture unavailable: " + (error.code || error.name || "import error"));
-                return source(name + "FixtureError", 'return "Pinned package could not be prepared"');
+                const unavailable = source(name + "FixtureError", 'return "Pinned package could not be prepared"');
+                diagnosticPackages.set(name,{xml:unavailable,available:false,applied:[],missing:[],recognized:false});
+                return unavailable;
             }
             if (name === "ByteNetMax") {
                 // ByteNet and ByteNet Max publish identical folder names. Isolate only the
@@ -172,7 +176,13 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
             }
             const notices = [imported, ...imported.dependencies].map((dep, index) => source("License" + index,
                 "return " + JSON.stringify(dep.license))).join("");
-            return packageInstances(name, imported) + container("Folder", name + "Licenses", notices);
+            const licenses = container("Folder", name + "Licenses", notices);
+            if (manifest.execution.profile === "source") {
+                const instrumented = instrumentProvider(imported.sources,name);
+                diagnosticPackages.set(name,{xml:packageInstances(name,{...imported,sources:instrumented.sources})+licenses,
+                    available:true,applied:instrumented.applied,missing:instrumented.missing,recognized:instrumented.recognized});
+            }
+            return packageInstances(name, imported) + licenses;
         }).join("");
         manifest.pins = Object.fromEntries(pins.map(pin => [pin.name, {repository:pin.repository,revision:pin.revision,release:pin.release,assetDigest:pin.asset?.digest,
             dependencies:(pin.import?.dependencies ?? []).map(({name,repository,revision}) => ({name,repository,revision}))}]));
@@ -215,6 +225,44 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
             const headModules = readModules(manifest.head,directory);
             const profiledBase = instrumentOwned(baseModules,"NetworkerBase");
             const profiledHead = instrumentOwned(headModules,"NetworkerCandidate");
+            // Generate one isolated diagnostic playtest per subject plus native
+            // control. Diagnostic logs have a distinct prefix and cannot be
+            // consumed by the ordinary evidence collector.
+            const diagnosticDir = path.join(path.dirname(output),"diagnostics");
+            fs.mkdirSync(diagnosticDir,{recursive:true});
+            for (const subject of libraries) {
+                const selected = subject === "RobloxRemoteEvent" ? [subject] : ["RobloxRemoteEvent",subject];
+                const ownedSource = subject === "NetworkerBase" ? profiledBase :
+                    subject === "NetworkerCandidate" ? profiledHead : null;
+                const originalOwned = subject === "NetworkerBase" ? baseModules : headModules;
+                const entry = diagnosticPackages.get(subject);
+                const diagnosticSubjects = ownedSource ? instance(subject,moduleTree(ownedSource)) : (entry?.xml ?? "");
+                const selectedLua = luaArray(selected);
+                const unreliableLua = luaArray(selected.filter(id=>unreliable.includes(id)));
+                const mixedLua = luaArray(selected.filter(id=>mixed.includes(id)));
+                const diagnosticExecution = "return {profile=\"source\", refinements=0, blocks={"+selectedLua+
+                    "}, warmup="+warmup+", samples="+samples+", bursts="+luaArray(bursts)+
+                    ", loadRates="+luaArray(loadRates)+", loadSeconds="+loadSeconds+", mixedLoadRate="+mixedLoadRate+
+                    ", maxSendsPerFrame="+maxSendsPerFrame+", drainSeconds="+drainSeconds+", quietSeconds="+quietSeconds+
+                    ", unreliable="+unreliableLua+", mixed="+mixedLua+"}";
+                const diagnosticDriver = container("Folder","NetworkerTests",source("TransportLibraries","return "+selectedLua)+
+                    source("TransportSchedule",diagnosticExecution)+source("TransportDiagnostic","return true")+
+                    transportModules()+source("TransportBenchmark",fs.readFileSync(path.join(__dirname,"transport","Driver.luau"),"utf8")));
+                const metadata = {diagnostic:true,subject,base:manifest.base,head:manifest.head,builder:manifest.builder,
+                    available:entry?.available ?? true,recognized:entry?.recognized ?? false,
+                    flushScopes:entry?.applied ?? [],unmatchedFlushScopes:entry?.missing ?? [],
+                    ownedScopes:ownedSource!==null && ownedSource!==originalOwned,
+                    scope:"studio-diagnostic-only"};
+                metadata.fixture = hash(JSON.stringify(metadata)+workspace+players+lighting+diagnosticSubjects+diagnosticDriver+server+client);
+                const diagnosticStorage = container("ReplicatedStorage","ReplicatedStorage",
+                    source("TransportFixtureIdentity","return "+JSON.stringify(metadata.fixture))+diagnosticSubjects+diagnosticDriver);
+                const diagnosticPlace = '<roblox version="4"><External>null</External><External>nil</External>'+
+                    workspace+players+lighting+diagnosticStorage+server+client+"</roblox>";
+                const file = path.join(diagnosticDir,subject+".rbxlx");
+                metadata.placeSha256 = hash(diagnosticPlace);
+                fs.writeFileSync(file,diagnosticPlace);
+                fs.writeFileSync(file+".json",JSON.stringify(metadata,null,2)+"\n");
+            }
             for (const [filename,baseSource,headSource] of [
                 ["Fanout.rbxlx",baseModules,headModules],
                 ["FanoutProfiled.rbxlx",profiledBase,profiledHead],

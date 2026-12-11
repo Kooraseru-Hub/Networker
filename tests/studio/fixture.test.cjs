@@ -115,6 +115,14 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
             assert.ok(fanout.includes('<string name="Name">'+file.slice(0,-5)+'</string>'));
         const profiled = JSON.parse(fs.readFileSync(path.join(dir,"FanoutProfiled.rbxlx.json"),"utf8"));
         assert.notEqual(profiled.fixture,fanoutManifest.fixture);
+        const diagnosticDir = path.join(dir,"diagnostics");
+        const diagnosticFile = path.join(diagnosticDir,"Jolt.rbxlx");
+        const diagnostic = JSON.parse(fs.readFileSync(diagnosticFile+".json","utf8"));
+        assert.equal(diagnostic.diagnostic,true);
+        assert.equal(diagnostic.subject,"Jolt");
+        assert.equal(diagnostic.placeSha256,createHash("sha256").update(fs.readFileSync(diagnosticFile)).digest("hex"));
+        assert.equal(fs.readdirSync(diagnosticDir).filter(name=>name.endsWith(".rbxlx")).length,manifest.cases.length);
+        assert.notEqual(diagnostic.fixture,accepted.fixture);
         assert.equal(fanoutManifest.profiled.NetworkerBase,false);
         assert.doesNotMatch(fanout,/UNCOMMITTED_SOURCE/);
         const narrowed = transport(output,mock,{...env,BENCHMARK_STUDIO_PROFILE:"source",BENCHMARK_STUDIO_BOUNDS:"960,1920"},dir);
@@ -545,4 +553,23 @@ test("profiles recognized Networker encode, decode and dispatch without editing 
     assert.equal((code.match(/debug.profileend\(\)/g)??[]).length,3);
     const incompatible = new Map([[file,"return {}"]]);
     assert.equal(instrumentOwned(incompatible,"NetworkerBase"),incompatible);
+});
+
+
+test("diagnostic flush instrumentation is exact, balanced and non-mutating", () => {
+    const {instrumentProvider,wrapConnection} = require("./transport-profile.cjs");
+    const file = "process/client.luau";
+    const code = "--!strict\nlocal function start()\n\tRunService.Heartbeat:Connect(function()\n\t\tflush()\n\tend)\nend\n";
+    const sources = new Map([[file,code]]);
+    const profiled = instrumentProvider(sources,"ByteNet");
+    assert.equal(sources.get(file),code);
+    assert.equal(profiled.applied.length,1);
+    assert.equal(profiled.missing.length,1);
+    assert.match(profiled.sources.get(file),/^--!strict\nlocal function __benchmarkFlush/);
+    assert.match(profiled.sources.get(file),/Heartbeat:Connect\(__benchmarkFlush\(function\(\)/);
+    assert.match(profiled.sources.get(file),/\tend\)\)/);
+    assert.match(profiled.sources.get(file),/debug.setmemorycategory\(category\)/);
+    assert.equal(wrapConnection("RunService.Heartbeat:Connect(StepReplication)","RunService.Heartbeat:Connect(StepReplication)"),
+        "RunService.Heartbeat:Connect(__benchmarkFlush(StepReplication))");
+    assert.equal(wrapConnection("changed","RunService.Heartbeat:Connect(StepReplication)"),null);
 });
