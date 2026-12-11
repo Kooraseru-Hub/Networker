@@ -381,7 +381,12 @@ test("validates and reports methodology 5 through 7 transport evidence", () => {
     const {compareSessions} = require("./session-summary.cjs");
     assert.deepEqual(compareSessions([parsedV7,second]).direction,{faster:0,tied:0,slower:0,incomplete:2});
     assert.throws(()=>compareSessions([parsedV7,parsedV7]),/distinct/);
-    const extendedReport = reportTables(makeModel({...receipt,fixtureVersion:7},extended));
+    const extendedModel = makeModel({...receipt,fixtureVersion:7},extended);
+    assert.equal(extendedModel.source.stats.n,32);
+    assert.equal(extendedModel.source.stats.p95,50);
+    assert.equal(extendedModel.source.stats.p99,null);
+    assert.equal(extendedModel.candidate.stats.p95,null);
+    const extendedReport = reportTables(extendedModel);
     assert.match(extendedReport.self,/One-way server-to-client mixed payload delivery/);
     assert.match(extendedReport.competitors,/Qualified reliable echo rates/);
     const invalid = structuredClone(v7Rows);

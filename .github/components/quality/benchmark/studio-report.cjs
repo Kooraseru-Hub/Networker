@@ -10,7 +10,7 @@ function median(values) {
     return (sorted[Math.floor(mid)]+sorted[Math.ceil(mid)])/2;
 }
 
-function describe(values) {
+function describe(values, minimumTailSamples = false) {
     if (!values.length) return null;
     if (!values.every(Number.isFinite)) throw Error("Invalid benchmark sample");
     const sorted=[...values].sort((a,b)=>a-b);
@@ -19,7 +19,7 @@ function describe(values) {
     const counts=new Map();
     for (const value of sorted) counts.set(value,(counts.get(value)??0)+1);
     const frequency=Math.max(...counts.values());
-    return {n,total,mean,min:sorted[0],p10:q(.1),p25:q(.25),median:center,p75:q(.75),p90:q(.9),p95:q(.95),p99:q(.99),max:sorted.at(-1),
+    return {n,total,mean,min:sorted[0],p10:q(.1),p25:q(.25),median:center,p75:q(.75),p90:q(.9),p95:minimumTailSamples&&n<20?null:q(.95),p99:minimumTailSamples&&n<100?null:q(.99),max:sorted.at(-1),
         sd:n>1?Math.sqrt(sorted.reduce((sum,x)=>sum+(x-mean)**2,0)/(n-1)):null,
         iqr:q(.75)-q(.25),meanad:sorted.reduce((sum,x)=>sum+Math.abs(x-mean),0)/n,
         mad:median(sorted.map(x=>Math.abs(x-center))),
@@ -70,7 +70,7 @@ function makeModel(receipt,session) {
         });
         const echoes=unreliable.get(row.id)??[];
         return {id:row.id,name:name(row.id),status:row.status,trials:trials.length,failedAt:row.trials.find(trial=>trial.error)?.trial??null,
-            samples,stats:describe(samples),rates,load:loads.get(row.id),
+            samples,stats:describe(samples,receipt.fixtureVersion>=7),rates,load:loads.get(row.id),
             unreliable:{sent:echoes.reduce((s,x)=>s+x.sent,0),echoed:echoes.reduce((s,x)=>s+x.echoed,0)}};
     });
     const source=rows.find(row=>row.id==="NetworkerBase"),candidate=rows.find(row=>row.id==="NetworkerCandidate");
@@ -192,9 +192,12 @@ function chartOptions(model,theme,colors) {
             }
             return {height,option:opt};
         }
-        const max=Math.ceil(Math.max(1,...competitors.map(r=>r.stats.p99))/20)*20;
-        charts["competitor-latency"]=bars("Reliable round-trip latency",model.modern?"Descriptive RTT percentiles (ms)":"Ordered by p99 (ms)",[
-            {title:"Median",value:r=>r.stats.median},{title:"P95",value:r=>r.stats.p95},{title:"P99",value:r=>r.stats.p99}],competitors,max);
+        const latencyColumns = [
+            {title:"Median",value:r=>r.stats.median},{title:"P95",value:r=>r.stats.p95},{title:"P99",value:r=>r.stats.p99},
+        ].filter(column=>competitors.some(row=>column.value(row)!==null));
+        const max=Math.ceil(Math.max(1,...latencyColumns.flatMap(column=>competitors.map(column.value)))/20)*20;
+        charts["competitor-latency"]=bars("Reliable round-trip latency",model.modern?"Descriptive RTT percentiles (ms)":"Ordered by p99 (ms)",
+            latencyColumns,competitors,max);
         const rates=model.competitors.filter(r=>r.rates.some(w=>w.median!==null));
         if (rates.length) charts["competitor-rate"]=bars("Reliable burst echo rate","Median completed echoes per second",[
             {title:"16 messages",value:r=>r.rates[0].median},{title:model.modern?"64 messages":"64 messages (paced)",value:r=>r.rates[1].median}],rates);
@@ -285,7 +288,8 @@ function reportTables(model,compact=false) {
                 format(block.drainSeconds===undefined?null:block.drainSeconds*1000)
             ]) : [[row.name,"N/A","Unavailable","N/A","N/A","N/A","N/A","N/A","N/A","N/A"]])
         )+"<p>The client records receipt through drain. The sender uses its own clock. No application echoes are sent.</p>"):"";
-    const note="Median uses the middle observations. Other percentiles use nearest rank. Standard deviation uses n-1. Mean AD and median AD are absolute deviations from their respective centers. Mode uses exact recorded values; N/A indicates no repeated value.";
+    const note="Median uses the middle observations. Other percentiles use nearest rank. Standard deviation uses n-1. Mean AD and median AD are absolute deviations from their respective centers. Mode uses exact recorded values; N/A indicates no repeated value."+
+        (model.fixtureVersion>=7?" RTT P95 needs at least 20 samples and P99 needs at least 100.":"");
     const probe=model.initializationProbe;
     const startup=probe&&!compact?details("Native RTT before and after endpoint setup",table(
         ["Before setup (ms)","After setup (ms)"],[[format(probe.beforeMs),format(probe.afterMs)]]
