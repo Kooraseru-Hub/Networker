@@ -30,7 +30,8 @@ local function diagnosticWire(name: string, wire: Wire): Wire
 	const callbackLabel = name .. " adapter callback"
 	return {
 		Send = function(player, value)
-			const category = debug.setmemorycategory(sendLabel)
+			const category = debug.getmemorycategory()
+			debug.setmemorycategory(sendLabel)
 			debug.profilebegin(sendLabel)
 			const ok, problem = pcall(wire.Send, player, value)
 			debug.profileend()
@@ -39,7 +40,8 @@ local function diagnosticWire(name: string, wire: Wire): Wire
 		end,
 		Listen = function(callback)
 			wire.Listen(function(player, value)
-				const category = debug.setmemorycategory(callbackLabel)
+				const category = debug.getmemorycategory()
+				debug.setmemorycategory(callbackLabel)
 				debug.profilebegin(callbackLabel)
 				const ok, problem = pcall(callback, player, value)
 				debug.profileend()

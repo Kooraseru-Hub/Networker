@@ -52,7 +52,7 @@ function instrumentProvider(sources, subject) {
         const label = JSON.stringify(subject+" deferred flush");
         const helper = "local function __benchmarkFlush(callback)\n"+
             "\treturn function(...)\n"+
-            "\t\tlocal category = debug.setmemorycategory("+label+")\n"+
+            "\t\tlocal category = debug.getmemorycategory()\n\t\tdebug.setmemorycategory("+label+")\n"+
             "\t\tdebug.profilebegin("+label+")\n"+
             "\t\tlocal ok, problem = pcall(callback, ...)\n"+
             "\t\tdebug.profileend()\n"+
