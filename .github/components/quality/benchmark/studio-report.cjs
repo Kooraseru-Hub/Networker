@@ -267,12 +267,13 @@ function reportTables(model,compact=false) {
         })))
     )+"<p>Engine rate estimates include other Studio traffic and may lag the window. Compare delivered rates before comparing these readings.</p>"):"";
     const capacity=model.profile==="source"&&model.fixtureVersion>=7&&!compact?details("Qualified reliable echo rates",table(
-        ["Library","Last passing tested rate/s","Next tested point","Observations"],
+        ["Library","Last passing tested rate/s","Next tested point","Observations","Adaptive probes by block"],
         model.rows.map(row=>{
             const value = row.load?.capacity;
             const point = value?.next;
             return [row.name,format(value?.lastPassingRate),point?`${point.rate}/s (${point.status})`:value?"Sweep ceiling":"N/A",
-                value?.points.map(p=>`${p.rate}: ${p.status}`).join(", ")??"N/A"];
+                value?.points.map(p=>`${p.rate}: ${p.status}`).join(", ")??"N/A",
+                row.load?.refinements?.map(point=>`#${point.trial} ${point.rate}/s ${point.status}`).join(", ")||"N/A"];
         })
     )+"<p>All scheduled blocks must offer at least 95% of planned traffic, echo at least 99% in-window and all by drain, report zero duplicates, stay within 50 ms maximum client frame time, and return every sampled RTT in at most 100 ms. The separate recovery lane repeats the lowest rate after the highest offered rate. The highest passing point is a tested rate. A pass at the sweep ceiling establishes a lower bound.</p>"):"";
     const downstream=model.profile==="source"&&model.fixtureVersion>=7&&!compact

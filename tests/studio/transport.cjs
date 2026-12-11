@@ -78,7 +78,7 @@ function identity(env, directory) {
     const loadSeconds = profile === "source" ? settings.sourceLoadSeconds : settings.loadSeconds;
     return {version:1,schemaVersion,fixtureVersion,repository,pr,base,head,builder,scope,cases,
         execution:{...schedule(libraries, [repository, pr, base, head, builder].join("/"), trials),
-            profile, trials, bursts:burstMessages, loadRates, loadSeconds, mixedLoadRate, maxSendsPerFrame, drainSeconds, quietSeconds, unreliable}};
+            profile, trials, refinements:profile === "source" ? 3 : 0, bursts:burstMessages, loadRates, loadSeconds, mixedLoadRate, maxSendsPerFrame, drainSeconds, quietSeconds, unreliable}};
 }
 
 function fetchProvider(pin, directory) {
@@ -120,9 +120,9 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
         const modules = instance("NetworkerBase",moduleTree(readModules(manifest.base,directory))) +
             instance("NetworkerCandidate",moduleTree(readModules(manifest.head,directory))) + packages;
         const blocks = JSON.stringify(manifest.execution.blocks).replaceAll("[", "{").replaceAll("]", "}");
-        const {profile, warmup, samples, bursts, loadRates, loadSeconds, mixedLoadRate, maxSendsPerFrame, drainSeconds, quietSeconds} = manifest.execution;
+        const {profile, refinements, warmup, samples, bursts, loadRates, loadSeconds, mixedLoadRate, maxSendsPerFrame, drainSeconds, quietSeconds} = manifest.execution;
         const luaArray = array => JSON.stringify(array).replaceAll("[", "{").replaceAll("]", "}");
-        const execution = "return {profile=" + JSON.stringify(profile) + ", blocks=" + blocks + ", warmup=" + warmup +
+        const execution = "return {profile=" + JSON.stringify(profile) + ", refinements=" + refinements + ", blocks=" + blocks + ", warmup=" + warmup +
             ", samples=" + samples + ", bursts=" + luaArray(bursts) +
             ", loadRates=" + luaArray(loadRates) + ", loadSeconds=" + loadSeconds +
             ", mixedLoadRate=" + mixedLoadRate + ", maxSendsPerFrame=" + maxSendsPerFrame + ", drainSeconds=" + drainSeconds +

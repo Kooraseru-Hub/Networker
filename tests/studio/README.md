@@ -236,3 +236,9 @@ passing and first failing tested points to narrow the next bracket. An
 unqualified point means the run did not establish either outcome at that rate.
 Changing bounds produces a distinct fixture, so the repeatability command
 requires repeated playtests within one bracket.
+
+Source fixtures also run up to three midpoint probes per reliable block when
+the coarse sweep finds a passing rate followed by a failing rate. A midpoint
+that cannot offer enough traffic ends refinement without treating under-offer
+as saturation. The report lists these adaptive probes by block because
+different adapters and playtests may select different rates.

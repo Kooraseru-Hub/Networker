@@ -376,6 +376,16 @@ test("validates and reports methodology 5 through 7 transport evidence", () => {
             downstream:{status:"observed",planned:1920,sent:1920,received:1920,duplicates:0,reordered:0,
                 seconds:4,callSeconds:0.01,maxServerFrameSeconds:0.03,maxClientFrameSeconds:0.03,drainSeconds:0.5},
         } : {})}));
+    const adaptive = {...v7,execution:{...v7.execution,refinements:3}};
+    const adaptiveRows = v7Rows.map(row=>({...row,refinements:[]}));
+    const first = adaptiveRows[0];
+    first.loads[3] = {...first.loads[3],maxFrameSeconds:0.06};
+    first.refinements = paced([1440,1680]);
+    first.refinements[1].maxFrameSeconds = 0.06;
+    assert.equal(parse(log(adaptiveRows),adaptive).cases.flatMap(row=>row.trials)
+        .find(row=>row.refinements?.length)?.refinements[1].rate,1680);
+    first.refinements[1].rate = 1700;
+    assert.throws(()=>parse(log(adaptiveRows),adaptive),/Invalid sustained/);
     const parsedV7 = parse(log(v7Rows),v7);
     const extended = summarizeSession(parsedV7);
     assert.equal(extended.loads[0].capacity.lastPassingRate,1920);

@@ -11,7 +11,7 @@ const Storage = game:GetService("ReplicatedStorage")
 const Stats = game:GetService("Stats")
 const load: (ModuleScript) -> any = require
 const libraries: {string} = load(assert(script.Parent:FindFirstChild("TransportLibraries")) :: ModuleScript)
-const execution: {profile: string, blocks: {{string}}, samples: number, warmup: number, bursts: {number}, loadRates: {number}, loadSeconds: number,
+const execution: {profile: string, refinements: number, blocks: {{string}}, samples: number, warmup: number, bursts: {number}, loadRates: {number}, loadSeconds: number,
 	mixedLoadRate: number, maxSendsPerFrame: number, drainSeconds: number, quietSeconds: number, unreliable: {string}} =
 	load(assert(script.Parent:FindFirstChild("TransportSchedule")) :: ModuleScript)
 
@@ -931,6 +931,49 @@ local function measureLoads(state: Receiver?, trial: number, lane: string?): {Lo
 	return results
 end
 
+--- Classify the observed load against the source report budgets.
+local function capacityOutcome(row: LoadResult): string
+	if row.status ~= "observed" or row.sent < row.planned * 0.95 then return "unqualified" end
+	const samples, sent = row.probeSamples, row.probeSent
+	if row.inWindow < row.sent * 0.99 or row.echoed ~= row.sent or row.duplicates ~= 0
+		or row.maxFrameSeconds > 0.05 or not samples or not sent or sent < 1 or #samples ~= sent then return "failed" end
+	for _, sample in samples do
+		if sample > 100000 then return "failed" end
+	end
+	return "passed"
+end
+
+--- Narrow a passing-to-failing bracket without assuming an under-offered test failed.
+local function refineCapacity(state: Receiver, trial: number, loads: {LoadResult}): {LoadResult}
+	const results: {LoadResult} = {}
+	local low, high = 0, 0
+	for _, row in loads do
+		const outcome = capacityOutcome(row)
+		if outcome ~= "passed" then
+			if outcome == "failed" then high = row.rate end
+			break
+		end
+		low = row.rate
+	end
+	for index = 1, execution.refinements do
+		if low == 0 or high - low < 2 then break end
+		const rate = math.floor((low + high) / 2)
+		const outcome = runTrial(function()
+			results[index] = measureLoad(state, trial * 100000 + 60000 + index * 8000, rate)
+			return {}
+		end, execution.loadSeconds + execution.drainSeconds + 3)
+		if not outcome.ok then
+			state.burst = nil
+			break
+		end
+		const status = capacityOutcome(results[index])
+		if status == "passed" then low = rate
+		elseif status == "failed" then high = rate
+		else break end
+	end
+	return results
+end
+
 type DownstreamResult = {status: string, planned: number, sent: number?, received: number?,
 	duplicates: number?, reordered: number?, seconds: number?, callSeconds: number?, maxServerFrameSeconds: number?,
 	maxClientFrameSeconds: number?, drainSeconds: number?}
@@ -1056,6 +1099,7 @@ local function client()
 			const hasUnreliable = table.find(execution.unreliable, name) ~= nil
 			const bursts = measureBursts(state, trial)
 			const loads = measureLoads(state, trial)
+			const refinements = if execution.refinements > 0 then refineCapacity(state, trial, loads) else nil
 			const recoveryLoad = if execution.profile == "source" then measureLoads(state, trial, "recovery")[1] else nil
 			const unreliable = if hasUnreliable then measureBursts(unreliableState, trial) else nil
 			const unreliableLoads = if hasUnreliable then measureLoads(unreliableState, trial) else nil
@@ -1065,7 +1109,7 @@ local function client()
 				values = if outcome.ok then outcome.result else nil,
 				rttError = if outcome.ok then nil else tostring(outcome.result):sub(1, 500), context = context,
 				setupSeconds = if trial == 1 then state.setupSeconds else nil, initializationProbe = probe,
-				bursts = bursts, loads = loads, recoveryLoad = recoveryLoad, unreliable = unreliable, unreliableLoads = unreliableLoads, mixedBursts = mixedBursts, mixedLoads = mixedLoads,
+				bursts = bursts, loads = loads, refinements = refinements, recoveryLoad = recoveryLoad, unreliable = unreliable, unreliableLoads = unreliableLoads, mixedBursts = mixedBursts, mixedLoads = mixedLoads,
 				downstream = if execution.profile == "source" and hasUnreliable
 					then measureDownstream(mixedConnections[name], name, trial) else nil})
 		end

@@ -1,5 +1,7 @@
 "use strict";
 
+const {capacityOutcome} = require("./transport-results.cjs");
+
 function median(values) {
     const sorted = [...values].sort((a, b) => a - b);
     const index = (sorted.length - 1) / 2;
@@ -22,13 +24,9 @@ function summarizeLoad(trials, field, rates) {
 // Qualify a tested rate only when every scheduled block meets the declared budget.
 function capacity(reliable, expectedBlocks) {
     const points = reliable.map(load => {
-        const usable = load.blocks.filter(block => block.status === "observed" && block.sent >= block.planned * 0.95);
-        const passes = block => block.inWindow >= block.sent * 0.99 &&
-            block.echoed === block.sent && block.duplicates === 0 &&
-            block.maxFrameSeconds <= 0.05 && block.probeSent > 0 &&
-            block.probeSamples.length === block.probeSent && block.probeSamples.every(sample => sample <= 100000);
-        return {rate:load.rate, status:usable.length !== expectedBlocks ? "unqualified" :
-            usable.every(passes) ? "passed" : "failed"};
+        const outcomes = load.blocks.map(capacityOutcome);
+        return {rate:load.rate, status:outcomes.length !== expectedBlocks || outcomes.includes("unqualified") ? "unqualified" :
+            outcomes.every(value=>value==="passed") ? "passed" : "failed"};
     });
     const firstUnqualified = points.findIndex(point => point.status !== "passed");
     const prefix = firstUnqualified < 0 ? points : points.slice(0, firstUnqualified);
@@ -93,6 +91,7 @@ function summarizeSession(result) {
         mixedBursts:trials.flatMap(trial=>(trial.mixedBursts ?? []).map(row=>({trial:trial.trial,...row}))),
         ...(extended ? {
             mixed:summarizeLoad(trials, "mixedLoads", [result.execution.mixedLoadRate]),
+            refinements:trials.flatMap(trial=>(trial.refinements??[]).map(row=>({trial:trial.trial, rate:row.rate, status:capacityOutcome(row)}))),
             downstream:trials.flatMap(trial=>trial.downstream ? [{trial:trial.trial, ...trial.downstream}] : []),
             recovery:summarizeLoad(trials.map(trial=>({...trial,recovery:trial.recoveryLoad ? [trial.recoveryLoad] : []})),
                 "recovery", result.execution.profile === "source" ? result.execution.loadRates.slice(0,1) : []),
