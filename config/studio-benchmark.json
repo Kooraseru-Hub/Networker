@@ -1,5 +1,5 @@
 {
-  "methodology": 5,
+  "methodology": 6,
   "trials": {"pr": 2, "source": 8},
   "burstMessages": [16, 64],
   "loadRates": [120, 480, 960],

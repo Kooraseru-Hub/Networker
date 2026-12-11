@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 
 const marker = "NETWORKER_TRANSPORT ";
+const maxRecordBytes = 32000;
 const digest = /^[a-f0-9]{64}$/;
 const name = /^[A-Za-z][A-Za-z0-9_.-]{0,99}$/;
 const sessionId = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -123,14 +124,14 @@ function checkModern(record, execution, failed) {
 }
 
 function parse(log, manifest) {
-    if (manifest?.version !== 1 || manifest.schemaVersion !== 1 || ![1, 2, 3, 4, 5].includes(manifest.fixtureVersion) ||
+    if (manifest?.version !== 1 || manifest.schemaVersion !== 1 || ![1, 2, 3, 4, 5, 6].includes(manifest.fixtureVersion) ||
         manifest.scope !== scope || !digest.test(manifest.fixture || "") || !Array.isArray(manifest.cases) ||
         !manifest.cases.length || !manifest.cases.every(spec => name.test(spec?.id || "") &&
-            (manifest.fixtureVersion === 5 ? spec.trials === manifest.execution?.trials : spec.trials === 8) && spec.samples === (manifest.fixtureVersion === 1 ? 32 : 16) && spec.unit === "us") ||
+            (manifest.fixtureVersion >= 5 ? spec.trials === manifest.execution?.trials : spec.trials === 8) && spec.samples === (manifest.fixtureVersion === 1 ? 32 : 16) && spec.unit === "us") ||
         new Set(manifest.cases.map(spec => spec.id)).size !== manifest.cases.length)
         throw Error("Invalid transport fixture manifest");
 
-    const modern = manifest.fixtureVersion === 5;
+    const modern = manifest.fixtureVersion >= 5;
     if (modern) checkExecution(manifest.execution);
     const rows = new Map(manifest.cases.map(spec => [spec.id, []]));
     const specs = new Map(manifest.cases.map(spec => [spec.id, spec]));
@@ -147,7 +148,8 @@ function parse(log, manifest) {
         const offset = line.indexOf(marker);
         if (offset < 0) continue;
         const match = /^(\{.*\})\s*(?:\s+-\s+.*)?$/.exec(line.slice(offset + marker.length));
-        if (!match || match[1].length > 8000) throw Error("Malformed transport output");
+        if (!match || (manifest.fixtureVersion >= 6 ? Buffer.byteLength(match[1]) > maxRecordBytes : match[1].length > 8000))
+            throw Error("Malformed transport output");
         const record = JSON.parse(match[1]);
         if (record?.fixture !== manifest.fixture || !rows.has(record.id) ||
             !sessionId.test(record.session || "") || !engineBuild.test(record.engine || ""))
@@ -195,7 +197,7 @@ function parse(log, manifest) {
         fixture:manifest.fixture,session,engine,...(modern ? {execution:manifest.execution} : {}),cases:[...rows].map(([id,trials]) => ({id,trials}))};
 }
 
-module.exports = {parse};
+module.exports = {parse, maxRecordBytes};
 if (require.main === module) {
     try {
         const [log, manifest] = process.argv.slice(2);

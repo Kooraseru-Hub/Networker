@@ -84,7 +84,10 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.ok(fs.statSync(path.join(dir,"studio-log.cjs")).isFile());
         assert.ok(fs.statSync(path.join(dir,"transport-results.cjs")).isFile());
         assert.deepEqual(transport(output,mock,env,dir),manifest);
-        assert.equal(manifest.fixtureVersion,5);
+        assert.equal(manifest.fixtureVersion,6);
+        assert.match(xml, /class="Players"><Properties>[\s\S]*?<bool name="CharacterAutoLoads">false<\/bool>/);
+        assert.match(xml, /class="Lighting"><Properties>[\s\S]*?<token name="Technology">5<\/token><token name="LightingStyle">1<\/token><bool name="PrioritizeLightingQuality">false<\/bool>/);
+        assert.match(xml, /NETWORKER_TRANSPORT_CHUNK/);
         assert.equal(manifest.execution.blocks.length,2);
         assert.ok(manifest.cases.every(row=>row.trials===2));
         assert.doesNotMatch(xml,/reliableSpacing|reliableGroup/);
@@ -298,6 +301,25 @@ test("v5 admits independent workload evidence and reports descriptive delivery a
     })));
     const log = records => records.map(row=>"NETWORKER_TRANSPORT "+JSON.stringify(row)).join("\n");
     const result = parse(log(rows),manifest);
+    const v6 = {...manifest,fixtureVersion:6};
+    const extendedError = "echo timed out\0".padEnd(2000,"\0");
+    const longRows = rows.map(row=>row.rttError ? {...row,rttError:extendedError} : row);
+    assert.throws(()=>parse(log(longRows),manifest),/Malformed transport output/);
+    const {result: collect} = require("./studio-log.cjs");
+    const sessionId = rows[0].session;
+    const frames = longRows.flatMap((row,index)=>frameRecord(JSON.stringify(row),sessionId,index+1));
+    const output = [
+        "NETWORKER_TRANSPORT_START "+v6.fixture+" "+sessionId,
+        ...frames,
+        "NETWORKER_TRANSPORT_COMPLETE "+sessionId,
+    ].map(line=>"16:54:12.631  "+line+"  -  Client - TransportBenchmark:502").join("\r\n");
+    const recovered = collect(output,v6);
+    assert.equal(recovered,log(longRows)+"\n");
+    const parsedV6 = parse(recovered,v6);
+    assert.equal(parsedV6.fixtureVersion,6);
+    assert.equal(parsedV6.cases.find(row=>row.id==="NetworkerCandidate").trials[0].rttError,extendedError);
+    const oversizedRows = [{...rows[0],note:"🧪".repeat(8000)},...rows.slice(1)];
+    assert.throws(()=>parse(log(oversizedRows),v6),/Malformed transport output/);
     const session = summarizeSession(result);
     const candidate = result.cases.find(row=>row.id==="NetworkerCandidate");
     assert.equal(candidate.trials[0].rttError,"echo timed out");
@@ -315,17 +337,74 @@ test("v5 admits independent workload evidence and reports descriptive delivery a
     assert.doesNotMatch(reportTables(model).headline,/paced/);
     const {accept} = require("../../.github/components/quality/benchmark/studio-submission.cjs");
     const {createHash} = require("node:crypto");
-    accept({auth:{repository:"Kooraseru-Hub/Networker",pr:56}, artifact:{}, parse,
-        manifestBytes:Buffer.from(JSON.stringify(manifest)),placeBytes:Buffer.from("fixture"),
-        rawBytes:Buffer.from(log(rows)),hash:bytes=>createHash("sha256").update(bytes).digest("hex"),
-        validateSubmission:({parse})=>{
-            const adapted = parse(log(rows),manifest).cases.find(row=>row.id==="NetworkerCandidate");
-            assert.deepEqual(adapted.trials,[{trial:1,error:"echo timed out"}]);
-            return {accepted:true};
-        },
-    });
+    assert.match(summarize(makeModel({...receipt,fixtureVersion:6},summarizeSession(parsedV6))),
+        /Preliminary PR methodology 6, 1 paired/);
+    for (const [fixture,raw,error] of [[manifest,log(rows),"echo timed out"],[v6,recovered,extendedError]]) {
+        accept({auth:{repository:"Kooraseru-Hub/Networker",pr:56}, artifact:{}, parse,
+            manifestBytes:Buffer.from(JSON.stringify(fixture)),placeBytes:Buffer.from("fixture"),
+            rawBytes:Buffer.from(raw),hash:bytes=>createHash("sha256").update(bytes).digest("hex"),
+            validateSubmission:({parse,context,rawBytes})=>{
+                assert.equal(context.fixtureVersion,fixture.fixtureVersion);
+                const adapted = parse(rawBytes.toString("utf8"),fixture).cases.find(row=>row.id==="NetworkerCandidate");
+                assert.deepEqual(adapted.trials,[{trial:1,error}]);
+                return {accepted:true};
+            },
+        });
+    }
     assert.throws(()=>parse(log(rows.slice(0,-1)),manifest),/Incomplete transport/);
     assert.throws(()=>parse(log(rows),{...manifest,fixtureVersion:4}),/Invalid transport fixture/);
     rows[0].loads[0].inWindow = rows[0].loads[0].sent+1;
     assert.throws(()=>parse(log(rows),manifest),/Invalid sustained/);
+});
+
+
+function frameRecord(raw, session, sequence) {
+    const bytes=Buffer.from(raw);
+    let a=1,b=0;
+    for (const byte of bytes) {a=(a+byte)%65521;b=(b+a)%65521;}
+    const checksum=b.toString(16).padStart(4,"0")+a.toString(16).padStart(4,"0");
+    const total=Math.ceil(bytes.length/320);
+    return Array.from({length:total},(_,i)=>
+        "NETWORKER_TRANSPORT_CHUNK "+session+" "+sequence+" "+(i+1)+"/"+total+" "+bytes.length+" "+checksum+" "+bytes.subarray(i*320,(i+1)*320).toString("hex")+" END");
+}
+
+test("bounded Studio evidence frames reassemble losslessly from disk or Output", () => {
+    const {result}=require("./studio-log.cjs");
+    const fixture="c".repeat(64), session="11111111-2222-3333-4444-555555555555";
+    const manifest={version:1,schemaVersion:1,fixtureVersion:1,scope:"studio-reliable-round-trip",
+        fixture,cases:[{id:"Warp",trials:8,samples:32,unit:"us"}]};
+    const raw=JSON.stringify({fixture,session,id:"Warp",trial:1,engine:"0.750.0.7502041",
+        error:"故障🧪 \"quoted\" \n".repeat(100)});
+    const chunks = frameRecord(raw,session,1);
+    const start="NETWORKER_TRANSPORT_START "+fixture+" "+session;
+    const finish="NETWORKER_TRANSPORT_COMPLETE "+session;
+    const prefix="2026-12-10T21:54:12.915Z,33.915005,54a0,6,Info [FLog::CreatorOutput] ";
+    assert.ok(chunks.every(line=>Buffer.byteLength(prefix+line)<1022));
+    const disk=rows=>[start,...rows,finish].map(line=>prefix+line).join("\n");
+    const output=[start,...chunks,finish].map(line=>"16:54:12.631  "+line+"  -  Client - TransportBenchmark:502").join("\r\n");
+    assert.equal(result(disk(chunks),manifest),"NETWORKER_TRANSPORT "+raw+"\n");
+    assert.equal(result(output,manifest),"NETWORKER_TRANSPORT "+raw+"\n");
+    assert.equal(result([start,...chunks].join("\n"),manifest),null);
+    assert.throws(()=>result(disk(chunks.slice(0,-1)),manifest),/Incomplete transport evidence record/);
+    assert.throws(()=>result(disk([chunks[0],chunks[0],...chunks.slice(1)]),manifest),/duplicate/);
+    assert.throws(()=>result(disk(chunks.slice(1)),manifest),/Missing first/);
+    assert.throws(()=>result(disk([chunks[0].slice(0,-4),...chunks.slice(1)]),manifest),/truncated/);
+    const damaged=chunks.map((line,i)=>i===0?line.replace(/([0-9a-f]) END$/,(_,n)=>(n==="0"?"1":"0")+" END"):line);
+    assert.throws(()=>result(disk(damaged),manifest),/checksum mismatch/);
+});
+
+test("live collection reports a new invalid completed session without timing out", async () => {
+    const {main}=require("./studio-log.cjs");
+    const dir=fs.mkdtempSync(path.join(require("node:os").tmpdir(),"networker-log-test-"));
+    const fixture="d".repeat(64),session="11111111-2222-3333-4444-555555555555";
+    const manifest={pr:56,version:1,schemaVersion:1,fixtureVersion:1,scope:"studio-reliable-round-trip",
+        fixture,cases:[{id:"Warp",trials:8,samples:32,unit:"us"}]};
+    const manifestPath=path.join(dir,"Transport.rbxlx.json");
+    fs.writeFileSync(manifestPath,JSON.stringify(manifest));
+    try {
+        await assert.rejects(main([manifestPath,dir,"--live","--timeout-seconds","10"],()=>{
+            fs.writeFileSync(path.join(dir,"client.log"),"NETWORKER_TRANSPORT_START "+fixture+" "+session+
+                "\nNETWORKER_TRANSPORT {\"id\":\"Warp\"\nNETWORKER_TRANSPORT_COMPLETE "+session+"\n");
+        }),/Completed Studio session failed validation:.*Truncated transport evidence row/);
+    } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
