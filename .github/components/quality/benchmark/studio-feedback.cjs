@@ -16,6 +16,8 @@ const safeName = value => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.
 const labels = {
     NetworkerBase: "Networker (source)",
     NetworkerCandidate: "Networker (candidate)",
+    NetworkerBaseSchema: "Networker (source, schema)",
+    NetworkerCandidateSchema: "Networker (candidate, schema)",
     RobloxRemoteEvent: "Roblox RemoteEvent",
 };
 

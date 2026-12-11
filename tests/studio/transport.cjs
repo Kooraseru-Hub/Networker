@@ -18,7 +18,8 @@ const owned = "source/Networker/";
 const sha = /^[a-f0-9]{40}$/;
 const schemaVersion = 1, fixtureVersion = settings.methodology, scope = "studio-reliable-round-trip";
 const pins = competitors.filter(spec => spec.kind !== "engine");
-const libraries = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", ...pins.map(pin => pin.name)];
+const libraries = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent",
+    "NetworkerBaseSchema", "NetworkerCandidateSchema", ...pins.map(pin => pin.name)];
 const adapterIndex = require("./transport/adapters.json");
 const adapterIds = Object.keys(adapterIndex);
 if (adapterIds.length !== libraries.length || libraries.some(id=>!Object.hasOwn(adapterIndex,id)))
@@ -235,11 +236,12 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
             fs.mkdirSync(diagnosticDir,{recursive:true});
             for (const subject of libraries) {
                 const selected = subject === "RobloxRemoteEvent" ? [subject] : ["RobloxRemoteEvent",subject];
-                const ownedSource = subject === "NetworkerBase" ? profiledBase :
-                    subject === "NetworkerCandidate" ? profiledHead : null;
-                const originalOwned = subject === "NetworkerBase" ? baseModules : headModules;
+                const moduleName = subject.replace(/Schema$/, "");
+                const ownedSource = moduleName === "NetworkerBase" ? profiledBase :
+                    moduleName === "NetworkerCandidate" ? profiledHead : null;
+                const originalOwned = moduleName === "NetworkerBase" ? baseModules : headModules;
                 const entry = diagnosticPackages.get(subject);
-                const diagnosticSubjects = ownedSource ? instance(subject,moduleTree(ownedSource)) : (entry?.xml ?? "");
+                const diagnosticSubjects = ownedSource ? instance(moduleName,moduleTree(ownedSource)) : (entry?.xml ?? "");
                 const selectedLua = luaArray(selected);
                 const unreliableLua = luaArray(selected.filter(id=>unreliable.includes(id)));
                 const mixedLua = luaArray(selected.filter(id=>mixed.includes(id)));
