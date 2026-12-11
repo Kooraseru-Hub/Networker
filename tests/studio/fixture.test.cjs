@@ -89,6 +89,16 @@ test("builds an exact pair with raw case contracts and distinct Roblox entry poi
         assert.match(xml, /class="Players"><Properties>[\s\S]*?<bool name="CharacterAutoLoads">false<\/bool>/);
         assert.match(xml, /class="Lighting"><Properties>[\s\S]*?<token name="Technology">5<\/token><token name="LightingStyle">1<\/token><bool name="PrioritizeLightingQuality">false<\/bool>/);
         assert.match(xml, /NETWORKER_TRANSPORT_CHUNK/);
+        const adapterIndex = require("./transport/adapters.json");
+        assert.deepEqual(Object.keys(adapterIndex).sort(),manifest.cases.map(row=>row.id).sort());
+        assert.deepEqual(manifest.execution.mixed,manifest.cases.map(row=>row.id).filter(id=>adapterIndex[id].mixed));
+        for (const name of new Set(Object.values(adapterIndex).map(row=>row.module)))
+            assert.ok(xml.includes('<string name="Name">'+name+'</string>'));
+        assert.match(xml, /<string name="Name">TransportAdapterContext<\/string>/);
+        assert.match(xml, /<string name="Name">TransportWorkloadTypes<\/string>/);
+        for (const file of fs.readdirSync(path.join(__dirname,"transport","Benchmarks")).filter(name=>name.endsWith(".bench.luau")))
+            assert.ok(xml.includes('<string name="Name">'+file.slice(0,-5)+'</string>'));
+        assert.doesNotMatch(fs.readFileSync(path.join(__dirname,"transport","Driver.luau"),"utf8"),/if name == "Jolt"/);
         assert.equal(manifest.execution.blocks.length,2);
         assert.ok(manifest.cases.every(row=>row.trials===2));
         assert.doesNotMatch(xml,/reliableSpacing|reliableGroup/);

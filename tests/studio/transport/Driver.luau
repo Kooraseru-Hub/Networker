@@ -15,526 +15,22 @@ const execution: {profile: string, refinements: number, blocks: {{string}}, samp
 	mixedLoadRate: number, maxSendsPerFrame: number, drainSeconds: number, quietSeconds: number, unreliable: {string}, mixed: {string}} =
 	load(assert(script.Parent:FindFirstChild("TransportSchedule")) :: ModuleScript)
 
-type Wire = {
-	Send: (Player?, number) -> (),
-	Listen: ((Player?, number) -> ()) -> (),
-}
+local AdapterTypes = require(script.Parent.TransportAdapterTypes)
+type Wire = AdapterTypes.Wire
 
-local endpointName = "TransportBenchmark"
+const adapters = load(assert(script.Parent:FindFirstChild("TransportAdapterIndex")) :: ModuleScript)
+const adapterContext = load(assert(script.Parent:FindFirstChild("TransportAdapterContext")) :: ModuleScript)
+const adapterFolder = assert(script.Parent:FindFirstChild("Adapters"))
 
--- BitNet assigns event IDs by declaration order. Mount both schemas once on
--- each peer, irrespective of when their respective measurement lanes open.
-local bitNetEvents: {scalar: any, mixed: any}? = nil
-
-local function provider(name: string): any
-	return load(assert(Storage:FindFirstChild(name)) :: ModuleScript)
-end
-
-type MixedPayload = {sequence: number, label: string, active: boolean, position: Vector3, data: buffer}
-const smallData, largeData = buffer.create(32), buffer.create(4096)
-const banner = "networker-fixture"
-for index = 0, buffer.len(largeData) - 1 do
-	const value = (index * 37 + 19) % 251
-	buffer.writeu8(largeData, index, value)
-	if index < buffer.len(smallData) then buffer.writeu8(smallData, index, value) end
-end
-
---- Share the generated payload bytes between sender and validation without allocating a second record.
-local function mixedBuffer(sequence: number): buffer
-	const offset = sequence % 100000
-	return if offset >= 4000 and offset < 4004 then largeData else smallData
-end
-
---- Construct identical typed values for the native and Networker mixed-payload lanes.
-local function mixedPayload(sequence: number): MixedPayload
-	return {sequence = sequence, label = banner, active = sequence % 2 == 0,
-		position = Vector3.new(sequence % 256, 0.5, -2), data = mixedBuffer(sequence)}
-end
-
---- Check every mixed record field and buffer byte before counting delivery.
-local function readMixed(value: unknown): number?
-	if type(value) ~= "table" then return nil end
-	const record = value :: { [string]: unknown }
-	const sequence = record.sequence
-	if type(sequence) ~= "number" or sequence % 1 ~= 0 or sequence < 1 then return nil end
-	const expected = mixedBuffer(sequence)
-	const data = record.data
-	if record.label ~= banner or record.active ~= (sequence % 2 == 0)
-		or record.position ~= Vector3.new(sequence % 256, 0.5, -2)
-		or typeof(data) ~= "buffer" or buffer.len(data) ~= buffer.len(expected) then return nil end
-	for offset = 0, buffer.len(expected) - 4, 4 do
-		if buffer.readu32(data, offset) ~= buffer.readu32(expected, offset) then return nil end
-	end
-	return sequence
-end
-
---- Resolve transport sequence IDs without substituting either wire representation.
-local function readSequence(value: unknown, mixed: boolean?): number?
-	if mixed then return readMixed(value) end
-	return if type(value) == "number" then value else nil
-end
-
---- Mount the normal reliable networking path on either side of the playtest.
+--- Resolve a declared capability to a lazy adapter module.
 local function open(name: string, useUnreliable: boolean?, mixed: boolean?): Wire
 	const missing = Storage:FindFirstChild(name .. "FixtureError")
-	if missing and missing:IsA("ModuleScript") then
-		error(load(missing))
-	end
-
-	if name == "NetworkerBase" or name == "NetworkerCandidate" then
-		const package = assert(Storage:FindFirstChild(name)) :: ModuleScript
-		const networker = load(package)
-		-- Equal-length names prevent both revisions claiming the same reliable endpoint.
-		const endpointSuffix = if name == "NetworkerBase" then "-A" else "-B"
-		const create = if useUnreliable then networker.UnreliableEvent else networker.Event
-		const family = if useUnreliable then "TransportBenchmarkUnreliable" elseif mixed then "TransportBenchmarkMixed" else "TransportBenchmark"
-		const endpoint = create(family .. endpointSuffix)
-		return {
-			Send = function(player: Player?, value: number)
-				const payload = if mixed then mixedPayload(value) else value
-				if player then endpoint:Send(player, payload) else endpoint:Send(payload, nil) end
-			end,
-			Listen = function(callback)
-				endpoint:Connect(function(first: unknown, second: unknown)
-					if typeof(first) == "Instance" and (first :: Instance):IsA("Player") then
-						const value = readSequence(second, mixed)
-						if value then callback(first :: Player, value) end
-					else
-						const value = readSequence(first, mixed)
-						if value then callback(nil, value) end
-					end
-				end)
-			end,
-		}
-	end
-
-	if name == "RobloxRemoteEvent" then
-		const remoteName = if useUnreliable then "TransportBenchmarkNativeUnreliable" elseif mixed then "TransportBenchmarkNativeMixed" else "TransportBenchmarkNative"
-		if RunService:IsServer() then
-			const remote = if useUnreliable then Instance.new("UnreliableRemoteEvent") else Instance.new("RemoteEvent")
-			remote.Name = remoteName
-			remote.Parent = Storage
-			const send = if remote:IsA("RemoteEvent")
-				then function(player: Player?, value: number) remote:FireClient(assert(player), if mixed then mixedPayload(value) else value) end
-				else function(player: Player?, value: number) remote:FireClient(assert(player), value) end
-			return {
-				Send = send,
-				Listen = function(callback)
-					remote.OnServerEvent:Connect(function(player: Player, value: unknown)
-						const sequence = readSequence(value, mixed)
-						if sequence then callback(player, sequence) end
-					end)
-				end,
-			}
-		end
-		const remote = assert(Storage:WaitForChild(remoteName, 5))
-		assert(remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent"), "native baseline has wrong remote type")
-		const send = if remote:IsA("RemoteEvent")
-			then function(_: Player?, value: number) remote:FireServer(if mixed then mixedPayload(value) else value) end
-			else function(_: Player?, value: number) remote:FireServer(value) end
-		return {
-			Send = send,
-			Listen = function(callback)
-				remote.OnClientEvent:Connect(function(value: unknown)
-					const sequence = readSequence(value, mixed)
-					if sequence then callback(nil, sequence) end
-				end)
-			end,
-		}
-	end
-
-	const adapterName = if mixed then endpointName .. "Mixed" else endpointName
-	local function makeValue(value: number): number | MixedPayload
-		return if mixed then mixedPayload(value) else value
-	end
-	local function onServer(callback: (Player?, number) -> ()): (Player, unknown) -> ()
-		return function(player, value)
-			const sequence = readSequence(value, mixed)
-			if sequence then callback(player, sequence) end
-		end
-	end
-	local function onClient(callback: (Player?, number) -> ()): (unknown) -> ()
-		return function(value)
-			const sequence = readSequence(value, mixed)
-			if sequence then callback(nil, sequence) end
-		end
-	end
-
-	if name == "Remo" then
-		const group = assert(Storage:FindFirstChild("RemoFixture"))
-		const package = assert(group:FindFirstChild("Remo")) :: ModuleScript
-		if RunService:IsServer() and not package:FindFirstChild("container") then
-			const container = Instance.new("Configuration")
-			container.Name = "container"
-			container.Parent = package
-		else
-			assert(package:WaitForChild("container", 5), "Remo container did not replicate")
-		end
-		const Remo = load(package)
-		const endpoint = Remo.createRemotes({[adapterName] = Remo.remote()})[adapterName]
-		if RunService:IsServer() then
-			return {
-				Send = function(player, value) endpoint:fire(assert(player), makeValue(value)) end,
-				Listen = function(callback) endpoint:connect(onServer(callback)) end,
-			}
-		end
-		return {
-			Send = function(_, value) endpoint:fire(makeValue(value)) end,
-			Listen = function(callback)
-				endpoint:connect(onClient(callback))
-			end,
-		}
-	end
-
-	if name == "Comm" then
-		const fixture = assert(Storage:FindFirstChild("CommFixture"))
-		const Comm = load(assert(fixture:FindFirstChild("Comm")) :: ModuleScript)
-		if RunService:IsServer() then
-			const comm = Comm.ServerComm.new(fixture, adapterName)
-			const signal = comm:CreateSignal("Echo")
-			return {
-				Send = function(player, value) signal:Fire(assert(player), makeValue(value)) end,
-				Listen = function(callback) signal:Connect(onServer(callback)) end,
-			}
-		end
-		const comm = Comm.ClientComm.new(fixture, false, adapterName)
-		const signal = comm:GetSignal("Echo")
-		return {
-			Send = function(_, value) signal:Fire(makeValue(value)) end,
-			Listen = function(callback)
-				signal:Connect(onClient(callback))
-			end,
-		}
-	end
-
-	if name == "RoExpress" then
-		const package = assert(Storage:FindFirstChild("RoExpress")) :: ModuleScript
-		if RunService:IsServer() then
-			const reliable = Instance.new("RemoteEvent")
-			reliable.Name = "RoExpressRemote"
-			reliable.Parent = package
-			const unreliable = Instance.new("UnreliableRemoteEvent")
-			unreliable.Name = "RoExpressUnreliable"
-			unreliable.Parent = package
-		else
-			assert(package:WaitForChild("RoExpressRemote", 5))
-			assert(package:WaitForChild("RoExpressUnreliable", 5))
-		end
-		const RoExpress = load(package)
-		const stream = RoExpress("Stream")
-		const channel = stream.Channel("TransportBenchmark", stream.Schema.New({{"sequence", "u32"}}),
-			{reliable = true})
-		stream.Init()
-		return {
-			Send = function(player, value)
-				const payload = {sequence = value}
-				if player then channel:SendTo(player, payload) else channel:Send(payload) end
-			end,
-			Listen = function(callback)
-				channel:On(function(payload: {sequence: number}, player: Player?)
-					callback(player, payload.sequence)
-				end)
-			end,
-		}
-	end
-
-	--- Use the actual public event for both scalar and schema-defined records.
-	local function remoteWire(event: any): Wire
-		if RunService:IsServer() then
-			return {
-				Send = function(player, value) event:FireClient(assert(player), makeValue(value)) end,
-				Listen = function(callback) event.OnServerEvent:Connect(onServer(callback)) end,
-			}
-		end
-		return {
-			Send = function(_, value) event:FireServer(makeValue(value)) end,
-			Listen = function(callback) event.OnClientEvent:Connect(onClient(callback)) end,
-		}
-	end
-
-	if name == "QuickNet" then
-		const quick = provider(name)
-		const data = quick.Data
-		const schema = if mixed then {sequence = data.NumberU32, label = data.String,
-			active = data.Boolean, position = data.Vector3F32, data = data.Buffer} else data.NumberU32
-		return remoteWire(quick:register(adapterName, schema))
-	end
-
-	if name == "BitNet" then
-		if not bitNetEvents then
-			const bitnet = provider(name)({})
-			const types = bitnet.types
-			const scalar = bitnet.event({Args = types.tuple(types.u32)})
-			const record = types.struct({sequence = types.u32, label = types.string,
-				active = types.bool, position = types.vec3, data = types.buffer})
-			const rich = bitnet.event({Args = types.tuple(record)})
-			bitNetEvents = {scalar = scalar, mixed = rich}
-		end
-		const events = assert(bitNetEvents)
-		return remoteWire(if mixed then events.mixed else events.scalar)
-	end
-
-	if name == "Jolt" then
-		const jolt = provider(name)
-		if RunService:IsServer() then
-			const channel = jolt.Server(adapterName)
-			return {
-				Send = function(player, value) channel:Fire(assert(player), makeValue(value)) end,
-				Listen = function(callback) channel:Connect(onServer(callback)) end,
-			}
-		end
-		const channel = jolt.Client(adapterName)
-		return {
-			Send = function(_, value) channel:Fire(makeValue(value)) end,
-			Listen = function(callback) channel:Connect(onClient(callback)) end,
-		}
-	end
-
-	if name == "ByteNet" or name == "ByteNetMax" then
-		const library = provider(name)
-		const namespace = library.defineNamespace(adapterName, function()
-			const schema = if mixed then library.struct({sequence = library.uint32, label = library.string,
-				active = library.bool, position = library.vec3, data = library.buff}) else library.uint32
-			const packets = {Echo = library.definePacket({value = schema, reliabilityType = "reliable"})}
-			return if name == "ByteNetMax" then {packets = packets} else packets
-		end)
-		const packet = assert(if name == "ByteNetMax" then namespace.packets.Echo else namespace.Echo)
-		return {
-			Send = function(player, value)
-				const payload = makeValue(value)
-				if player then packet.sendTo(payload, player) else packet.send(payload) end
-			end,
-			Listen = function(callback)
-				packet.listen(function(payload: unknown, player: Player?)
-					const value = readSequence(payload, mixed)
-					if value then callback(player, value) end
-				end)
-			end,
-		}
-	end
-
-	if name == "Satset" then
-		const library = provider(name)
-		library.start()
-		const packet = library.definePacket({name = endpointName, schema = {sequence = library.Types.u32}})
-		return {
-			Send = function(player, value)
-				const data = {sequence = value}
-				if player then packet:fireClient(player, data) else packet:fireServer(data) end
-			end,
-			Listen = function(callback)
-				packet:listen(function(data: {sequence: number}, player: Player?) callback(player, data.sequence) end)
-			end,
-		}
-	end
-
-	if name == "Warp" then
-		const library = provider(name)
-		if RunService:IsServer() then
-			const server = library.Server()
-			server.reg_namespaces({adapterName})
-			return {
-				Send = function(player, value) server.Fire(adapterName, true, assert(player), makeValue(value)) end,
-				Listen = function(callback) server.Connect(adapterName, onServer(callback)) end,
-			}
-		end
-		const client = library.Client()
-		client.awaitReady()
-		return {
-			Send = function(_, value) client.Fire(adapterName, true, makeValue(value)) end,
-			Listen = function(callback)
-				const connection = client.Connect(adapterName, onClient(callback))
-				assert(connection.Connected, "Warp benchmark endpoint did not replicate")
-			end,
-		}
-	end
-
-	if name == "Zap" or name == "Blink" or name == "BlinkBlox" then
-		const network = provider(name)
-		if RunService:IsServer() then
-			return {
-				Send = function(player, value) network.Pong.Fire(assert(player), value) end,
-				Listen = function(callback) network.Ping.On(callback) end,
-			}
-		end
-		return {
-			Send = function(_, value) network.Ping.Fire(value) end,
-			Listen = function(callback)
-				network.Pong.On(function(value: number) callback(nil, value) end)
-			end,
-		}
-	end
-
-	if name == "BridgeNet2" then
-		const bridge = provider(name).ReferenceBridge(adapterName)
-		if RunService:IsServer() then
-			return {
-				Send = function(player, value) bridge:Fire(assert(player), makeValue(value)) end,
-				Listen = function(callback) bridge:Connect(onServer(callback)) end,
-			}
-		end
-		return {
-			Send = function(_, value) bridge:Fire(makeValue(value)) end,
-			Listen = function(callback)
-				bridge:Connect(onClient(callback))
-			end,
-		}
-	end
-
-	if name == "Packet" then
-		const packet = provider(name)
-		const endpoint = packet(endpointName, packet.NumberU32)
-		if RunService:IsServer() then
-			return {
-				Send = function(player, value) endpoint:FireClient(assert(player), value) end,
-				Listen = function(callback) endpoint.OnServerEvent:Connect(callback) end,
-			}
-		end
-		return {
-			Send = function(_, value) endpoint:Fire(value) end,
-			Listen = function(callback)
-				endpoint.OnClientEvent:Connect(function(value: number) callback(nil, value) end)
-			end,
-		}
-	end
-
-	if name == "FlameworkNetworking" then
-		const server = RunService:IsServer()
-		const incoming, outgoing = if server then "Ping" else "Pong", if server then "Pong" else "Ping"
-		const event = provider(name)("NetworkerBenchmarkFlamework" .. adapterName)
-		const function isU32(value: unknown): boolean
-			const sequence = readSequence(value, mixed)
-			return sequence ~= nil and sequence >= 0 and sequence <= 4294967295 and sequence % 1 == 0
-		end
-		const metadata = {
-			incomingIds = {incoming}, outgoingIds = {outgoing}, namespaceIds = {},
-			incomingUnreliable = {}, outgoingUnreliable = {},
-			incoming = {[incoming] = {{isU32}}}, namespaces = {},
-		}
-		if server then
-			const handler = event:createServer({}, metadata)
-			return {
-				Send = function(player, value) handler.Pong:fire(assert(player), makeValue(value)) end,
-				Listen = function(callback) handler.Ping:connect(onServer(callback)) end,
-			}
-		end
-		const handler = event:createClient({}, metadata)
-		return {
-			Send = function(_, value) handler.Ping:fire(makeValue(value)) end,
-			Listen = function(callback)
-				handler.Pong:connect(onClient(callback))
-			end,
-		}
-	end
-
-	if name == "RbxNet" then
-		const net = provider(name)
-		const endpoints = net.CreateDefinitions({
-			[adapterName .. "Ping"] = net.Definitions.ClientToServerEvent(),
-			[adapterName .. "Pong"] = net.Definitions.ServerToClientEvent(),
-		})
-		if RunService:IsServer() then
-			const ping, pong = endpoints.Server:Get(adapterName .. "Ping"), endpoints.Server:Get(adapterName .. "Pong")
-			return {
-				Send = function(player, value) pong:SendToPlayer(assert(player), makeValue(value)) end,
-				Listen = function(callback) ping:Connect(onServer(callback)) end,
-			}
-		end
-		const ping, pong = endpoints.Client:Get(adapterName .. "Ping"), endpoints.Client:Get(adapterName .. "Pong")
-		return {
-			Send = function(_, value) ping:SendToServer(makeValue(value)) end,
-			Listen = function(callback)
-				pong:Connect(onClient(callback))
-			end,
-		}
-	end
-
-	if name == "Netty" then
-		const netty = provider(name).Netty
-		if RunService:IsServer() then
-			const server = netty.Server
-			return {
-				Send = function(player, value) server.FireClient(assert(player), endpointName, value) end,
-				Listen = function(callback)
-					server.RegisterEvent(endpointName, callback)
-					server.Start()
-				end,
-			}
-		end
-		const client = netty.Client
-		return {
-			Send = function(_, value) client.FireServer(endpointName, value) end,
-			Listen = function(callback)
-				client.RegisterEvent(endpointName, function(value: number) callback(nil, value) end)
-				client.Start()
-			end,
-		}
-	end
-
-	if name == "VirtualNet" then
-		const library = provider(name)
-		const packet = library.packet(endpointName, "u32", {lane = "reliable"})
-		if RunService:IsServer() then
-			return {
-				Send = function(player, value) packet.send(assert(player), value) end,
-				Listen = function(callback) packet.on(callback) end,
-			}
-		end
-		return {
-			Send = function(_, value) packet.send(value) end,
-			Listen = function(callback)
-				packet.on(function(value: number) callback(nil, value) end)
-			end,
-		}
-	end
-
-	if name == "NetRay" then
-		const library = provider(name)
-		if RunService:IsServer() then
-			const event = library:RegisterEvent(adapterName)
-			return {
-				Send = function(player, value) event:FireClient(assert(player), if mixed then mixedPayload(value) else {sequence = value}) end,
-				Listen = function(callback)
-					event:OnEvent(function(player: Player, data: {sequence: number})
-						const value = if mixed then readMixed(data) else data.sequence
-						if value then callback(player, value) end end)
-				end,
-			}
-		end
-		const event = assert(library:GetEvent(adapterName))
-		return {
-			Send = function(_, value) event:FireServer(if mixed then mixedPayload(value) else {sequence = value}) end,
-			Listen = function(callback)
-				event:OnEvent(function(data: {sequence: number})
-					const value = if mixed then readMixed(data) else data.sequence
-					if value then callback(nil, value) end end)
-			end,
-		}
-	end
-
-	assert(name == "Red", "Unknown transport adapter")
-	-- Red's public Event API carries the same numeric payload as Networker.
-	const group = assert(Storage:FindFirstChild("RedFixture"))
-	const Red = load(assert(group:FindFirstChild("Red")) :: ModuleScript)
-	const event = Red.Event(adapterName, function(value: unknown): unknown
-		assert(readSequence(value, mixed) ~= nil)
-		return value
-	end)
-	if RunService:IsServer() then
-		const endpoint = event:Server()
-		return {
-			Send = function(player, value) endpoint:Fire(assert(player), makeValue(value)) end,
-			Listen = function(callback) endpoint:On(onServer(callback)) end,
-		}
-	end
-
-	const endpoint = event:Client()
-	return {
-		Send = function(_, value) endpoint:Fire(makeValue(value)) end,
-		Listen = function(callback)
-			endpoint:On(onClient(callback))
-		end,
-	}
+	if missing and missing:IsA("ModuleScript") then error(load(missing)) end
+	const spec = assert(adapters[name], "Unknown transport adapter")
+	assert(not useUnreliable or spec.unreliable, "Unreliable lane not declared")
+	assert(not mixed or spec.mixed, "Mixed lane not declared")
+	const adapter = load(assert(adapterFolder:FindFirstChild(spec.module)) :: ModuleScript)
+	return adapter(adapterContext.context(name, useUnreliable, mixed))
 end
 
 -- Disk CreatorOutput records can be truncated to 1022 bytes including the log prefix.
@@ -617,7 +113,7 @@ end
 --- Initialize BridgeNet2 before a player joins so its pinned PlayerAdded handler can register the inbound queue.
 local function prepareBridgeNet2()
 	assert(#Players:GetPlayers() == 0, "BridgeNet2 must initialize before the client joins")
-	provider("BridgeNet2")
+	adapterContext.provider("BridgeNet2")
 end
 
 --- Limit paced offers against a common elapsed-time quota and frame cap.
@@ -1042,6 +538,39 @@ local function measureDownstream(state: Receiver?, name: string, trial: number):
 	return {status = "adapter-timeout", planned = planned}
 end
 
+local WorkloadTypes = require(script.Parent.TransportWorkloadTypes)
+
+--- Discover workload modules in stable order. The filename is the ordering key.
+local function discoverWorkloads(): {WorkloadTypes.Benchmark}
+	const folder = assert(script.Parent:FindFirstChild("Benchmarks"))
+	const modules: {ModuleScript} = {}
+	for _, child in folder:GetChildren() do
+		if child:IsA("ModuleScript") and child.Name:sub(-5) == ".bench" then table.insert(modules, child) end
+	end
+	table.sort(modules, function(a, b) return a.Name < b.Name end)
+	const workloads: {WorkloadTypes.Benchmark} = {}
+	const names: {[string]: boolean} = {}
+	for _, module in modules do
+		const benchmark = load(module)
+		assert(type(benchmark) == "table" and type(benchmark.Name) == "string"
+			and type(benchmark.Run) == "function" and benchmark.RequiresGameContext == true, "Invalid transport benchmark: " .. module.Name)
+		assert(not names[benchmark.Name], "Duplicate benchmark name: " .. benchmark.Name)
+		names[benchmark.Name] = true
+		table.insert(workloads, benchmark)
+	end
+	assert(#workloads > 0, "No transport benchmark modules discovered")
+	return workloads
+end
+
+local function runWorkloads(workloads: {WorkloadTypes.Benchmark}, context: WorkloadTypes.Context, evidence: WorkloadTypes.Evidence)
+	for _, workload in workloads do
+		for key, value in workload.Run(context, evidence) do
+			assert(evidence[key] == nil, "Duplicate evidence field: " .. key)
+			evidence[key] = value
+		end
+	end
+end
+
 --- Warm up outside the measured blocks and retain failures independently.
 local function client()
 	assert(RunService:IsStudio() and RunService:IsClient() and Players.LocalPlayer, "Studio client required")
@@ -1049,6 +578,7 @@ local function client()
 	if not Storage:GetAttribute(startAttribute) then start() end
 	const session = awaitStart()
 	const engine = version()
+	const workloads = discoverWorkloads()
 	print("NETWORKER_TRANSPORT_START " .. fixture .. " " .. session)
 	const failures: { [string]: string } = {}
 	const connections: { [string]: Receiver } = {}
@@ -1133,23 +663,29 @@ local function client()
 			end
 			const state = connections[name]
 			const unreliableState = unreliableConnections[name]
-			const hasUnreliable = table.find(execution.unreliable, name) ~= nil
-			const bursts = measureBursts(state, trial)
-			const loads = measureLoads(state, trial)
-			const refinements = if execution.refinements > 0 then refineCapacity(state, trial, loads) else nil
-			const recoveryLoad = if execution.profile == "source" then measureLoads(state, trial, "recovery")[1] else nil
-			const unreliable = if hasUnreliable then measureBursts(unreliableState, trial) else nil
-			const unreliableLoads = if hasUnreliable then measureLoads(unreliableState, trial) else nil
-			const hasMixed = table.find(execution.mixed, name) ~= nil
-			const mixedBursts = if hasMixed then measureBursts(mixedConnections[name], trial, true) else nil
-			const mixedLoads = if hasMixed then measureLoads(mixedConnections[name], trial, "mixed") else nil
-			emit({id = name, trial = trial, fixture = fixture, session = session, engine = engine,
+			const mixedState = mixedConnections[name]
+			const contextForWorkload: WorkloadTypes.Context = {
+				profile = execution.profile, refinements = execution.refinements,
+				hasUnreliable = table.find(execution.unreliable, name) ~= nil,
+				hasMixed = table.find(execution.mixed, name) ~= nil,
+				bursts = function(lane)
+					if lane == "unreliable" then return measureBursts(unreliableState, trial) end
+					if lane == "mixed" then return measureBursts(mixedState, trial, true) end
+					return measureBursts(state, trial)
+				end,
+				loads = function(lane)
+					const target = if lane == "unreliable" then unreliableState elseif lane == "mixed" then mixedState else state
+					return measureLoads(target, trial, lane)
+				end,
+				refine = function(rows) return refineCapacity(state, trial, rows) end,
+				downstream = function() return measureDownstream(mixedState, name, trial) end,
+			}
+			const record: {[string]: any} = {id = name, trial = trial, fixture = fixture, session = session, engine = engine,
 				values = if outcome.ok then outcome.result else nil,
 				rttError = if outcome.ok then nil else tostring(outcome.result):sub(1, 500), context = context,
-				setupSeconds = if trial == 1 then state.setupSeconds else nil, initializationProbe = probe,
-				bursts = bursts, loads = loads, refinements = refinements, recoveryLoad = recoveryLoad, unreliable = unreliable, unreliableLoads = unreliableLoads, mixedBursts = mixedBursts, mixedLoads = mixedLoads,
-				downstream = if execution.profile == "source" and hasMixed
-					then measureDownstream(mixedConnections[name], name, trial) else nil})
+				setupSeconds = if trial == 1 then state.setupSeconds else nil, initializationProbe = probe}
+			runWorkloads(workloads, contextForWorkload, record)
+			emit(record)
 		end
 	end
 	print("NETWORKER_TRANSPORT_COMPLETE " .. session)

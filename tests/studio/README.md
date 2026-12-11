@@ -291,3 +291,22 @@ transport places retain uninstrumented source. Dispatch includes scheduling call
 inside those calls. Networker's reliable event sends directly and has no
 deferred flush phase. Third-party flush and GC attribution require separate
 adapter-specific instrumentation.
+
+### Transport benchmark contracts
+
+The fixture builder discovers ordered `Benchmarks/NN-Name.bench.luau` modules.
+Each returns a name, game-context requirement and `Run(context, evidence)`.
+The context provides measurement primitives and the currently selected adapter's
+capabilities. The runner executes the modules in filename order and rejects
+conflicting evidence fields. Existing methodology-7 field names are preserved;
+new evidence fields still need a corresponding validator/report contract.
+The initial RTT probe and session orchestration remain in Driver.luau.
+
+Each transport adapter is declared in `transport/adapters.json` with its module
+and mixed/unreliable capabilities. Adapter modules in `transport/Adapters/`
+return a function from the shared typed context to a Send/Listen wire. The
+builder validates that the pinned competitor inventory and adapter files agree.
+Adding a new lane to an existing library requires changing its adapter and
+capability declaration, not Driver.luau. The common payload generation and
+validation stay in AdapterContext.luau. Modules are loaded lazily so the native
+startup interference probe does not initialize all competitors prematurely.

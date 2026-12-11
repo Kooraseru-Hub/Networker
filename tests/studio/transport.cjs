@@ -18,8 +18,16 @@ const sha = /^[a-f0-9]{40}$/;
 const schemaVersion = 1, fixtureVersion = settings.methodology, scope = "studio-reliable-round-trip";
 const pins = competitors.filter(spec => spec.kind !== "engine");
 const libraries = ["NetworkerBase", "NetworkerCandidate", "RobloxRemoteEvent", ...pins.map(pin => pin.name)];
-const unreliable = ["NetworkerBase","NetworkerCandidate","RobloxRemoteEvent"];
-const mixed = [...unreliable,"Remo","Comm","Warp","BridgeNet2","RbxNet","FlameworkNetworking","NetRay","Red","Jolt","ByteNet","ByteNetMax","QuickNet","BitNet"];
+const adapterIndex = require("./transport/adapters.json");
+const adapterIds = Object.keys(adapterIndex);
+if (adapterIds.length !== libraries.length || libraries.some(id=>!Object.hasOwn(adapterIndex,id)))
+    throw Error("Transport adapter inventory does not match pinned libraries");
+for (const spec of Object.values(adapterIndex)) {
+    if (!/^[A-Za-z][A-Za-z0-9]*$/.test(spec.module) || typeof spec.mixed !== "boolean" || typeof spec.unreliable !== "boolean")
+        throw Error("Invalid transport adapter declaration");
+}
+const unreliable = libraries.filter(id=>adapterIndex[id].unreliable);
+const mixed = libraries.filter(id=>adapterIndex[id].mixed);
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const source = (name, code) => instance(name, {head:code, children:new Map()});
 const container = (kind, name, children) => '<Item class="' + kind + '"><Properties><string name="Name">' +
@@ -27,6 +35,27 @@ const container = (kind, name, children) => '<Item class="' + kind + '"><Propert
 const entry = (side, kind) => source("StartTransportBenchmark",
     'require(game:GetService("ReplicatedStorage").NetworkerTests.TransportBenchmark).' + side + '()')
     .replace('class="ModuleScript"', 'class="' + kind + '"');
+
+function transportModules() {
+    const folder = path.join(__dirname,"transport");
+    const read = file => fs.readFileSync(path.join(folder,file),"utf8");
+    const adapterNames = [...new Set(Object.values(adapterIndex).map(spec=>spec.module))].sort();
+    const actual = fs.readdirSync(path.join(folder,"Adapters")).filter(file=>file.endsWith(".luau")).sort();
+    if (JSON.stringify(actual)!==JSON.stringify(adapterNames.map(name=>name+".luau")))
+        throw Error("Transport adapter files do not match declarations");
+    const adapters = container("Folder","Adapters",adapterNames.map(name=>source(name,read("Adapters/"+name+".luau"))).join(""));
+    const benchmarkNames = fs.readdirSync(path.join(folder,"Benchmarks")).filter(file=>file.endsWith(".bench.luau")).sort();
+    if (!benchmarkNames.length || benchmarkNames.some(file=>!/^\d{2}-[A-Za-z][A-Za-z0-9]*\.bench\.luau$/.test(file)))
+        throw Error("Invalid transport benchmark filenames");
+    const benchmarks = container("Folder","Benchmarks",benchmarkNames.map(file=>source(file.slice(0,-5),read("Benchmarks/"+file))).join(""));
+    const index = "return {"+libraries.map(id=>{
+        const spec=adapterIndex[id];
+        return "["+JSON.stringify(id)+"]={module="+JSON.stringify(spec.module)+",mixed="+spec.mixed+",unreliable="+spec.unreliable+"}";
+    }).join(",")+"}";
+    return source("TransportAdapterIndex",index)+source("TransportAdapterTypes",read("AdapterTypes.luau"))+
+        source("TransportAdapterContext",read("AdapterContext.luau"))+source("TransportWorkloadTypes",read("WorkloadTypes.luau"))+
+        adapters+benchmarks;
+}
 
 function git(args, directory) {
     return execFileSync("git", args, {cwd:directory, encoding:"utf8", maxBuffer:16 * 1024 * 1024,
@@ -150,7 +179,7 @@ function transport(output, fetch = fetchProvider, env = process.env, directory =
             ", mixedLoadRate=" + mixedLoadRate + ", maxSendsPerFrame=" + maxSendsPerFrame + ", drainSeconds=" + drainSeconds +
             ", quietSeconds=" + quietSeconds + ", unreliable=" + luaArray(unreliable) + ", mixed=" + luaArray(mixed) + "}";
         const driver = container("Folder","NetworkerTests",source("TransportLibraries","return "+JSON.stringify(libraries).replace("[","{").replace("]","}"))+
-            source("TransportSchedule", execution) + source("TransportBenchmark",
+            source("TransportSchedule", execution) + transportModules() + source("TransportBenchmark",
             fs.readFileSync(path.join(__dirname,"transport","Driver.luau"),"utf8")));
         const workspace = '<Item class="Workspace"><Properties><string name="Name">Workspace</string><token name="UseNewLuauTypeSolver">2</token></Properties></Item>';
         // Configure services in the place before any client joins, not in a late script.
