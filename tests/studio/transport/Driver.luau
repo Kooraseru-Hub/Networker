@@ -547,7 +547,7 @@ local function discoverWorkloads(): {WorkloadTypes.Benchmark}
 	for _, child in folder:GetChildren() do
 		if child:IsA("ModuleScript") and child.Name:sub(-5) == ".bench" then table.insert(modules, child) end
 	end
-	table.sort(modules, function(a, b) return a.Name < b.Name end)
+	table.sort(modules, function(a: ModuleScript, b: ModuleScript) return a.Name < b.Name end)
 	const workloads: {WorkloadTypes.Benchmark} = {}
 	const names: {[string]: boolean} = {}
 	for _, module in modules do
