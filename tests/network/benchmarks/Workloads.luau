@@ -76,10 +76,207 @@ local function measure(serializer: Serializer, inputs: { Payload }): (number, nu
 	return encodeSeconds, decodeSeconds, bytes
 end
 
+type CodecTypes = typeof(require("@game/ReplicatedStorage/Networker/Internal/Codecs"))
+type Factory = typeof(require("@game/ReplicatedStorage/Networker/Internal/Serialization"))
+type Metrics = { [string]: number }
+const load = require
+
+--- Resolves the exact injected package, not a copy in the saved place.
+local function childModule(parent: Instance, name: string): ModuleScript
+	const child = parent:FindFirstChild(name)
+	assert(child and child:IsA("ModuleScript"), "Missing Networker module " .. name)
+	return child
+end
+
+type NativeService = {
+	read SerializeValue: (NativeService, unknown) -> buffer,
+	read DeserializeValue: (NativeService, buffer) -> unknown,
+}
+type Fields = { [string | number]: unknown }
+
+--- Detects service availability without substituting a fallback implementation.
+local function nativeSerializer(): Serializer?
+	const available, service = pcall(function(): NativeService
+		const candidate = (game:GetService("SerializationService") :: unknown) :: NativeService
+		assert(type(candidate.SerializeValue) == "function" and type(candidate.DeserializeValue) == "function")
+		return candidate
+	end)
+	if not available then return nil end
+	const accessible, encoded = pcall(service.SerializeValue, service, true)
+	if not accessible then return nil end
+	assert(typeof(encoded) == "buffer")
+	const decoded, value = pcall(service.DeserializeValue, service, encoded)
+	if not decoded then return nil end
+	assert(value == true, "Native scalar round trip changed")
+	return table.freeze({
+		Encode = function(payload: Payload): buffer
+			return service:SerializeValue(payload)
+		end,
+		Decode = function(data: buffer): unknown
+			return service:DeserializeValue(data)
+		end,
+	})
+end
+
+--- Compares both keys and values, not just the expected fields.
+local function equal(left: unknown, right: unknown): boolean
+	if typeof(left) == "buffer" and typeof(right) == "buffer" then
+		return buffer.tostring(left) == buffer.tostring(right)
+	end
+	if type(left) ~= "table" or type(right) ~= "table" then return left == right end
+	const a, b = left :: Fields, right :: Fields
+	for key, value in a do
+		if not equal(value, b[key]) then return false end
+	end
+	for key in b do
+		if a[key] == nil then return false end
+	end
+	return true
+end
+
+--- Records compatibility and error behavior outside all measured loops.
+local function probeNative(record: (string, string) -> ())
+	const service = (game:GetService("SerializationService") :: unknown) :: NativeService
+	const shared = { Value = 17 }
+	const cases: { [string]: unknown } = {
+		["scalar-f64"] = 16777216.125,
+		["nested-array"] = { { 1, "two", true }, { Vector3.new(1, 2, 3) } },
+		["nested-dictionary"] = { Nested = { Flag = true, Position = Vector3.new(1, 2, 3) } },
+		["datatypes"] = { CFrame.new(1, 2, 3), Color3.new(0.25, 0.5, 0.75), Enum.Material.Neon },
+		["buffer"] = buffer.fromstring("Networker"),
+		["mixed-keys"] = { 1, Flag = true },
+		["sparse-keys"] = { [1] = 1, [4] = 4 },
+		["numeric-keys"] = { [1.5] = "fraction", [9] = "integer" },
+		["shared-table"] = { shared, shared },
+	}
+	for name, input in cases do
+		const ok, result = pcall(function(): unknown
+			return service:DeserializeValue(service:SerializeValue(input))
+		end)
+		const status = if not ok then "rejected" elseif equal(input, result) then "preserved" else "changed"
+		record(name, status)
+	end
+
+	const valid = service:SerializeValue({ Value = 42, Label = "Networker" })
+	const truncated = buffer.create(buffer.len(valid) - 1)
+	buffer.copy(truncated, 0, valid, 0, buffer.len(truncated))
+	const malformed: { [string]: buffer } = {
+		["empty-buffer"] = buffer.create(0),
+		["truncated-buffer"] = truncated,
+	}
+	for name, data in malformed do
+		const ok = pcall(service.DeserializeValue, service, data)
+		record(name, if ok then "accepted" else "rejected")
+	end
+
+	const cycle: Fields = {}
+	cycle.Self = cycle
+	local deep: unknown = true
+	for _ = 1, 102 do
+		deep = { Next = deep }
+	end
+	const unsupported: { [string]: unknown } = {
+		["cyclic-table"] = cycle,
+		["instance"] = game,
+		["depth-limit"] = deep,
+		["size-limit"] = string.rep("x", 4 * 1024 * 1024 + 1),
+		["entry-limit"] = table.create(250001, true),
+	}
+	for name, input in unsupported do
+		const ok = pcall(service.SerializeValue, service, input)
+		record(name, if ok then "accepted" else "rejected")
+	end
+end
+
+--- Measures matching precision and semantics, rotating mode order each trial.
+local function runMatrix(subject: ModuleScript, firstTrial: number, trialCount: number, metrics: Metrics?): boolean
+	const internal = subject:FindFirstChild("Internal")
+	assert(internal, "Missing Networker internals")
+	const Codecs: CodecTypes = load(childModule(internal, "Codecs"))
+	const CreateSerializer: Factory = load(childModule(internal, "Serialization"))
+	const dynamic = CreateSerializer(Codecs)
+	const explicit = CreateSerializer(Codecs, {
+		Target = Codecs.f64,
+		Position = Codecs.vector3,
+		Alive = Codecs.boolean,
+	})
+	const modes: { [string]: Serializer } = { dynamic = dynamic, explicit = explicit }
+	const native = nativeSerializer()
+	if native then
+		modes.native = native
+		if metrics then metrics["native.available"] = 1 end
+		print("NETWORKER_NATIVE MEASURED")
+		probeNative(function(name: string, status: string)
+			print(string.format("NETWORKER_NATIVE_COMPAT %s %s", name, status))
+			if metrics then
+				-- Categorical observation, not a timing: rejected=0, changed=1, preserved/accepted=2.
+				metrics["compat." .. name] = if status == "rejected" then 0 elseif status == "changed" then 1 else 2
+			end
+		end)
+	else
+		if metrics then metrics["native.available"] = 0 end
+		print("NETWORKER_NATIVE UNAVAILABLE")
+	end
+
+	for _, workloadName in workloads do
+		for _, count in counts do
+			const inputs = workload(count, workloadName == "mixed")
+			measure(dynamic, inputs)
+			measure(explicit, inputs)
+			if native then measure(native, inputs) end
+
+			for trial = firstTrial, firstTrial + trialCount - 1 do
+				const order: { string } = if trial % 2 == 0 then { "explicit", "dynamic" } else { "dynamic", "explicit" }
+				if native then
+					table.insert(order, (trial - 1) % 3 + 1, "native")
+				end
+				for _, mode in order do
+					const encodeSeconds, decodeSeconds, bytes = measure(modes[mode], inputs)
+					assert(mode ~= "explicit" or bytes == count * 21, "Explicit schema size changed")
+					if metrics then
+						const prefix = string.format("%s.%d.%s.t%d.", workloadName, count, mode, trial - firstTrial + 1)
+						metrics[prefix .. "encode_ns"] = encodeSeconds * 1e9 / count
+						metrics[prefix .. "decode_ns"] = decodeSeconds * 1e9 / count
+						metrics[prefix .. "bytes"] = bytes / count
+					else
+						print(string.format("NETWORKER_SERIALIZATION %s %d %d %s %.9f %.9f %d", workloadName, count, trial, mode, encodeSeconds, decodeSeconds, bytes))
+					end
+				end
+				task.wait()
+			end
+		end
+	end
+
+	print("NETWORKER_SERIALIZATION COMPLETE")
+	return true
+end
+
+--- Measures four matrix trials per isolated PR task, preserving individual observations.
+local function runCandidate(subject: ModuleScript, trial: number): Metrics
+	assert(trial == 1 or trial == 2, "Expected two candidate engine tasks")
+	const metrics: Metrics = {}
+	assert(runMatrix(subject, (trial - 1) * 4 + 1, 4, metrics))
+	-- Three modes × six workload/count cases × four trials × three metrics,
+	-- plus sixteen compatibility probes and availability.
+	local count = 0
+	for _ in metrics do count += 1 end
+	assert(count == (if metrics["native.available"] == 1 then 233 else 145), "Incomplete candidate matrix")
+	return metrics
+end
+
+--- Retains the existing source matrix log contract.
+local function runSource(): boolean
+	const subject = game:GetService("ReplicatedStorage"):FindFirstChild("Networker")
+	assert(subject and subject:IsA("ModuleScript"), "Missing Networker source fixture")
+	return runMatrix(subject, 1, trials, nil)
+end
+
 return table.freeze({
 	Counts = counts,
 	Trials = trials,
 	Names = workloads,
 	Create = workload,
 	Measure = measure,
+	Run = runCandidate,
+	RunSource = runSource,
 })

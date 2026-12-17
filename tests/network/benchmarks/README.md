@@ -51,3 +51,30 @@ The existing 96 baseline rows and charts retain their contract. Raw `results.jso
 Compatibility probes distinguish preserved, changed and rejected values, plus accepted/rejected malformed buffers and resource-limit cases. They cover full-precision numbers, nested arrays/dictionaries, datatypes, buffers, shared values, mixed/sparse/numeric keys, cycles, instances, and depth/entry/size limits. Shared-table identity is not tested; only value equality is checked. These are observations, not claims that the engine enforces Networker's validation policy.
 
 No production codec or wire-format change is made. Before a backend decision, obtain live engine evidence, add client/server transport and allocation measurements, and evaluate validation/dispatch costs and lossless routing of unsupported shapes. Do not infer transmitted bandwidth or delivery throughput from this codec matrix.
+
+### Reviewed pre-merge native serialization
+
+After the infrastructure adoption PR lands, use **Manual → pr-benchmark-candidate**
+on accepted source with PR 95's exact head, its successful exact-head CI run ID,
+`record=tests/network/benchmarks/Workloads.luau` and `confirm_external=true`.
+The Workloads module is both the shared workload library and a self-contained
+candidate harness. The source SerializationMatrix adapter retains its existing
+eight-trial log format. Both entry points resolve the exact Networker package.
+
+The reviewed runner uses two isolated tasks, each measuring four consecutive
+matrix trials over all six workload/count cases. Native availability is
+explicit. When available, each task returns 216 raw timing/size observations
+and 17 availability/compatibility values (233 total); otherwise 145 baseline
+observations including availability, with no invented native measurements.
+Metric IDs use `workload.count.mode.tN.encode_ns`, `decode_ns` and `bytes`,
+where N=1–4 is the within-task index. Global trial = (task trial - 1)*4 + N.
+Bytes and nanoseconds are per record. The raw artifact preserves all eight
+trials; aggregate those observations together by workload/count/mode, not the
+workflow summary's per-slot medians. Compatibility values are categorical:
+0 rejected, 1 changed, 2 preserved (round-trip) or accepted (rejection probe).
+Compare per-task compatibility observations directly, not their numeric median.
+
+This is a comparison between codecs in the same candidate revision, not
+a base/head regression test or a network throughput measurement. The
+dedicated private destination, scoped key and independent environment
+approval are prerequisites; do not use source publishing credentials.
