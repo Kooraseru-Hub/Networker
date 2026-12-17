@@ -139,3 +139,34 @@ test("candidate executor stays separate from the existing automatic paired workf
     assert.equal((job.match(/secrets\.ROBLOX_API_KEY/g)||[]).length,1);
     assert.doesNotMatch(job,/ROBLOX_PR_BENCHMARK|BENCHMARK_(?:UNIVERSE|PLACE|VERSION):|candidate\.cjs approval|git (checkout|switch)|secrets: inherit/);
 });
+
+const SerializerReport=require("../../.github/components/quality/benchmark/serializer-report.cjs");
+test("serializer evidence retains all eight trials and never fabricates native data",()=>{
+    const c={repository:"owner/repo",repositoryId:"10",pr:"25",head:"a".repeat(40),base:"b".repeat(40),run:"40",attempt:"1",lane:"serializer"};
+    const rows=[1,2].map(trial=>{
+        const metrics={"native.available":0,"native.probe_stage":3,"native.probe_category":1};
+        for(const w of ["repetitive","mixed"])for(const n of [256,2048,8192])for(const m of ["dynamic","explicit"])
+            for(let i=1;i<=4;i++)for(const u of ["encode_ns","decode_ns","bytes"])
+                metrics[[w,n,m,"t"+i,u].join(".")]=u==="bytes"?(m==="explicit"?21:55):trial*100+i;
+        return {trial,engine:"0.751",metrics};
+    });
+    const result={version:1,scope:"candidate",...c,engine:"0.751",trials:rows};
+    const model=SerializerReport.validate(result,c);
+    assert.equal(model.rows.length,96);
+    const groups=SerializerReport.groups(model);
+    assert.equal(groups[0].stats.encode_ns.n,8);
+    assert.equal(groups[0].stats.encode_ns.median,152.5);
+    assert.equal(groups.find(g=>g.mode==="native").stats.encode_ns,null);
+    assert.throws(()=>SerializerReport.validate({...result,head:"c".repeat(40)},c),/exact-pair/);
+    delete rows[0].metrics["mixed.8192.dynamic.t4.encode_ns"];
+    assert.throws(()=>SerializerReport.validate(result,c),/measurement/);
+});
+test("serializer section precedes competitor evidence and only exact-pair results persist",()=>{
+    const head="a".repeat(40),base="b".repeat(40);
+    const body="### Summary\n\n<!-- networker-studio:v1 "+head+" "+base+" 0 0 -->\n## Competitor Benchmarks\n<!-- /networker-studio -->\n\n### Validation";
+    const pending=SerializerReport.restore(body,"",head,base);
+    assert.ok(pending.indexOf("## Serializer Benchmarks")<pending.indexOf("## Competitor Benchmarks"));
+    const measured=pending.replace("0 0 -->\n## Serializer Benchmarks","40 1 -->\n## Serializer Benchmarks").replace("**BENCHMARK NOT YET RUN**","actual serializer evidence");
+    assert.match(SerializerReport.restore(body,measured,head,base),/actual serializer evidence/);
+    assert.doesNotMatch(SerializerReport.restore(body,measured,head,"c".repeat(40)),/actual serializer evidence/);
+});

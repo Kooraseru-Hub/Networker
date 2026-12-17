@@ -1,6 +1,7 @@
 "use strict";
 const { github } = require("../workflows/retry-read.cjs");
 const Studio=require("../benchmark/studio-feedback.cjs");
+const Serializer=require("../benchmark/serializer-report.cjs");
 const Badge=require("../reporting/badges.cjs");
 
 const {esc,centered,badge,table}=require("../reporting/summary-ui.cjs");
@@ -94,7 +95,7 @@ async function sync({repository,pr,sha,status,run,reviewResult,previewResult,the
     .replace(/<!-- networker-competitors:v1 [^>]+ -->[\s\S]*?<!-- \/networker-competitors -->\s*/g,"");
   const fixture = studioFixture && SHA.test(baseSha ?? "") && studioFixture.base === baseSha && studioFixture.head === sha ?
     {...studioFixture,repository,pr,theme:resolvedTheme} : undefined;
-  const body = Studio.restore(withoutCloud,prior?.body,sha,baseSha,fixture);
+  const body = Serializer.restore(Studio.restore(withoutCloud,prior?.body,sha,baseSha,fixture),prior?.body,sha,baseSha);
   if(previous){
     if(previous.body!==body)await request("PATCH",base+"/issues/comments/"+previous.id,{body});
   }else{
