@@ -10,7 +10,11 @@ const { read } = require("./result.cjs");
 const id = /^[1-9][0-9]{0,19}$/;
 const sha = /^[0-9a-f]{40}$/;
 const repo = /^[\w.-]+\/[\w.-]+$/;
-const alias = ({repositoryId, pr, lane}) => "r" + repositoryId + "-bench-pr-" + pr + (lane === "serializer" ? "-serializer" : "");
+// Cloudflare Pages truncates preview aliases to 28 characters. Preserve the
+// shared repository namespace and keep the serializer lane distinct.
+const alias = ({repositoryId, pr, lane}) => lane === "serializer"
+    ? "r" + repositoryId + "-s" + pr
+    : "r" + repositoryId + "-bench-pr-" + pr;
 const imagePath = ({head, run, attempt}) => head + "/" + run + "-" + attempt + "/comparison.svg";
 const extraPath = value => value.replace(/\/comparison\.svg$/, "/comparison-extra.svg");
 const title = "<title>PR benchmark chart</title>";
@@ -19,7 +23,9 @@ function imageAddress(value, context) {
     if (typeof value !== "string" || (context.lane !== undefined && context.lane !== "serializer") || !repo.test(context.repository) ||
         ![context.repositoryId, context.pr, context.run, context.attempt].every(x => id.test(x)) ||
         !sha.test(context.head)) return false;
-    const prefix = "https://" + alias(context) + ".";
+    const branch = alias(context);
+    if (branch.length > 28) return false;
+    const prefix = "https://" + branch + ".";
     const suffix = ".pages.dev/" + context.repository + "/" + imagePath(context);
     return value.startsWith(prefix) && value.endsWith(suffix) &&
         /^[a-z0-9-]+$/.test(value.slice(prefix.length, -suffix.length));

@@ -170,3 +170,25 @@ test("serializer section precedes competitor evidence and only exact-pair result
     assert.match(SerializerReport.restore(body,measured,head,base),/actual serializer evidence/);
     assert.doesNotMatch(SerializerReport.restore(body,measured,head,"c".repeat(40)),/actual serializer evidence/);
 });
+
+test("serializer previews fit the Pages alias limit and do not overwrite Studio charts",async()=>{
+    const {imageAddress,publishValidated}=require("../../.github/components/quality/benchmark/preview-image.cjs");
+    const c={repository:"owner/repo",repositoryId:"1480201707",pr:"95",head:"a".repeat(40),base:"b".repeat(40),run:"40",attempt:"1",lane:"serializer"};
+    const suffix=".example.pages.dev/"+c.repository+"/"+c.head+"/40-1/comparison.svg";
+    const svg='<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+    const expected="https://r1480201707-s95"+suffix;
+    assert.equal(imageAddress(expected,c),true);
+    assert.equal(imageAddress("https://r1480201707-bench-pr-95"+suffix,c),false);
+    assert.equal(imageAddress("https://r1480201707-bench-pr-95-serializer"+suffix,c),false);
+    assert.equal(imageAddress(expected,{...c,lane:undefined}),false);
+    const url=await publishValidated(c,{"comparison.svg":svg},async(alias,staging)=>{
+        assert.equal(alias,"r1480201707-s95");
+        assert.ok(alias.length<=28);
+        assert.equal(fs.readFileSync(staging+"/"+c.head+"/40-1/comparison.svg","utf8"),svg);
+        return "https://"+alias+".example.pages.dev/"+c.repository+"/";
+    },async url=>{
+        assert.equal(url,expected);
+        return {ok:true,headers:new Headers({"content-type":"image/svg+xml"}),text:async()=>svg};
+    });
+    assert.equal(url,expected);
+});
