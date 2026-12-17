@@ -2,7 +2,6 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const {execFileSync}=require("node:child_process");
 const {describe,palette,composeSvg}=require("./studio-report.cjs");
 const {imageAddress,publishValidated}=require("./preview-image.cjs");
 const {badge,centered,esc,table}=require("../reporting/summary-ui.cjs");
