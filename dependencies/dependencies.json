@@ -240,7 +240,7 @@
       "provider": "git-source",
       "options": {
         "repository": "Kooraseru-Hub/CI-Packages",
-        "commit": "70da44fb89784b9e85b87d91d954206854040cfe",
+        "commit": "e8be38b520c1a4a8ad37c11ed34e96a1dc8b0750",
         "sourcePath": "packages",
         "packagePath": "packages/ci-packages"
       }

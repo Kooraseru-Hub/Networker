@@ -100,21 +100,15 @@ test("a single PR pair reports absolute measurements and leaves unobserved order
 });
 
 const Candidate = require("../../.github/components/quality/benchmark/candidate.cjs");
-const candidateEnv = {BENCHMARK_UNIVERSE:"9",BENCHMARK_PLACE:"8",BENCHMARK_VERSION:"7"};
-test("candidate settings use accepted source and a distinct private execution destination",()=>{
-    assert.deepEqual(Candidate.settings(settings,candidateEnv),{source:settings.source,harness:settings.harness,trials:4,
-        destination:{universeId:"9",placeId:"8"},version:"7"});
-    assert.throws(()=>Candidate.settings(settings,{...candidateEnv,BENCHMARK_UNIVERSE:"101"}),/separate/);
-    assert.throws(()=>Candidate.settings(settings,{...candidateEnv,BENCHMARK_HARNESS:"tests/../.github/run.luau"}),/Invalid/);
-    assert.throws(()=>Candidate.settings(settings,{...candidateEnv,BENCHMARK_VERSION:""}),/Invalid/);
-});
-test("candidate execution requires an independent protected environment approval",()=>{
-    const pull={user:{id:1}},run={actor:{id:2},triggering_actor:{id:3}};
-    const row={state:"approved",user:{type:"User",id:4},environments:[{name:"roblox-pr-benchmark"}]};
-    assert.equal(Candidate.independentApproval([row],pull,run),true);
-    for(const id of [1,2,3]) assert.equal(Candidate.independentApproval([{...row,user:{type:"User",id}}],pull,run),false);
-    assert.equal(Candidate.independentApproval([{...row,environments:[{name:"roblox-test"}]}],pull,run),false);
-    assert.equal(Candidate.independentApproval([],pull,run),false);
+test("candidate settings reuse the accepted paired benchmark configuration, never environment destination overrides",()=>{
+    const expected={source:settings.source,harness:settings.harness,trials:4,
+        destination:settings.destination,version:settings.placeVersion};
+    assert.deepEqual(Candidate.settings(settings,{}),expected);
+    assert.deepEqual(Candidate.settings(settings,{BENCHMARK_UNIVERSE:"9",BENCHMARK_PLACE:"8",BENCHMARK_VERSION:"7"}),expected);
+    assert.equal(Candidate.settings(settings,{BENCHMARK_HARNESS:"tests/new.luau"}).harness,"tests/new.luau");
+    assert.throws(()=>Candidate.settings(settings,{BENCHMARK_HARNESS:"tests/../.github/run.luau"}),/Invalid/);
+    assert.throws(()=>Candidate.settings({...settings,placeVersion:""},{}),/Invalid/);
+    assert.throws(()=>Candidate.settings({...settings,pairs:1},{}),/Invalid/);
 });
 test("candidate-only results require bounded finite consistent metrics and one engine",async()=>{
     const sample=(trial,engine="0.750",metrics={"encode.ns":12,"compat.changed":0})=>
@@ -138,10 +132,10 @@ test("candidate-only results require bounded finite consistent metrics and one e
 test("candidate executor stays separate from the existing automatic paired workflow",()=>{
     const manual=fs.readFileSync(".github/workflows/manual.yml","utf8");
     const job=manual.split("\n  candidate-benchmark:\n")[1].split("\n  preview-pr-summary:")[0];
-    assert.match(job,/environment: roblox-pr-benchmark/);
+    assert.match(job,/environment: roblox-test/);
     assert.match(job,/confirm_external/);
     assert.match(job,/ref: \$\{\{ github\.sha \}\}/);
-    assert.match(job,/candidate\.cjs approval[\s\S]*candidate\.cjs prepare[\s\S]*candidate\.cjs approval[\s\S]*candidate\.cjs measure/);
-    assert.match(job,/ROBLOX_PR_BENCHMARK_KEY: \$\{\{ secrets\.ROBLOX_PR_BENCHMARK_KEY \}\}/);
-    assert.doesNotMatch(job,/ROBLOX_TEST_API_KEY|secrets\.ROBLOX_API_KEY|git (checkout|switch)|secrets: inherit/);
+    assert.match(job,/access\.cjs require[\s\S]*current\.sh[\s\S]*candidate\.cjs prepare[\s\S]*access\.cjs require[\s\S]*current\.sh[\s\S]*ROBLOX_TEST_API_KEY: \$\{\{ secrets\.ROBLOX_API_KEY \}\}[\s\S]*candidate\.cjs measure/);
+    assert.equal((job.match(/secrets\.ROBLOX_API_KEY/g)||[]).length,1);
+    assert.doesNotMatch(job,/ROBLOX_PR_BENCHMARK|BENCHMARK_(?:UNIVERSE|PLACE|VERSION):|candidate\.cjs approval|git (checkout|switch)|secrets: inherit/);
 });

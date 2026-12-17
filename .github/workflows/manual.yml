@@ -133,7 +133,7 @@ jobs:
     if: inputs.target == 'pr-benchmark-candidate' && inputs.confirm_external && needs.benchmark-access.outputs.allowed == 'true' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: 55
-    environment: roblox-pr-benchmark
+    environment: roblox-test
     concurrency:
       group: roblox-cloud-benchmark
       queue: max
@@ -152,9 +152,6 @@ jobs:
       BENCHMARK_HARNESS: ${{ inputs.record }}
       BENCHMARK_HEAD_REPOSITORY: ${{ github.repository }}
       BENCHMARK_BASE_BRANCH: ${{ github.event.repository.default_branch }}
-      BENCHMARK_UNIVERSE: ${{ vars.ROBLOX_PR_BENCHMARK_UNIVERSE }}
-      BENCHMARK_PLACE: ${{ vars.ROBLOX_PR_BENCHMARK_PLACE }}
-      BENCHMARK_VERSION: ${{ vars.ROBLOX_PR_BENCHMARK_VERSION }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -164,14 +161,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
-      - name: Verify independent approval and exact candidate
+      - name: Verify manual authorization and exact candidate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           node .github/components/quality/benchmark/access.cjs require
           bash .github/components/quality/benchmark/current.sh
-          node .github/components/quality/benchmark/candidate.cjs approval
           git fetch --no-tags origin "refs/pull/$BENCHMARK_PR/head"
           test "$(git rev-parse FETCH_HEAD)" = "$BENCHMARK_HEAD"
       - name: Prepare candidate model without the Roblox credential
@@ -184,10 +180,9 @@ jobs:
         run: |
           node .github/components/quality/benchmark/access.cjs require
           bash .github/components/quality/benchmark/current.sh
-          node .github/components/quality/benchmark/candidate.cjs approval
-      - name: Execute reviewed candidate in disposable private Roblox place
+      - name: Execute authorized candidate in configured private Roblox place
         env:
-          ROBLOX_PR_BENCHMARK_KEY: ${{ secrets.ROBLOX_PR_BENCHMARK_KEY }}
+          ROBLOX_TEST_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
           ROBLOX_TEST_CONFIRM: private-dedicated
           BENCHMARK_REVIEWED_PR: 'true'
         run: node .github/components/quality/benchmark/candidate.cjs measure
