@@ -2,6 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const {execFileSync} = require("node:child_process");
+const {config:validateConfig} = require("./paired.cjs");
 const SHA = /^[a-f0-9]{40}$/;
 const ID = /^[1-9][0-9]{0,19}$/;
 const METRIC = /^[a-z][a-z0-9_.-]{0,95}$/;
@@ -15,16 +16,12 @@ const relative = (value, root) => typeof value === "string" &&
 const git = (...args) => execFileSync("git", args, {maxBuffer:32*1024*1024});
 
 function settings(accepted, env) {
-    const source = accepted.source, harness = env.BENCHMARK_HARNESS || accepted.harness, trials = accepted.pairs;
-    const destination = {universeId:env.BENCHMARK_UNIVERSE,placeId:env.BENCHMARK_PLACE};
-    const version = env.BENCHMARK_VERSION;
-    if (!relative(source,"source") || !relative(harness,"tests") || !harness.endsWith(".luau") ||
-        !Number.isInteger(trials) || trials < 2 || trials > 16 ||
-        ![...Object.values(destination),version].every(value => typeof value === "string" && ID.test(value)))
-        throw Error("Invalid accepted candidate benchmark settings or missing private environment variables");
-    if (accepted.destination?.universeId === destination.universeId || accepted.destination?.placeId === destination.placeId)
-        throw Error("Candidate benchmark needs a separate disposable private destination");
-    return {source,harness,trials,destination,version};
+    const config = validateConfig(accepted);
+    const harness = env.BENCHMARK_HARNESS || config.harness;
+    if (!relative(harness,"tests") || !harness.endsWith(".luau") || config.pairs < 2)
+        throw Error("Invalid candidate benchmark harness or trial count");
+    return {source:config.source,harness,trials:config.pairs,
+        destination:config.destination,version:config.placeVersion};
 }
 
 function pair(env) {
@@ -35,25 +32,6 @@ function pair(env) {
         !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(env.GITHUB_REPOSITORY || ""))
         throw Error("Expected the reviewed exact pair on accepted source");
     return result;
-}
-
-function independentApproval(rows, pull, run) {
-    const excluded = new Set([pull?.user?.id,run?.actor?.id,run?.triggering_actor?.id]);
-    return Array.isArray(rows) && Number.isSafeInteger(pull?.user?.id) && Number.isSafeInteger(run?.actor?.id) &&
-        rows.some(row => row.state === "approved" && row.user?.type === "User" &&
-            Number.isSafeInteger(row.user.id) && !excluded.has(row.user.id) &&
-            Array.isArray(row.environments) && row.environments.some(item => item.name === "roblox-pr-benchmark"));
-}
-
-function approval(env, selected, read) {
-    const root = "repos/" + env.GITHUB_REPOSITORY;
-    if (!ID.test(env.GITHUB_RUN_ID || "") || !ID.test(env.GITHUB_RUN_ATTEMPT || ""))
-        throw Error("Expected a manual run identity");
-    const pull = read(root + "/pulls/" + selected.pr), run = read(root + "/actions/runs/" + env.GITHUB_RUN_ID);
-    if (pull?.head?.sha !== selected.head || run?.head_sha !== selected.base ||
-        run?.event !== "workflow_dispatch" || String(run?.run_attempt) !== env.GITHUB_RUN_ATTEMPT ||
-        !independentApproval(read(root + "/actions/runs/" + env.GITHUB_RUN_ID + "/approvals"),pull,run))
-        throw Error("Independent protected-environment approval is required for this exact candidate run");
 }
 
 function regularFiles(revision, file, read = git) {
@@ -125,10 +103,6 @@ async function main(env = process.env) {
     const selected = pair(env);
     if (git("rev-parse","HEAD").toString().trim() !== selected.base) throw Error("Accepted source checkout required");
     const mode = process.argv[2];
-    if (mode === "approval") {
-        approval(env,selected,endpoint => JSON.parse(execFileSync("gh",["api",endpoint],{encoding:"utf8",timeout:45000,maxBuffer:8*1024*1024})));
-        return;
-    }
     const config = settings(JSON.parse(fs.readFileSync("config/pr-benchmark.json","utf8")),env);
     const shared = path.resolve("dependencies/managed/packages/ci-packages");
     const file = path.join(OUTPUT,"fixture.rbxm");
@@ -158,4 +132,4 @@ async function main(env = process.env) {
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY,summary.join("\n")+"\n");
 }
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode=1; });
-module.exports = {settings,pair,independentApproval,approval,regularFiles,model,script,parse,measure};
+module.exports = {settings,pair,regularFiles,model,script,parse,measure};
