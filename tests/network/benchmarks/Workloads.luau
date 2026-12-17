@@ -89,33 +89,50 @@ local function childModule(parent: Instance, name: string): ModuleScript
 end
 
 type NativeService = {
-	read SerializeValue: (NativeService, unknown) -> buffer,
-	read DeserializeValue: (NativeService, buffer) -> unknown,
+	read SerializeValue: (NativeService, unknown, EnumItem) -> buffer,
+	read DeserializeValue: (NativeService, buffer, EnumItem) -> unknown,
 }
 type Fields = { [string | number]: unknown }
 
---- Detects service availability without substituting a fallback implementation.
-local function nativeSerializer(): Serializer?
+--- Reports bounded diagnostic categories without forwarding arbitrary engine logs.
+local function probeError(stage: number, err: unknown): (nil, number, number)
+	const message = string.lower(tostring(err))
+	const category = if string.find(message, "not a valid member", 1, true) or string.find(message, "not available", 1, true) then 1
+		elseif string.find(message, "permission", 1, true) or string.find(message, "security", 1, true) or string.find(message, "capability", 1, true) or string.find(message, "identity", 1, true) then 2
+		elseif string.find(message, "argument", 1, true) or string.find(message, "format", 1, true) then 3
+		else 4
+	print("Native serializer probe failed at stage", stage, message)
+	return nil, stage, category
+end
+
+--- Uses the documented binary format explicitly; no substitute codec is timed.
+local function nativeSerializer(): (Serializer?, number, number)
 	const available, service = pcall(function(): NativeService
-		const candidate = (game:GetService("SerializationService") :: unknown) :: NativeService
-		assert(type(candidate.SerializeValue) == "function" and type(candidate.DeserializeValue) == "function")
-		return candidate
+		return (game:GetService("SerializationService") :: unknown) :: NativeService
 	end)
-	if not available then return nil end
-	const accessible, encoded = pcall(service.SerializeValue, service, true)
-	if not accessible then return nil end
-	assert(typeof(encoded) == "buffer")
-	const decoded, value = pcall(service.DeserializeValue, service, encoded)
-	if not decoded then return nil end
-	assert(value == true, "Native scalar round trip changed")
+	if not available then return probeError(1, service) end
+	const formatOk, format = pcall(function(): EnumItem
+		return Enum.SerializationFormat.Binary
+	end)
+	if not formatOk then return probeError(2, format) end
+	const accessible, encoded = pcall(function(): buffer
+		return service:SerializeValue(true, format)
+	end)
+	if not accessible then return probeError(3, encoded) end
+	if typeof(encoded) ~= "buffer" then return nil, 3, 5 end
+	const decoded, value = pcall(function(): unknown
+		return service:DeserializeValue(encoded, format)
+	end)
+	if not decoded then return probeError(4, value) end
+	if value ~= true then return nil, 4, 5 end
 	return table.freeze({
 		Encode = function(payload: Payload): buffer
-			return service:SerializeValue(payload)
+			return service:SerializeValue(payload, format)
 		end,
 		Decode = function(data: buffer): unknown
-			return service:DeserializeValue(data)
+			return service:DeserializeValue(data, format)
 		end,
-	})
+	}), 0, 0
 end
 
 --- Compares both keys and values, not just the expected fields.
@@ -137,6 +154,7 @@ end
 --- Records compatibility and error behavior outside all measured loops.
 local function probeNative(record: (string, string) -> ())
 	const service = (game:GetService("SerializationService") :: unknown) :: NativeService
+	const format = Enum.SerializationFormat.Binary
 	const shared = { Value = 17 }
 	const cases: { [string]: unknown } = {
 		["scalar-f64"] = 16777216.125,
@@ -151,13 +169,13 @@ local function probeNative(record: (string, string) -> ())
 	}
 	for name, input in cases do
 		const ok, result = pcall(function(): unknown
-			return service:DeserializeValue(service:SerializeValue(input))
+			return service:DeserializeValue(service:SerializeValue(input, format), format)
 		end)
 		const status = if not ok then "rejected" elseif equal(input, result) then "preserved" else "changed"
 		record(name, status)
 	end
 
-	const valid = service:SerializeValue({ Value = 42, Label = "Networker" })
+	const valid = service:SerializeValue({ Value = 42, Label = "Networker" }, format)
 	const truncated = buffer.create(buffer.len(valid) - 1)
 	buffer.copy(truncated, 0, valid, 0, buffer.len(truncated))
 	const malformed: { [string]: buffer } = {
@@ -165,7 +183,7 @@ local function probeNative(record: (string, string) -> ())
 		["truncated-buffer"] = truncated,
 	}
 	for name, data in malformed do
-		const ok = pcall(service.DeserializeValue, service, data)
+		const ok = pcall(service.DeserializeValue, service, data, format)
 		record(name, if ok then "accepted" else "rejected")
 	end
 
@@ -183,7 +201,7 @@ local function probeNative(record: (string, string) -> ())
 		["entry-limit"] = table.create(250001, true),
 	}
 	for name, input in unsupported do
-		const ok = pcall(service.SerializeValue, service, input)
+		const ok = pcall(service.SerializeValue, service, input, format)
 		record(name, if ok then "accepted" else "rejected")
 	end
 end
@@ -201,7 +219,11 @@ local function runMatrix(subject: ModuleScript, firstTrial: number, trialCount: 
 		Alive = Codecs.boolean,
 	})
 	const modes: { [string]: Serializer } = { dynamic = dynamic, explicit = explicit }
-	const native = nativeSerializer()
+	const native, stage, category = nativeSerializer()
+	if metrics then
+		metrics["native.probe_stage"] = stage
+		metrics["native.probe_category"] = category
+	end
 	if native then
 		modes.native = native
 		if metrics then metrics["native.available"] = 1 end
@@ -257,10 +279,10 @@ local function runCandidate(subject: ModuleScript, trial: number): Metrics
 	const metrics: Metrics = {}
 	assert(runMatrix(subject, (trial - 1) * 4 + 1, 4, metrics))
 	-- Three modes × six workload/count cases × four trials × three metrics,
-	-- plus sixteen compatibility probes and availability.
+	-- plus sixteen compatibility probes, availability and two diagnostic values.
 	local count = 0
 	for _ in metrics do count += 1 end
-	assert(count == (if metrics["native.available"] == 1 then 233 else 145), "Incomplete candidate matrix")
+	assert(count == (if metrics["native.available"] == 1 then 235 else 147), "Incomplete candidate matrix")
 	return metrics
 end
 

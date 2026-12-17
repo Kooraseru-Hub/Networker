@@ -64,7 +64,7 @@ eight-trial log format. Both entry points resolve the exact Networker package.
 The reviewed runner uses two isolated tasks, each measuring four consecutive
 matrix trials over all six workload/count cases. Native availability is
 explicit. When available, each task returns 216 raw timing/size observations
-and 17 availability/compatibility values (233 total); otherwise 145 baseline
+and 19 availability/compatibility/diagnostic values (235 total); otherwise 147 baseline
 observations including availability, with no invented native measurements.
 Metric IDs use `workload.count.mode.tN.encode_ns`, `decode_ns` and `bytes`,
 where N=1–4 is the within-task index. Global trial = (task trial - 1)*4 + N.
@@ -78,3 +78,12 @@ This is a comparison between codecs in the same candidate revision, not
 a base/head regression test or a network throughput measurement. The
 dedicated private destination, scoped key and independent environment
 approval are prerequisites; do not use source publishing credentials.
+
+The native probe explicitly passes Enum.SerializationFormat.Binary. Each task
+reports native.probe_stage (0 success, 1 service, 2 format enum, 3 encode,
+4 decode) and native.probe_category (0 success, 1 missing/unavailable member,
+2 permission/security, 3 argument/format, 4 other engine error, 5 invalid
+return value). These are categorical diagnostics, not timing measurements.
+No fallback is timed as native. The source matrix prints the actual engine
+error separately from its structured evidence; the reviewed runner retains
+only bounded numeric diagnostic categories.
