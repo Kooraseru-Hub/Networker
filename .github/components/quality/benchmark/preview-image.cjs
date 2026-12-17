@@ -10,13 +10,13 @@ const { read } = require("./result.cjs");
 const id = /^[1-9][0-9]{0,19}$/;
 const sha = /^[0-9a-f]{40}$/;
 const repo = /^[\w.-]+\/[\w.-]+$/;
-const alias = ({repositoryId, pr}) => "r" + repositoryId + "-bench-pr-" + pr;
+const alias = ({repositoryId, pr, lane}) => "r" + repositoryId + "-bench-pr-" + pr + (lane === "serializer" ? "-serializer" : "");
 const imagePath = ({head, run, attempt}) => head + "/" + run + "-" + attempt + "/comparison.svg";
 const extraPath = value => value.replace(/\/comparison\.svg$/, "/comparison-extra.svg");
 const title = "<title>PR benchmark chart</title>";
 
 function imageAddress(value, context) {
-    if (typeof value !== "string" || !repo.test(context.repository) ||
+    if (typeof value !== "string" || (context.lane !== undefined && context.lane !== "serializer") || !repo.test(context.repository) ||
         ![context.repositoryId, context.pr, context.run, context.attempt].every(x => id.test(x)) ||
         !sha.test(context.head)) return false;
     const prefix = "https://" + alias(context) + ".";
@@ -94,13 +94,16 @@ async function main(env = process.env, mode = process.argv[2]) {
     if (mode === "retire") {
         if (pr.state !== "closed") return;
         const host = await verifyProjectHost(config, env);
-        const latest = await fetch("https://" + alias(context) + "." + host + config.base,
-            { redirect: "follow", signal: AbortSignal.timeout(15000) });
-        if ([404, 410].includes(latest.status)) return;
-        if (!latest.ok) throw Error("Unable to check the existing benchmark image deployment");
-        const index = await latest.text();
-        if (index.includes(title) || index.includes("<title>Paired Roblox benchmark</title>"))
-            await deploy(alias(context), undefined, true);
+        for (const lane of [undefined, "serializer"]) {
+            const branch = alias({...context,lane});
+            const latest = await fetch("https://" + branch + "." + host + config.base,
+                { redirect: "follow", signal: AbortSignal.timeout(15000) });
+            if ([404, 410].includes(latest.status)) continue;
+            if (!latest.ok) throw Error("Unable to check the existing benchmark image deployment");
+            const index = await latest.text();
+            if (index.includes(title) || index.includes("<title>Paired Roblox benchmark</title>"))
+                await deploy(branch, undefined, true);
+        }
         return;
     }
     if (pr.state !== "open" || pr.draft || env.GITHUB_SHA !== context.base) return;

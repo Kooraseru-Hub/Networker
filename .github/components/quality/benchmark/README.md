@@ -76,3 +76,16 @@ retains candidate-only JSON plus a median table in the Actions summary.
 No saved versions are uploaded or invented baseline/regression verdicts
 reported. Automatic paired execution remains separate. Live verification
 and PR interactive report integration are follow-up work.
+
+## Serializer benchmark feedback
+
+The candidate runner recognizes the native serializer matrix's declared numeric
+metric contract. Accepted-source validation requires all eight trials, six
+workload/count cases, complete codec measurements and compatibility probes
+when available. ECharts uses the managed organization theme, with static SVG
+and interactive HTML in the existing candidate artifact. The shared Cloudflare
+benchmark preview provider uses a serializer-specific alias so publishing a
+serializer chart cannot replace the Studio competitor chart. Closure retires
+both aliases. The existing feedback App inserts one exact-pair Serializer
+Benchmarks section above Competitor Benchmarks and preserves it on summary
+refresh only while the pair matches. No new secrets or destinations are used.
