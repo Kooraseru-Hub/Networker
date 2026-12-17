@@ -108,7 +108,7 @@ function decide(request, read) {
             (file.status === "renamed" && typeof file.previous_filename !== "string") || blocked(file)))
         return deny("Accept workflow, configuration, and CI dependency changes on source first; the exact file list must be complete.");
     if (!rightPair(read(pullPath)) || !currentBase()) return deny("Source or PR head changed during the check.");
-    return allow(candidate ? "Exact-head CI passed and manual actors have Write or higher; protected execution review is still required." :
+    return allow(candidate ? "Exact-head CI passed and manual actors have Write or higher; use the accepted-source private benchmark executor." :
         manual ? "The manual actors have Write or higher." :
         "The PR author or exact-head reviewer has Triage or higher.", base, head);
 }

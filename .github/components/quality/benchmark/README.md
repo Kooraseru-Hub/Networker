@@ -24,8 +24,8 @@ Consumers may opt into the separate `reviewed-candidate` admission mode for
 a benchmark introduced or modified by a PR. Use **Manual → pr-benchmark-candidate**
 with the exact PR head and its completed CI run ID. Template's operation
 performs admission only; it does not execute a benchmark. The consumer owns
-the execution backend and must require a protected independent environment
-review before running candidate Luau.
+the execution backend and must enforce accepted-source authorization and
+private destination isolation before running candidate Luau.
 
 The mode requires a manual Write-or-higher dispatcher and rerun actor,
 exact-head successful CI, both required checks green, same-repository open
@@ -42,25 +42,27 @@ with its PR without enabling candidate-controlled execution settings.
 All other protected inputs remain blocked in both modes.
 
 After admission, recheck the exact pair immediately before execution and
-use a separate restricted credential and disposable private environment.
+use the existing protected test environment and configured dedicated private place.
 Candidate Luau/fixture bytes are data; candidate Node, shell, workflows and
 configuration must not run on the trusted host. A new benchmark may report
 candidate-only evidence with no fabricated base. Paired metrics require the
 same reviewed harness and equivalent semantics on both revisions.
 
-## Roblox-Scaffold candidate execution
+## Networker candidate execution
 
-Configure a distinct disposable private root experience with a pinned saved
-version and no production data or service permissions. In the GitHub
-environment `roblox-pr-benchmark`, require independent reviewers and restrict
-deployment to accepted source. Store the read/execute-only, short-lived
-`ROBLOX_PR_BENCHMARK_KEY` there, with environment variables
-`ROBLOX_PR_BENCHMARK_UNIVERSE`, `ROBLOX_PR_BENCHMARK_PLACE` and
-`ROBLOX_PR_BENCHMARK_VERSION`. The approval history check rejects approvals
-from the PR author, dispatcher or rerun actor.
+Reuse the existing organization `ROBLOX_API_KEY` via the `ROBLOX_TEST_API_KEY`
+binding and the `roblox-test` environment. The accepted
+`config/pr-benchmark.json` is the sole destination, saved-version, source
+and trial-count authority. It is validated by the same config validator
+as paired benchmarks. No new repository secret or destination variables
+are required. The existing private place must be dedicated to testing,
+with no production data or privileged service configuration. The key
+never enters the candidate model, script, signed-upload request or logs.
 
 Use Manual → pr-benchmark-candidate on source with the PR number, exact head
 in revision, successful exact-head CI run ID and confirm_external=true.
+Write+ manual dispatch and rerun authorization constitute explicit permission
+for this candidate run; existing environment protection still applies.
 Optionally set record to a tracked tests/... .luau harness path; otherwise
 the accepted config's harness path is used. The candidate harness exposes
 Run(subject, trial) and must be self-contained or resolve dependencies within
@@ -68,8 +70,8 @@ the injected candidate subject. Return stable finite nonnegative numeric
 metrics (up to 256 lowercase IDs, with units in IDs). The accepted config's
 pairs field determines 2–16 isolated tasks. Candidate config is ignored.
 
-Preparation uses no Roblox credential. The trusted executor rechecks the
-exact pair and approval before execution, validates structured results and
+Preparation uses no Roblox credential. The trusted executor repeats admission
+and exact-pair checks before execution, validates structured results and
 retains candidate-only JSON plus a median table in the Actions summary.
 No saved versions are uploaded or invented baseline/regression verdicts
 reported. Automatic paired execution remains separate. Live verification
