@@ -277,6 +277,10 @@ jobs:
           artifact-ids: ${{ needs.candidate-benchmark.outputs.artifact }}
           path: build/candidate-benchmark
           digest-mismatch: error
+      - name: Fetch the exact benchmark commit for deployment metadata
+        run: |
+          git fetch --no-tags origin "refs/pull/$BENCHMARK_PR/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$BENCHMARK_HEAD"
       - name: Publish the verified serializer SVG
         id: publish
         env:
