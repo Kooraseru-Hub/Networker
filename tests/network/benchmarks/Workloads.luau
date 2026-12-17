@@ -94,6 +94,12 @@ type NativeService = {
 }
 type Fields = { [string | number]: unknown }
 
+--- The pinned analyzer can predate newly released engine enums.
+local function binaryFormat(): EnumItem
+	const enums = (Enum :: unknown) :: { read SerializationFormat: { read Binary: EnumItem } }
+	return enums.SerializationFormat.Binary
+end
+
 --- Reports bounded diagnostic categories without forwarding arbitrary engine logs.
 local function probeError(stage: number, err: unknown): (nil, number, number)
 	const message = string.lower(tostring(err))
@@ -112,7 +118,7 @@ local function nativeSerializer(): (Serializer?, number, number)
 	end)
 	if not available then return probeError(1, service) end
 	const formatOk, format = pcall(function(): EnumItem
-		return Enum.SerializationFormat.Binary
+		return binaryFormat()
 	end)
 	if not formatOk then return probeError(2, format) end
 	const accessible, encoded = pcall(function(): buffer
@@ -154,7 +160,7 @@ end
 --- Records compatibility and error behavior outside all measured loops.
 local function probeNative(record: (string, string) -> ())
 	const service = (game:GetService("SerializationService") :: unknown) :: NativeService
-	const format = Enum.SerializationFormat.Binary
+	const format = binaryFormat()
 	const shared = { Value = 17 }
 	const cases: { [string]: unknown } = {
 		["scalar-f64"] = 16777216.125,
