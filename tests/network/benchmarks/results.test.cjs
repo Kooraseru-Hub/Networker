@@ -8,6 +8,7 @@ function fixture() {
     lines.push("NETWORKER_MATRIX COMPLETE");
     for (const workload of ["repetitive", "mixed"]) for (const count of [256, 2048, 8192]) for (let trial = 1; trial <= 8; trial++)
         for (const mode of ["dynamic", "explicit"]) lines.push(["NETWORKER_SERIALIZATION", workload, count, trial, mode, "0.001000000", "0.002000000", count * (mode === "explicit" ? 21 : 50)].join(" "));
+    lines.push("NETWORKER_NATIVE UNAVAILABLE");
     lines.push("NETWORKER_SERIALIZATION COMPLETE");
     return lines;
 }
@@ -29,4 +30,43 @@ test("unavailable native vectors are N/A, never timings of the fallback", () => 
     assert.equal(parse(lines).vectorStatus, "measured");
     assert.throws(() => parse([...lines, "NETWORKER_VECTOR UNAVAILABLE"]), /Incomplete/);
     assert.throws(() => parse(lines.slice(20)), /Incomplete/);
+});
+
+function nativeFixture() {
+    const lines = fixture().filter(line => line !== "NETWORKER_NATIVE UNAVAILABLE");
+    lines.push("NETWORKER_NATIVE MEASURED");
+    for (const workload of ["repetitive", "mixed"]) for (const count of [256, 2048, 8192]) for (let trial = 1; trial <= 8; trial++)
+        lines.push(["NETWORKER_SERIALIZATION", workload, count, trial, "native", "0.001000000", "0.002000000", count * 64].join(" "));
+    for (const name of ["scalar-f64", "nested-array", "nested-dictionary", "datatypes", "buffer", "shared-table"])
+        lines.push("NETWORKER_NATIVE_COMPAT " + name + " preserved");
+    for (const name of ["mixed-keys", "sparse-keys", "numeric-keys"])
+        lines.push("NETWORKER_NATIVE_COMPAT " + name + " changed");
+    for (const name of ["empty-buffer", "truncated-buffer", "cyclic-table", "instance", "depth-limit", "size-limit", "entry-limit"])
+        lines.push("NETWORKER_NATIVE_COMPAT " + name + " rejected");
+    return lines;
+}
+
+test("native matrix is separate from baseline rows and requires complete evidence", () => {
+    const lines = nativeFixture();
+    const result = parse(lines);
+    assert.equal(result.nativeStatus, "measured");
+    assert.equal(result.serialization.length, 96);
+    assert.equal(result.nativeSerialization.length, 48);
+    assert.equal(result.nativeCompatibility["mixed-keys"], "changed");
+    assert.equal(result.nativeCompatibility["depth-limit"], "rejected");
+    assert.throws(() => parse(lines.slice(0, -1)), /Incomplete native/);
+    assert.throws(() => parse([...lines, lines.at(-1)]), /Duplicate/);
+    assert.throws(() => parse(lines.filter(line => !line.includes(" native " ) || !line.includes("mixed 8192 8"))), /Incomplete native/);
+    assert.throws(() => parse([...lines, "NETWORKER_NATIVE UNAVAILABLE"]), /Duplicate/);
+    assert.throws(() => parse(lines.map(line => line.replace("mixed-keys changed", "mixed-keys accepted"))), /Unexpected native/);
+});
+
+test("unavailable native service is explicit and cannot contain measured rows", () => {
+    const lines = fixture();
+    const result = parse(lines);
+    assert.equal(result.nativeStatus, "unavailable");
+    assert.deepEqual(result.nativeSerialization, []);
+    assert.deepEqual(result.nativeCompatibility, {});
+    assert.throws(() => parse(lines.filter(line => line !== "NETWORKER_NATIVE UNAVAILABLE")), /Incomplete native/);
+    assert.throws(() => parse([...lines, "NETWORKER_SERIALIZATION mixed 256 1 native 0.001000000 0.002000000 1024"]), /Incomplete native/);
 });

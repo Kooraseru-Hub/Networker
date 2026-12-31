@@ -41,3 +41,49 @@ Keep **Benchmark Results** for the exact Networker base/candidate pair. Eligible
 The bot adds **Competitor Benchmarks** only for a complete, verified result from the same run and Roblox engine. The shared PR artifact includes `competitors.json`, `competitors.md`, and the optional ECharts comparison. The roster credits [upstream project marks](../../../content/images/competitor-marks) and links pinned imports and measurements. The accepted source build publishes the [same per-case mean report](https://github.com/Kooraseru-Hub/Networker/blob/main/benchmarks/competitors.md) alongside its codec charts. Competitor failures are reported in the Actions log and do not replace an otherwise valid Networker base/candidate comparison.
 
 Report mean encode/decode nanoseconds per record per workload and record count, not one grand average across workloads or vendors. These are codec-only measurements on identical values and precision. Do not infer delivery latency, bandwidth, or performance for a library that has no equivalent tested adapter.
+
+### Roblox native value serialization (experimental)
+
+Roblox introduced [SerializationService value serialization](https://devforum.roblox.com/t/serialize-datatypes-tables-with-serializevalue/5035493) on December 16, 2026. The source matrix now measures its default binary format on the existing repetitive and mixed string-keyed payloads, alongside the dynamic and named-schema codecs, using the same warmup, counts, eight trials, exact field checks and owned output buffers. The native position rotates through the existing paired order. The native format has different framing and is not a substitute for the 21-byte explicit schema.
+
+The existing 96 baseline rows and charts retain their contract. Raw `results.json` contains a separate `nativeStatus`, 48 `nativeSerialization` rows when available, and `nativeCompatibility` observations. Derive nanoseconds per record from each trial's elapsed seconds and count; report raw bytes per record separately. An unavailable API is explicitly N/A, not fallback timing. A failed initial scalar call is treated as unavailable for that engine; a failure after the capability probe fails the matrix rather than inventing a measurement.
+
+Compatibility probes distinguish preserved, changed and rejected values, plus accepted/rejected malformed buffers and resource-limit cases. They cover full-precision numbers, nested arrays/dictionaries, datatypes, buffers, shared values, mixed/sparse/numeric keys, cycles, instances, and depth/entry/size limits. Shared-table identity is not tested; only value equality is checked. These are observations, not claims that the engine enforces Networker's validation policy.
+
+No production codec or wire-format change is made. Before a backend decision, obtain live engine evidence, add client/server transport and allocation measurements, and evaluate validation/dispatch costs and lossless routing of unsupported shapes. Do not infer transmitted bandwidth or delivery throughput from this codec matrix.
+
+### Reviewed pre-merge native serialization
+
+After the infrastructure adoption PR lands, use **Manual → pr-benchmark-candidate**
+on accepted source with PR 95's exact head, its successful exact-head CI run ID,
+`record=tests/network/benchmarks/Workloads.luau` and `confirm_external=true`.
+The Workloads module is both the shared workload library and a self-contained
+candidate harness. The source SerializationMatrix adapter retains its existing
+eight-trial log format. Both entry points resolve the exact Networker package.
+
+The reviewed runner uses two isolated tasks, each measuring four consecutive
+matrix trials over all six workload/count cases. Native availability is
+explicit. When available, each task returns 216 raw timing/size observations
+and 19 availability/compatibility/diagnostic values (235 total); otherwise 147 baseline
+observations including availability, with no invented native measurements.
+Metric IDs use `workload.count.mode.tN.encode_ns`, `decode_ns` and `bytes`,
+where N=1–4 is the within-task index. Global trial = (task trial - 1)*4 + N.
+Bytes and nanoseconds are per record. The raw artifact preserves all eight
+trials; aggregate those observations together by workload/count/mode, not the
+workflow summary's per-slot medians. Compatibility values are categorical:
+0 rejected, 1 changed, 2 preserved (round-trip) or accepted (rejection probe).
+Compare per-task compatibility observations directly, not their numeric median.
+
+This is a comparison between codecs in the same candidate revision, not
+a base/head regression test or a network throughput measurement. The
+dedicated private destination, scoped key and independent environment
+approval are prerequisites; do not use source publishing credentials.
+
+The native probe explicitly passes Enum.SerializationFormat.Binary. Each task
+reports native.probe_stage (0 success, 1 service, 2 format enum, 3 encode,
+4 decode) and native.probe_category (0 success, 1 missing/unavailable member,
+2 permission/security, 3 argument/format, 4 other engine error, 5 invalid
+return value). These are categorical diagnostics, not timing measurements.
+No fallback is timed as native. The source matrix prints the actual engine
+error separately from its structured evidence; the reviewed runner retains
+only bounded numeric diagnostic categories.
